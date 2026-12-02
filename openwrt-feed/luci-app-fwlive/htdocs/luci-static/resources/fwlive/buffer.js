@@ -41,8 +41,8 @@ function mergeById(entries, normalized, cap) {
 
 	const merged = Array.from(byId.values());
 	merged.sort(function (a, b) {
-		const ta = a.timestamp || 0;
-		const tb = b.timestamp || 0;
+		const ta = a._pollTimeMs ?? (a.timestamp || 0) * 1000;
+		const tb = b._pollTimeMs ?? (b.timestamp || 0) * 1000;
 		if (ta !== tb) return ta - tb;
 		return (a.log_id || 0) - (b.log_id || 0);
 	});

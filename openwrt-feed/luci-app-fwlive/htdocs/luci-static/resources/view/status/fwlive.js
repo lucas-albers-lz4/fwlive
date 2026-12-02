@@ -1206,7 +1206,13 @@ return view.extend({
 			if (seen.has(clearKey)) continue;
 			seen.add(clearKey);
 			/* Free-text search enumerates row fields; this identity is private. */
-			Object.defineProperty(row, '_clearKey', { value: clearKey });
+			const pollTimeMs = Number(raw[i].time);
+			Object.defineProperties(row, {
+				_clearKey: { value: clearKey },
+				_pollTimeMs: {
+					value: row.timestamp != null && Number.isFinite(pollTimeMs) ? pollTimeMs : null
+				}
+			});
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			if (this.rememberSessionEvent(clearKey)) pollNew++;

@@ -306,7 +306,7 @@ function parseRuleHint(message) {
 
 	/* Native kernel timestamps can precede nft prefixes containing spaces. */
 	if (nativeTimestamp) {
-		const nativePrefix = msg.match(/^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)+)[ \t]+(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
+		const nativePrefix = msg.match(/^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)+)(?:[ \t]+|:+[ \t]*)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
 		if (nativePrefix)
 			return nativePrefix[1];
 	}

@@ -36,6 +36,10 @@ marker above 1 KiB. Host proof covers all three rule extraction branches
 and distinct long labels under host and BusyBox shells. An independent
 BusyBox awk check verified that an oversized summary returns the truncation
 marker and preserves the log row.
+Core, LuCI, and the generated summary also recognize a trailing colon before
+the packet fields in a timestamped multiword prefix. The rules-map fixture
+checks that this boundary resolves to the existing colon-stripped key, and
+the shell-filter fixture checks the matching summary label.
 
 **2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
 permissions. The poll handler reads the HTTP gateway's session from rpcd

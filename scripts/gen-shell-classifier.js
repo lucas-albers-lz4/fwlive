@@ -127,6 +127,7 @@ function emitAwkProgram() {
 	const trimWs = awkTrimPattern(SPEC.trimWhitespace);
 	const ruleHint = ruleHintFromParseRuleHint();
 	const multiwordPrefix = ruleHint.tokenClassAwk + '+([[:blank:]]+' + ruleHint.tokenClassAwk + '+)+';
+	const multiwordBoundary = '([[:blank:]]+|:+[[:blank:]]*)';
 
 	return [
 		'function normalize(s, keys, n, i, k, best, pos) {',
@@ -313,9 +314,9 @@ function emitAwkProgram() {
 		'\ts = fw_norm',
 		'\ttimestamped = sub(/^\\[[[:space:]]*[0-9.]+\\][[:space:]]*/, "", s)',
 		'\tif (tolower(s) ~ /^fw4:[[:space:]]*/) return "fw4"',
-		'\tif (timestamped && match(s, "^' + multiwordPrefix + '[[:blank:]]+(' + ruleHint.lookaheadKv + ')")) {',
+		'\tif (timestamped && match(s, "^' + multiwordPrefix + multiwordBoundary + '(' + ruleHint.lookaheadKv + ')")) {',
 		'\t\tfirst = substr(s, RSTART, RLENGTH)',
-		'\t\tsub("[[:blank:]]+(' + ruleHint.lookaheadKv + ').*$", "", first)',
+		'\t\tsub("' + multiwordBoundary + '(' + ruleHint.lookaheadKv + ').*$", "", first)',
 		'\t\treturn first',
 		'\t}',
 		'\t# Shared with parseRuleHint: token then IN=/OUT=/SRC=/DST=/PROTO=, else colon tag.',
