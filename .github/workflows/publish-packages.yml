@@ -173,6 +173,7 @@ jobs:
             scripts/lib/feed-keys.sh
             scripts/lib/sdk-secret-pin.sh
             scripts/validate-feed-keys.sh
+            scripts/guard-release-assets.py
           sparse-checkout-cone-mode: false
           fetch-depth: 1
           persist-credentials: false
@@ -396,15 +397,16 @@ jobs:
             --live-http "$http_code" \
             "${extra[@]}"
 
-      - name: Deploy to GitHub Pages (fwlive-packages)
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
-        with:
-          deploy_key: ${{ secrets.FEED_DEPLOY_KEY }}
-          external_repository: ${{ env.FWLIVE_PACKAGES_REPO }}
-          publish_branch: gh-pages
-          publish_dir: feed-staging
-          user_name: github-actions[bot]
-          user_email: github-actions[bot]@users.noreply.github.com
+      - name: Stage and verify release assets before deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          staging="${RUNNER_TEMP}/fwlive-release-assets"
+          # shellcheck source=scripts/lib/feed-publish.sh
+          source ./scripts/lib/feed-publish.sh
+          feed_publish_stage_release_assets "$staging" "${FWLIVE_PKG_VERSION}"
+          python3 .ci-sdk-copyout-tools/scripts/guard-release-assets.py "$FWLIVE_RELEASE_TAG" "$staging"
 
       - name: Upload GitHub Release assets
         env:
@@ -414,7 +416,7 @@ jobs:
           staging="${RUNNER_TEMP}/fwlive-release-assets"
           # shellcheck source=scripts/lib/feed-publish.sh
           source ./scripts/lib/feed-publish.sh
-          feed_publish_stage_release_assets "$staging" "${FWLIVE_PKG_VERSION}"
+          state="$(python3 .ci-sdk-copyout-tools/scripts/guard-release-assets.py "$tag" "$staging")"
           mapfile -t assets < <(find "$staging" -type f | sort)
           if ((${#assets[@]} == 0)); then
             echo "No .ipk/.apk artifacts under out/x86_64/" >&2
@@ -436,19 +438,11 @@ jobs:
             fi
           }
 
-          if gh release view "$tag" >/dev/null 2>&1; then
-            immutable="$(gh release view "$tag" --json isImmutable -q '.isImmutable')"
+          if [[ "$state" == "published" ]]; then
+            echo "Release $tag already has matching published packages; skipping upload." >&2
+          elif [[ "$state" == "draft" ]]; then
             draft="$(gh release view "$tag" --json isDraft -q '.isDraft')"
             asset_count="$(gh release view "$tag" --json assets -q '.assets | length')"
-            if [[ "$immutable" == "true" && "$draft" == "false" ]]; then
-              if [[ "$asset_count" -gt 0 ]]; then
-                echo "Release $tag already published with ${asset_count} asset(s); skipping upload." >&2
-                exit 0
-              fi
-              echo "Release $tag is published (immutable) with no assets." >&2
-              echo "Delete the empty release on GitHub (keep the git tag), then re-run this workflow." >&2
-              exit 1
-            fi
             if [[ "$asset_count" -eq 0 ]]; then
               echo "Removing empty release $tag before creating with assets..." >&2
               gh release delete "$tag" --yes
@@ -462,6 +456,27 @@ jobs:
           else
             publish_new
           fi
+
+      - name: Verify published release before deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          state="$(python3 .ci-sdk-copyout-tools/scripts/guard-release-assets.py "$FWLIVE_RELEASE_TAG" "${RUNNER_TEMP}/fwlive-release-assets")"
+          if [[ "$state" != "published" ]]; then
+            echo "Release must be published with matching packages before feed deploy" >&2
+            exit 1
+          fi
+
+      - name: Deploy to GitHub Pages (fwlive-packages)
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
+        with:
+          deploy_key: ${{ secrets.FEED_DEPLOY_KEY }}
+          external_repository: ${{ env.FWLIVE_PACKAGES_REPO }}
+          publish_branch: gh-pages
+          publish_dir: feed-staging
+          user_name: github-actions[bot]
+          user_email: github-actions[bot]@users.noreply.github.com
 
       - name: Restore release-tag feed publish helper
         if: always()

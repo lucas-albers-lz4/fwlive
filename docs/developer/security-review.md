@@ -1,5 +1,20 @@
 # Security review state
 
+**2026-12-02 #1399 published release assets before deployment.** The workflow
+stages normalized package assets and compares the full paginated set of names
+and GitHub SHA-256 digests for existing published releases, mutable or immutable.
+Draft preflight rejects extra package names, then new or draft releases are
+published before Pages deployment. A fresh comparison requires the published
+release to match before deploying the feed. Missing, incomplete, invalid, or
+differing evidence fails closed. A failed Pages deploy can leave the release
+published before its feed is updated. Host proof: `tests/guard-release-assets.test.py`
+exercises matching, extra, incomplete, mismatched, malformed and unavailable
+API evidence and executes the upload and final guard with stub GitHub calls;
+`tests/release-tag-validation.test.py` checks workflow ordering and helper
+selection. GitHub REST release and asset responses were checked read-only; no
+live signing or publication was performed. This is a scoped release-pipeline
+delta; the full audit is deferred because the full-pass gate was not met.
+
 **2026-12-02 #1398 SDK pins before key mounts.** The opkg key validator
 and both SDK signers require `ghcr.io/openwrt/sdk@sha256:` followed by 64
 lowercase hexadecimal digits before mounting a secret. Cached pins are
@@ -1150,6 +1165,7 @@ change. This scoped smoke review is not a full security audit.
 |---------|---------------|-------|-------|
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
+| Release pipeline — release assets and SDK secret mounts | 2026-12-02 | Scoped source + host tests + read-only API shape | #1398 rejects missing, malformed or wrong-repository pins before all three SDK secret mounts while preserving metadata fallback; #1399 rejects extra draft packages and compares the complete published package name/digest set after release publication and before feed deployment. Workflow helpers are selected from the immutable workflow revision. Host fixtures cover the three key paths, old-tag overlay, API failures, mismatches and publication branches. No live signing or deployment; full pass deferred. |
 | Release pipeline — SDK output ownership | 2026-10-18 | Scoped source + host contract + failed release-run reproduction | #1320/#1321: Docker copy-out and later `cp -a` restore SDK ownership on output directories, so reproducibility cleanup could not unlink prior package artifacts. Workflow and copy-out reject symlinked output paths; the workflow and each copy-out assign only directory ownership to the runner. The current helper is overlaid only for reproducibility verification, then the release-tag helper is restored before feed staging. Package bytes/file modes and signing/feed inputs are unchanged. `tests/release-tag-validation.test.py` and `tests/sdk-matrix-copy-out.test.sh` cover the guards, overlay/restoration order, and ownership command. No publication succeeded in either failed run. |
 | Release pipeline — i18n artifact version selection | 2026-10-18 | Scoped source + host tests + failed release-run reproduction | LuCI-generated translation package versions can differ from app `PKG_VERSION`; exactly one artifact per locale is now required while app selection remains version-bound. Current feed helper overlays the release tag only for feed staging and GitHub Release asset selection, then restores on all outcomes. `tests/feed-publish-find-artifact.test.sh`, `tests/feed-publish-release-assets.test.sh`, and `tests/release-tag-validation.test.py` cover selection and workflow ordering. The failed run stopped during feed staging before deployment or release asset upload; no feed or release content was published. |
 | Release pipeline — upstream-cut first-cut locale drop | 2026-10-17 | Scoped source + host tests | #1313 drops every `po/<lang>/` directory except `po/templates` and counts the actual locale files removed (plus CSS). Verify fails closed if any other `po/*` entry remains. `tests/fwlive-upstream-cut.test.sh` covers a scratch-repo extra `po/fr` fixture; no installed-router or release run. Binary-feed locale publishing is unchanged. |

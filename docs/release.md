@@ -95,9 +95,14 @@ procedure, not an automatically enforced tag-push check.
    Pushing the tag triggers [`.github/workflows/publish-packages.yml`](../.github/workflows/publish-packages.yml), which:
    - Builds packages for **23.05**, **24.10**, **25.12**
    - Checks reproducible builds ([`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh))
-   - Signs and deploys the feed to **`lucas-albers-lz4/fwlive-packages`** (GitHub Pages)
-   - Uploads release assets (one `.ipk` per opkg line, `.apk` for 25.12 — filenames include the OpenWrt line, e.g. `luci-app-fwlive_0.1.34_23.05_all.ipk`)
+   - Stages the signed feed and uploads release assets (one `.ipk` per opkg line, `.apk` for 25.12 — filenames include the OpenWrt line, e.g. `luci-app-fwlive_0.1.34_23.05_all.ipk`)
+   - Verifies the published release package names and SHA-256 digests against the staged packages before deploying the feed to **`lucas-albers-lz4/fwlive-packages`** (GitHub Pages)
    - Runs a QEMU feed smoke (`smoke-from-feed` job) installing from the live feed URL on tag pushes and `workflow_dispatch` (default cell **24.10**; `feed_smoke` / `smoke_version` inputs)
+
+   On a same-tag rerun, existing published packages must match exactly before
+   the feed can deploy. If Pages deployment fails after GitHub Release publication,
+   the release can be available while the feed still serves the previous version.
+   Rerunning the same tag can deploy the feed once the package check passes.
 
    GitHub **immutable releases** cannot receive assets after publish. If you already published an empty release, delete it on GitHub (keep the tag) and re-run the workflow from Actions → **Run workflow**, entering the tag name.
 
