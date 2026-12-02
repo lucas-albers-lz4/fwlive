@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   build-publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     # Required reviewers / secret gate — configure Environment "feed-publish" in repo settings.
     environment: feed-publish
@@ -131,6 +131,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake build-essential pkg-config libjson-c-dev busybox
+          export PATH="/usr/bin:$PATH"
+          cmake --version
           ./scripts/install-host-jshn.sh --all
           bash tests/install-host-jshn.test.sh
 
