@@ -67,9 +67,12 @@ Run from SSH:
 logread | grep -E 'SRC=|DST=|PROTO=' | tail
 ```
 
-To check polling from a fwlive source checkout, run
-`OPENWRT_HOST=<router> ./scripts/fwlive-ubus-read.sh --lines 20`.
-It uses SSH to run the poll with a temporary authorized session.
+To check polling from a fwlive source checkout, use the router's address and
+SSH port. The helper runs the poll with a temporary authorized session.
+
+```sh
+OPENWRT_HOST=192.168.1.1 OPENWRT_SSH_PORT=22 ./scripts/fwlive-ubus-read.sh --lines 20
+```
 
 ### My `nft log` rule matches (counter increases) but `logread` stays empty
 
