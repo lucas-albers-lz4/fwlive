@@ -851,6 +851,28 @@ function summaryFor(ip, count) {
 	};
 }
 
+async function testSummaryLabelsUnfilteredSample() {
+	const h = loadFwliveView();
+	const v = h.view;
+	h.document.getElementById('fwlive-src').value = '192.0.2.1';
+	const reply = {
+		adaptive: 1,
+		log: ['192.0.2.1', '192.0.2.2'].map(function (ip, i) {
+			return { id: i + 1, time: 1704067200 + i,
+				msg: 'fw4: DROP IN=wan SRC=' + ip + ' DST=198.51.100.1 PROTO=TCP' };
+		}),
+		summary: { top_talkers: [{ value: '192.0.2.2', count: 1 }], top_drops: [], top_rules: [] }
+	};
+	v.applyPollReply({ rtt: 1601, reply: reply }, {
+		resumeMerge: false, pausedAtStart: false, fetchLines: 200, beforeLength: 0
+	});
+	assert.deepStrictEqual(v.filteredRows().map((row) => row.src), ['192.0.2.1']);
+	const summary = h.document.getElementById('fwlive-summary-body').textContent;
+	assert.match(summary, /Fetched sample, before table filters and display limits\./);
+	assert.match(summary, /192\.0\.2\.2/);
+	console.log('fwlive-view layer2: summary labels unfiltered sample OK');
+}
+
 async function testActiveSummaryRefreshAndInvalidation() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -1946,6 +1968,7 @@ async function testPausedDisplayControlsPaint() {
 		await testShedSurfacing();
 		await testSlowStartupMountsSummary();
 		await testSummaryFallbackAndRecovery();
+		await testSummaryLabelsUnfilteredSample();
 		await testActiveSummaryRefreshAndInvalidation();
 		await testSummaryFastRecoveryUsesSuccessfulReplies();
 		await testSummaryShowRowsRepaintOnPoll();
