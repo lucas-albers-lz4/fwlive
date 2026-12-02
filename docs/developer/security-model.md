@@ -95,11 +95,12 @@ metacharacters before `nslookup` runs. Its selftest asserts rejection of a liter
 
 Escapes `\`, `"`, tab, CR, LF, and remaining C0 controls per RFC 8259.
 
-### 6. The ACL never grants `ubus log.read`
+### 6. The fwlive ACL never grants `ubus log.read`
 
-Sessions get `fwlive.*` only; the rpcd plugin performs the privileged log read
-as root and returns filtered output. Enforced by
-`tests/fwlive-rpcd-security.test.js`.
+The app ACL grants `fwlive.*` only. Before polling, rpcd requires the same
+authenticated session to have both `fwlive.poll` and a separate `log.read`
+grant. The plugin reads and filters the shared log as root only after both
+checks pass. The filter classifies messages heuristically.
 
 ### 7. Read and write methods stay in separate ACL scopes
 

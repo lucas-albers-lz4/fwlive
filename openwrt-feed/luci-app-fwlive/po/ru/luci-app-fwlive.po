@@ -1236,3 +1236,6 @@ msgstr "%{field} <em>не содержит</em> %{value}"
 
 msgid "%{field}: <em>not</em> %{value}"
 msgstr "%{field} <em>не равно</em> %{value}"
+
+msgid "Live polling requires permission to read the system log."
+msgstr "Для просмотра в реальном времени требуется разрешение на чтение системного журнала."

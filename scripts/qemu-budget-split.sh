@@ -39,10 +39,15 @@ case "$RUN_ID" in
 		exit 1
 		;;
 esac
-ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" <<'REMOTE'
+POLL_HELPER="$(ssh "${SSH_OPTS[@]}" "root@$HOST" 'mktemp /tmp/fwlive-poll-session.XXXXXX')"
+[[ "$POLL_HELPER" =~ ^/tmp/fwlive-poll-session\.[A-Za-z0-9]+$ ]] || exit 1
+trap 'ssh "${SSH_OPTS[@]}" "root@$HOST" "rm -f -- $POLL_HELPER" >/dev/null 2>&1 || true' EXIT
+ssh "${SSH_OPTS[@]}" "root@$HOST" "cat > $POLL_HELPER" <"$ROOT/scripts/lib/poll-session.uc"
+ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" "$POLL_HELPER" <<'REMOTE'
 set -eu
 fixture=$1
 run_id=$2
+poll_helper=$3
 
 clock_cs() {
 	read uptime _ </proc/uptime
@@ -98,13 +103,14 @@ stage_awk_classify() {
 	)
 }
 stage_filter_fixture() { /usr/libexec/fwlive-log-filter.sh <"$fixture"; }
-stage_poll_real() { ubus call fwlive poll '{"addresses":["50"]}'; }
+stage_poll_real() { ucode -D lines=50 "$poll_helper"; }
 
 echo "PROFILE_META release=$(sed -n 's/^DISTRIB_RELEASE=//p' /etc/openwrt_release)"
 echo "PROFILE_META revision=$(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release)"
 echo "PROFILE_META arch=$(uname -m) busybox=$(opkg status busybox 2>/dev/null | sed -n 's/^Version: //p')"
 echo "PROFILE_META clock=/proc/uptime resolution_centiseconds"
 echo "PROFILE_META fixture=$(wc -c <"$fixture" | tr -d ' ')_bytes"
+echo "PROFILE_META poll_real_includes=session_setup_and_teardown"
 echo "PROFILE_META run_id=$run_id"
 
 # Batches make elapsed values meaningful when a single command is below 10 ms.
@@ -150,8 +156,13 @@ for command in cat jsonfilter awk dirname sed jshn ubus; do
 	ln -s wrap "$shim_dir/$command"
 done
 : >"$tally"
-printf '%s' '{"addresses":["50"]}' \
-	| PATH="$shim_dir:$PATH" /usr/libexec/rpcd/fwlive call poll > "$shim_dir/poll.json"
+# This fixture isolates the post-authorization pipeline. The real stage
+# above exercises the authenticated RPC call.
+PATH="$shim_dir:$PATH" sh -c '
+	set -- list
+	. /usr/libexec/rpcd/fwlive >/dev/null
+	fetch_firewall_logs "{\"addresses\":[\"50\"]}"
+' /usr/libexec/rpcd/fwlive > "$shim_dir/poll.json"
 received=$(jsonfilter -i "$shim_dir/poll.json" -e '@.messages_received')
 [ "$received" = 2000 ] || { echo "PROFILE_ERROR fixture poll received=$received (want 2000)" >&2; exit 1; }
 if jsonfilter -i "$shim_dir/poll.json" -e '@.error' >/dev/null 2>&1; then

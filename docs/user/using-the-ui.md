@@ -2,6 +2,8 @@
 
 Open **Status → Firewall Live View** in LuCI.
 
+Live polling requires both Firewall Live View read access and permission to read the system log. Administrators already have both. A delegated user needs both permissions granted separately.
+
 Live View shows **whatever OpenWrt is already logging**. Stock configurations log almost nothing — that is normal, not a broken install. Use **Enable logging** once for WAN drops/rejects (same as **Network → Firewall**). The app does not add allow/deny rules on its own.
 
 On-page **Help** (collapsed at the bottom) covers the basics without leaving the router.

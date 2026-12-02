@@ -1,5 +1,19 @@
 # Security review state
 
+**2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
+permissions. The poll handler reads the HTTP gateway's session from rpcd
+stdin and requires affirmative `fwlive.poll` and `log.read` access checks
+for the same session. A missing or unverifiable session returns an empty
+denial before the shared log read. The authorization step forwards only
+the poll arguments to the existing shell parser. The bearer token stays
+off process command lines.
+
+Host tests cover the denial response and downstream poll behavior.
+OpenWrt 23.05.5, 24.10.8, and 25.12.6 labs verified all four permission
+combinations through authenticated uhttpd JSON-RPC, including direct
+log-read controls. This pass covers the poll access boundary. The
+classifier still selects matches heuristically.
+
 **2026-10-22 #1370/#1371/#1372/#1373 upstream review wave.** Adaptive `compute_limit`
 caps a held previous limit at `FWLIVE_ADAPTIVE_HOT_FLOOR` when the current
 bucket is hot, so a warm sample followed by sustained hot samples sheds instead

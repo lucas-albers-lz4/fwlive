@@ -40,6 +40,8 @@ UBUS_URL="http://${HOST}:${HTTP_PORT}/ubus"
 BACKUP=""
 BACKUP_SHA256=""
 ORIGINAL_WAN_LOG=""
+TEST_LOG_ACL=/usr/share/rpcd/acl.d/fwlive-acl-test-log.json
+TEST_LOG_ACL_CREATED=0
 
 die() {
 	echo "acl-session smoke FAIL: $*" >&2
@@ -65,9 +67,9 @@ usage() {
 	cat <<'EOF'
 Usage: scripts/qemu-acl-session-smoke.sh
 
-Proves fwlive read/write method access through two temporary authenticated
-LuCI/uhttpd `/ubus` sessions: one with the luci-app-fwlive ACL and one with
-luci-base only. Cleanup runs `uci revert rpcd`, which discards any staged
+Proves fwlive method access through four temporary authenticated LuCI/uhttpd
+`/ubus` sessions covering both read grants, either grant alone, and neither.
+Cleanup runs `uci revert rpcd`, which discards any staged
 rpcd edits on the guest, not only this helper's overlay.
 
 Environment:
@@ -105,6 +107,9 @@ cleanup_guest() {
 	local cleanup_failed=0
 	local restored_sha256=""
 	set +e
+	if [[ "$TEST_LOG_ACL_CREATED" -eq 1 ]]; then
+		ssh_guest "rm -f '$TEST_LOG_ACL'" >/dev/null 2>&1 || cleanup_failed=1
+	fi
 	if [[ -n "$BACKUP" ]]; then
 		# Discard any uncommitted UCI overlay before restoring the file. This
 		# matters if the script exits after uci add but before uci commit.
@@ -176,6 +181,7 @@ PASSWORD_HASH="$(ssh_guest "uhttpd -m '$TEST_PASSWORD'" | tr -d '\r\n')"
 
 add_login() {
 	local username="$1"
+	local role="$2"
 	local section
 	section="$(ssh_guest 'uci add rpcd login' | tr -d '\r\n')"
 	case "$section" in
@@ -183,17 +189,29 @@ add_login() {
 		*) die "unexpected rpcd login section: $section" ;;
 	esac
 	ssh_guest "uci set rpcd.$section.username='$username'; uci set rpcd.$section.password='$PASSWORD_HASH'"
-	if [[ "$username" == "$GRANT_USER" ]]; then
-		ssh_guest "uci add_list rpcd.$section.read='luci-app-fwlive'; uci add_list rpcd.$section.write='luci-app-fwlive'"
+	if [[ "$role" == app || "$role" == both ]]; then
+		ssh_guest "uci add_list rpcd.$section.read='luci-app-fwlive'"
 	else
 		# luci-base only: enough to prove the session is authenticated, while
 		# omitting luci-app-fwlive. file.list is the positive control.
 		ssh_guest "uci add_list rpcd.$section.read='luci-base'"
 	fi
+	if [[ "$role" == app ]]; then
+		ssh_guest "uci add_list rpcd.$section.write='luci-app-fwlive'"
+	fi
+	if [[ "$role" == logs || "$role" == both ]]; then
+		ssh_guest "uci add_list rpcd.$section.read='fwlive-acl-test-log'"
+	fi
 }
 
-add_login "$GRANT_USER"
-add_login "$DENY_USER"
+ssh_guest "set -C; cat > '$TEST_LOG_ACL'" <<'JSON'
+{"fwlive-acl-test-log":{"description":"Temporary fwlive smoke log grant","read":{"ubus":{"log":["read"]}}}}
+JSON
+TEST_LOG_ACL_CREATED=1
+add_login "$GRANT_USER" app
+add_login "$DENY_USER" neither
+add_login "${GRANT_USER}-both" both
+add_login "${GRANT_USER}-logs" logs
 ssh_guest 'uci commit rpcd && /etc/init.d/rpcd restart'
 
 ubus_http_call() {
@@ -272,7 +290,10 @@ GRANT_SID="$(login_session "$GRANT_USER")"
 echo "acl-session smoke authenticated user=${GRANT_USER}"
 assert_allowed "${GRANT_USER}: fwlive.logging_status" "$(call_fwlive "$GRANT_SID" logging_status)"
 assert_allowed "${GRANT_USER}: fwlive.rules" "$(call_fwlive "$GRANT_SID" rules)"
-assert_allowed "${GRANT_USER}: fwlive.poll" "$(call_fwlive "$GRANT_SID" poll)"
+POLL_DENIAL="$(call_fwlive "$GRANT_SID" poll)"
+jq -e '.result[0] == 0 and .result[1] == {log:[],error:"poll_access_denied"}' \
+	<<<"$POLL_DENIAL" >/dev/null || die "fwlive-only session must receive an empty poll denial"
+ok "${GRANT_USER}: fwlive.poll denied by the app"
 assert_allowed "${GRANT_USER}: fwlive.resolve" "$(call_fwlive "$GRANT_SID" resolve)"
 assert_allowed "${GRANT_USER}: fwlive.enable_wan_logging" "$(call_fwlive "$GRANT_SID" enable_wan_logging)"
 assert_allowed "${GRANT_USER}: fwlive.disable_wan_logging" "$(call_fwlive "$GRANT_SID" disable_wan_logging)"
@@ -283,5 +304,19 @@ echo "acl-session smoke authenticated user=${DENY_USER}"
 assert_allowed "${DENY_USER}: file.list" "$(call_object "$DENY_SID" file list '{"path":"/etc/config"}')"
 assert_denied "${DENY_USER}: fwlive.logging_status" "$(call_fwlive "$DENY_SID" logging_status)"
 assert_denied "${DENY_USER}: fwlive.enable_wan_logging" "$(call_fwlive "$DENY_SID" enable_wan_logging)"
+assert_denied "${DENY_USER}: fwlive.poll" "$(call_fwlive "$DENY_SID" poll)"
+assert_denied "${DENY_USER}: log.read" "$(call_object "$DENY_SID" log read)"
+
+BOTH_SID="$(login_session "${GRANT_USER}-both")"
+POLL_SUCCESS="$(call_fwlive "$BOTH_SID" poll)"
+jq -e '.result[0] == 0 and (.result[1].log | type) == "array" and (.result[1] | has("error") | not)' \
+	<<<"$POLL_SUCCESS" >/dev/null || die "session with both grants must receive a log array"
+ok "${GRANT_USER}-both: fwlive.poll allowed"
+assert_allowed "${GRANT_USER}-both: log.read" "$(call_object "$BOTH_SID" log read '{"lines":1,"stream":false}')"
+assert_denied "${GRANT_USER}-both: fwlive.enable_wan_logging" "$(call_fwlive "$BOTH_SID" enable_wan_logging)"
+
+LOG_SID="$(login_session "${GRANT_USER}-logs")"
+assert_allowed "${GRANT_USER}-logs: log.read" "$(call_object "$LOG_SID" log read '{"lines":1,"stream":false}')"
+assert_denied "${GRANT_USER}-logs: fwlive.poll" "$(call_fwlive "$LOG_SID" poll)"
 
 ok "authenticated session ACL boundary verified; cleanup will verify guest state"

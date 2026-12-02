@@ -58,14 +58,20 @@ The warning is diagnostic. It does not block **Enable logging**. It means `/proc
 
 Check that:
 1. `luci-app-fwlive` and `luci-base` are installed
-2. You are logged into LuCI (the page shows live data only after authentication)
+2. Your LuCI session has both Firewall Live View read access and system-log read permission
 3. The menu appears at **Status → Firewall Live View**
 4. `logread | grep SRC=` shows lines — if not, fix firewall logging first
 
 Run from SSH:
 ```sh
 logread | grep -E 'SRC=|DST=|PROTO=' | tail
-ubus call fwlive poll '{"addresses":["20"]}' | head -c 500
+```
+
+To check polling from a fwlive source checkout, use the router's address and
+SSH port. The helper runs the poll with a temporary authorized session.
+
+```sh
+OPENWRT_HOST=192.168.1.1 OPENWRT_SSH_PORT=22 ./scripts/fwlive-ubus-read.sh --lines 20
 ```
 
 ### My `nft log` rule matches (counter increases) but `logread` stays empty

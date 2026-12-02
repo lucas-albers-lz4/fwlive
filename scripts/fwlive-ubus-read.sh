@@ -29,15 +29,15 @@ done
 
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$PORT")
 UBUS_READ="ubus call log read '{\"lines\":${LINES},\"stream\":false,\"oneshot\":true}'"
-UBUS_FWLIVE_POLL="ubus call fwlive poll '{\"addresses\":[\"'${LINES}'\"]}'"
+[[ "$LINES" =~ ^[0-9]+$ ]] || { echo '--lines expects a number' >&2; exit 1; }
+UBUS_FWLIVE_POLL="ucode -D lines=${LINES} -"
 
 if [[ "$MODE" == stats ]]; then
 	RAW="$(ssh "${SSH_OPTS[@]}" "root@${HOST}" "$UBUS_READ" 2>/dev/null)" \
 		|| { echo "ssh/ubus failed — is the guest up? (OPENWRT_HOST=${HOST} OPENWRT_SSH_PORT=${PORT})" >&2; exit 1; }
 else
-	RAW="$(ssh "${SSH_OPTS[@]}" "root@${HOST}" "$UBUS_FWLIVE_POLL" 2>/dev/null)" \
-		|| RAW="$(ssh "${SSH_OPTS[@]}" "root@${HOST}" "$UBUS_READ" 2>/dev/null)" \
-		|| { echo "ssh/ubus failed — is the guest up? (OPENWRT_HOST=${HOST} OPENWRT_SSH_PORT=${PORT})" >&2; exit 1; }
+	RAW="$(ssh "${SSH_OPTS[@]}" "root@${HOST}" "$UBUS_FWLIVE_POLL" <"$ROOT/scripts/lib/poll-session.uc" 2>/dev/null)" \
+		|| { echo "Authenticated fwlive poll failed on ${HOST}:${PORT}" >&2; exit 1; }
 fi
 
 NODE="${NODE:-}"

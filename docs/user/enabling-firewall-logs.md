@@ -74,10 +74,12 @@ nft delete rule inet fw4 input handle <handle>
 
 ```sh
 logread | grep -E 'SRC=|DST=|PROTO=' | tail
-ubus call fwlive poll '{"addresses":["20"]}' | head -c 500
 ```
 
-If **`logread`** has firewall lines but Live View does not, check LuCI login and that **`luci-app-fwlive`** is installed. If **`logread`** is empty, fix logging on the router first. The UI cannot invent events.
+If **`logread`** has firewall lines but Live View does not, check that
+**`luci-app-fwlive`** is installed and your LuCI session has both Firewall
+Live View read access and system-log read permission. If **`logread`** is
+empty, check logging on the router first.
 
 ---
 

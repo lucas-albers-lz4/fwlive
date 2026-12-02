@@ -57,6 +57,8 @@ esac
                 # Production passes native `-t 5` before the call, so the JSON
                 # argument is now $6. The dedicated rpcd test pins full argv.
                 'ubus': '#!/bin/sh\nprintf "%s" "$6" > "$POLL_REQUEST"\nexit 1\n',
+                # This fixture exercises jshn after authorization.
+                'ucode': '#!/bin/sh\nexec /bin/cat\n',
                 'logger': '#!/bin/sh\nprintf "%s\\n" "$*" >> "$LOGGER_LOG"\n',
             }
             for name, body in stubs.items():

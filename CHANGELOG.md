@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Require system-log read permission in addition to fwlive read access for live polling (#1384).
+
 ### Fixed
 - Cap the adaptive poll limit at the hot floor when a warm sample is followed by sustained hot samples (#1371).
 - Do not report rules-map truncation when only display-only target suffixes overflow (#1372).

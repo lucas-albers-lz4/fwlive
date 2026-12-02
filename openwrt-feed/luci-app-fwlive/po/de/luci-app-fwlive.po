@@ -1248,3 +1248,6 @@ msgstr "%{field} <em>enthält nicht</em> %{value}"
 
 msgid "%{field}: <em>not</em> %{value}"
 msgstr "%{field} <em>ist nicht</em> %{value}"
+
+msgid "Live polling requires permission to read the system log."
+msgstr "Für die Live-Abfrage ist eine Berechtigung zum Lesen des Systemprotokolls erforderlich."

@@ -1155,3 +1155,6 @@ msgstr "%{field} <em>不包含</em> %{value}"
 
 msgid "%{field}: <em>not</em> %{value}"
 msgstr "%{field} <em>不是</em> %{value}"
+
+msgid "Live polling requires permission to read the system log."
+msgstr "实时轮询需要读取系统日志的权限。"
