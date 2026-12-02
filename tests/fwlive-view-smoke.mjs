@@ -934,9 +934,10 @@ async function testSimpleExpansionKeyboard(page) {
 
 	const targetId = 'log:5';
 	const mouseRow = page.locator('fwlive_row=' + targetId);
+	const targetKey = await mouseRow.evaluate((row) => row._fwliveEventKey);
 	let clicks = await page.evaluate(() => window.__fwliveRowClickCalls);
 	await mouseRow.locator('td.fwlive-time').click();
-	await page.waitForFunction((id) => window.fwliveView.expandedRowId === id, targetId);
+	await page.waitForFunction((key) => window.fwliveView.expandedRowId === key, targetKey);
 	let afterMouseOpen = await page.evaluate(() => window.__fwliveRowClickCalls);
 	if (afterMouseOpen !== clicks + 1)
 		throw new Error(`existing row click must toggle once, got ${afterMouseOpen - clicks}`);
@@ -958,7 +959,7 @@ async function testSimpleExpansionKeyboard(page) {
 
 	clicks = await page.evaluate(() => window.__fwliveRowClickCalls);
 	await page.keyboard.press('Enter');
-	await page.waitForFunction((id) => window.fwliveView.expandedRowId === id, targetId);
+	await page.waitForFunction((key) => window.fwliveView.expandedRowId === key, targetKey);
 	const afterEnter = await page.evaluate(() => window.__fwliveRowClickCalls);
 	if (afterEnter !== clicks + 1)
 		throw new Error(`Enter must expand exactly once, got ${afterEnter - clicks}`);
@@ -1013,7 +1014,7 @@ async function testSimpleExpansionKeyboard(page) {
 		throw new Error(`row reorder must retain keyboard focus: ${retainedRowId}`);
 	clicks = afterSpace;
 	await page.keyboard.press('Enter');
-	await page.waitForFunction((id) => window.fwliveView.expandedRowId === id, targetId);
+	await page.waitForFunction((key) => window.fwliveView.expandedRowId === key, targetKey);
 	hide = page.getByRole('button', { name: 'Hide full message', exact: true });
 	await page.evaluate((id) => {
 		const view = window.fwliveView;
