@@ -116,7 +116,7 @@ class ReleaseTagValidation(unittest.TestCase):
         self.assertLess(BUILD_STEPS.index(upload), BUILD_STEPS.index(restore_feed))
         self.assertIn("uses: actions/checkout@", fetch)
         self.assertIn("repository: lucas-albers-lz4/fwlive", fetch)
-        self.assertRegex(fetch, r"(?m)^\s+ref: [0-9a-f]{40}\s*$")
+        self.assertIn("ref: ${{ github.workflow_sha }}", fetch)
         self.assertIn("path: .ci-sdk-copyout-tools", fetch)
         self.assertIn("scripts/lib/sdk-matrix.sh", fetch)
         self.assertIn("scripts/lib/feed-publish.sh", fetch)
@@ -130,6 +130,39 @@ class ReleaseTagValidation(unittest.TestCase):
         self.assertIn("if: always()", restore_feed)
         self.assertIn('install -m 0755 "$RUNNER_TEMP/feed-publish-release-tag.sh" scripts/lib/feed-publish.sh', restore_feed)
         self.assertIn("rm -rf .ci-sdk-copyout-tools", restore_feed)
+
+    def test_old_tag_helpers_are_overlaid_and_restored(self):
+        names = ("scripts/lib/sdk-matrix.sh", "scripts/lib/feed-publish.sh",
+                 "scripts/lib/feed-keys.sh", "scripts/validate-feed-keys.sh")
+        for name in names:
+            old = self.root / name
+            new = self.root / ".ci-sdk-copyout-tools" / name
+            old.parent.mkdir(parents=True, exist_ok=True)
+            new.parent.mkdir(parents=True, exist_ok=True)
+            old.write_text("old-tag\n")
+            new.write_text("current-workflow\n")
+        pin = self.root / ".ci-sdk-copyout-tools/scripts/lib/sdk-secret-pin.sh"
+        pin.write_text("current-pin\n")
+        validator = self.root / ".ci-sdk-copyout-tools/scripts/validate-feed-keys.sh"
+        validator.write_text("#!/bin/bash\ngrep -qx old-tag scripts/lib/sdk-matrix.sh\n"
+                             "grep -qx current-workflow scripts/lib/feed-publish.sh\n"
+                             "grep -qx current-workflow scripts/lib/feed-keys.sh\n"
+                             "grep -qx current-pin scripts/lib/sdk-secret-pin.sh\n")
+        result = self.run_guard("Validate signing keys", RUNNER_TEMP=str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in names:
+            self.assertEqual((self.root / name).read_text(), "old-tag\n")
+        self.assertFalse((self.root / "scripts/lib/sdk-secret-pin.sh").exists())
+        result = self.run_guard("Install current feed publish helper", RUNNER_TEMP=str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "scripts/lib/sdk-matrix.sh").read_text(), "old-tag\n")
+        self.assertEqual((self.root / "scripts/lib/feed-publish.sh").read_text(), "current-workflow\n")
+        self.assertEqual((self.root / "scripts/lib/sdk-secret-pin.sh").read_text(), "current-pin\n")
+        result = self.run_guard("Restore release-tag feed publish helper", RUNNER_TEMP=str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "scripts/lib/sdk-matrix.sh").read_text(), "old-tag\n")
+        self.assertEqual((self.root / "scripts/lib/feed-publish.sh").read_text(), "old-tag\n")
+        self.assertFalse((self.root / "scripts/lib/sdk-secret-pin.sh").exists())
 
     def test_dispatch_and_push(self):
         for env in ({}, {"EVENT_NAME": "push", "GITHUB_REF": "refs/tags/v1.2.3", "TAG": "ignored"}):

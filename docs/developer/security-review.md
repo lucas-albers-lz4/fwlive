@@ -1,5 +1,20 @@
 # Security review state
 
+**2026-12-02 #1398 SDK pins before key mounts.** The opkg key validator
+and both SDK signers require `ghcr.io/openwrt/sdk@sha256:` followed by 64
+lowercase hexadecimal digits before mounting a secret. Cached pins are
+validated as well as fresh pulls; image-ID fallback remains available for
+build metadata. Host proof: `tests/sdk-secret-pin.test.sh` executes all three
+mount paths with stub Docker, dummy keys, valid and invalid repository pins,
+and missing RepoDigests; `tests/sdk-matrix-digests.test.sh` covers metadata
+fallback. `tests/release-tag-validation.test.py` exercises the workflow helper
+overlay and restoration with an older tag fixture. The workflow fetches the key and pin helpers
+from its immutable workflow SHA while keeping the release tag's SDK matrix for
+validation and staging. The existing
+network isolation remains; no live signing or publication was performed. This
+is a scoped release-pipeline delta, not a full audit; a full pass is deferred
+because the change does not meet the full-pass gate.
+
 **#1392 poll authorization diagnostics.** An explicit access refusal returns
 `poll_access_denied`; unavailable authorization infrastructure returns
 `poll_auth_unavailable`. Both paths return an empty log before a log read.

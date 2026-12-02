@@ -159,13 +159,56 @@ jobs:
           source ./scripts/lib/feed-keys.sh
           feed_keys_write_from_env "${RUNNER_TEMP}/fwlive-keys"
 
+      # Use helpers from the same immutable commit as this workflow, even when
+      # dispatch selects an older release tag.
+      - name: Fetch current release helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: lucas-albers-lz4/fwlive
+          ref: ${{ github.workflow_sha }}
+          path: .ci-sdk-copyout-tools
+          sparse-checkout: |
+            scripts/lib/sdk-matrix.sh
+            scripts/lib/feed-publish.sh
+            scripts/lib/feed-keys.sh
+            scripts/lib/sdk-secret-pin.sh
+            scripts/validate-feed-keys.sh
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Validate signing keys
         env:
           OPKG_FEED_SECRET_KEY: ${{ runner.temp }}/fwlive-keys/opkg-secret.key
           OPKG_FEED_PUBLIC_KEY: ${{ runner.temp }}/fwlive-keys/public.key
           APK_FEED_SECRET_KEY: ${{ runner.temp }}/fwlive-keys/apk-secret.rsa
           APK_FEED_PUBLIC_KEY: ${{ runner.temp }}/fwlive-keys/fwlive-feed.rsa.pub
-        run: ./scripts/validate-feed-keys.sh
+        run: |
+          set -euo pipefail
+          cp -- scripts/lib/feed-keys.sh "$RUNNER_TEMP/feed-keys-tag.sh"
+          if [[ -f scripts/lib/sdk-secret-pin.sh ]]; then
+            cp -- scripts/lib/sdk-secret-pin.sh "$RUNNER_TEMP/sdk-secret-key-tag.sh"
+          fi
+          cp -- scripts/lib/feed-publish.sh "$RUNNER_TEMP/feed-key-tag.sh"
+          cp -- scripts/validate-feed-keys.sh "$RUNNER_TEMP/validate-key-tag.sh"
+          restore_key_helpers() {
+            install -m 0755 "$RUNNER_TEMP/feed-keys-tag.sh" scripts/lib/feed-keys.sh
+            if [[ -f "$RUNNER_TEMP/sdk-secret-key-tag.sh" ]]; then
+              install -m 0755 "$RUNNER_TEMP/sdk-secret-key-tag.sh" scripts/lib/sdk-secret-pin.sh
+              rm -f "$RUNNER_TEMP/sdk-secret-key-tag.sh"
+            else
+              rm -f scripts/lib/sdk-secret-pin.sh
+            fi
+            install -m 0755 "$RUNNER_TEMP/feed-key-tag.sh" scripts/lib/feed-publish.sh
+            install -m 0755 "$RUNNER_TEMP/validate-key-tag.sh" scripts/validate-feed-keys.sh
+            rm -f "$RUNNER_TEMP/feed-keys-tag.sh" "$RUNNER_TEMP/feed-key-tag.sh" "$RUNNER_TEMP/validate-key-tag.sh"
+          }
+          trap restore_key_helpers EXIT
+          install -m 0755 .ci-sdk-copyout-tools/scripts/lib/feed-keys.sh scripts/lib/feed-keys.sh
+          install -m 0755 .ci-sdk-copyout-tools/scripts/lib/sdk-secret-pin.sh scripts/lib/sdk-secret-pin.sh
+          install -m 0755 .ci-sdk-copyout-tools/scripts/lib/feed-publish.sh scripts/lib/feed-publish.sh
+          install -m 0755 .ci-sdk-copyout-tools/scripts/validate-feed-keys.sh scripts/validate-feed-keys.sh
+          ./scripts/validate-feed-keys.sh
 
       # #128: bind-mount .ci-sdk-cache into /builder/dl + /builder/feeds (no volume tar/copy).
       # Split restore/save (not actions/cache) so a publish workflow cannot
@@ -246,23 +289,6 @@ jobs:
             sudo find "$PWD/out" -type d -exec chown "$out_uid:$out_gid" {} +
           fi
 
-      # The workflow checks out the release tag, which can predate current
-      # release helpers. Fetch reviewed versions at an immutable commit;
-      # SDK copy-out is used only for reproducibility, while feed-publish is
-      # used for staging and GitHub Release assets.
-      - name: Fetch current release helpers
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          repository: lucas-albers-lz4/fwlive
-          ref: 997cf6210482a169fa6f9d55fcc0139194f61a2b
-          path: .ci-sdk-copyout-tools
-          sparse-checkout: |
-            scripts/lib/sdk-matrix.sh
-            scripts/lib/feed-publish.sh
-          sparse-checkout-cone-mode: false
-          fetch-depth: 1
-          persist-credentials: false
-
       - name: Install current SDK copy-out helper
         run: |
           set -euo pipefail
@@ -297,7 +323,11 @@ jobs:
         run: |
           set -euo pipefail
           cp -- scripts/lib/feed-publish.sh "$RUNNER_TEMP/feed-publish-release-tag.sh"
+          if [[ -f scripts/lib/sdk-secret-pin.sh ]]; then
+            cp -- scripts/lib/sdk-secret-pin.sh "$RUNNER_TEMP/sdk-secret-stage-tag.sh"
+          fi
           install -m 0755 .ci-sdk-copyout-tools/scripts/lib/feed-publish.sh scripts/lib/feed-publish.sh
+          install -m 0755 .ci-sdk-copyout-tools/scripts/lib/sdk-secret-pin.sh scripts/lib/sdk-secret-pin.sh
 
       - name: Stage signed feed
         env:
@@ -439,6 +469,12 @@ jobs:
           set -euo pipefail
           if [[ -f "$RUNNER_TEMP/feed-publish-release-tag.sh" ]]; then
             install -m 0755 "$RUNNER_TEMP/feed-publish-release-tag.sh" scripts/lib/feed-publish.sh
+          fi
+          if [[ -f "$RUNNER_TEMP/sdk-secret-stage-tag.sh" ]]; then
+            install -m 0755 "$RUNNER_TEMP/sdk-secret-stage-tag.sh" scripts/lib/sdk-secret-pin.sh
+            rm -f "$RUNNER_TEMP/sdk-secret-stage-tag.sh"
+          else
+            rm -f scripts/lib/sdk-secret-pin.sh
           fi
           rm -f "$RUNNER_TEMP/feed-publish-release-tag.sh"
           rm -rf .ci-sdk-copyout-tools
