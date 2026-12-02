@@ -28,6 +28,15 @@ under the trimmed `My Prefix` key. No firewall rules, ACL, command string, or
 DOM sink changed. This is a scoped presentation/parser delta, not a full
 security audit; no installed-router run is claimed.
 
+**2026-12-02 #1390 summary rule identity.** Generated `top_rules` retains full
+rule labels so prefixes that share the first 64 bytes remain distinct.
+Labels pass through the existing JSON escaper and render through
+`textContent`. The escaped summary still falls back to the truncation
+marker above 1 KiB. Host proof covers all three rule extraction branches
+and distinct long labels under host and BusyBox shells. An independent
+BusyBox awk check verified that an oversized summary returns the truncation
+marker and preserves the log row.
+
 **2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
 permissions. The poll handler reads the HTTP gateway's session from rpcd
 stdin and requires affirmative `fwlive.poll` and `log.read` access checks
