@@ -731,6 +731,10 @@ function runSummaryRuleHintParity() {
 				hint: ''
 			},
 			{
+				msg: '[14.8] My Prefix: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
+				hint: 'My Prefix'
+			},
+			{
 				msg: 'fw4: DROP IN=wan OUT= SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
 				hint: 'fw4'
 			}
