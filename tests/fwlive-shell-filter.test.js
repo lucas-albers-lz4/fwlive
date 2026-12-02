@@ -737,6 +737,19 @@ function runSummaryRuleHintParity() {
 			{
 				msg: 'fw4: DROP IN=wan OUT= SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
 				hint: 'fw4'
+			},
+			...[
+				'drop wan in:',
+				'reject wan-backup out:',
+				'drop WAN.2 forward:',
+				'drop wan invalid ct state:'
+			].map(prefix => ({
+				msg: `[14.8] ${prefix} IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`,
+				hint: ''
+			})),
+			{
+				msg: '[14.8] drop wan inbound: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
+				hint: 'drop wan inbound'
 			}
 		];
 		for (let i = 0; i < extra.length; i++) {
@@ -757,7 +770,7 @@ function runSummaryRuleHintParity() {
 			for (let j = 0; j < rules.length; j++)
 				found[rules[j].value] = rules[j].count;
 			if (hint === '')
-				assert.equal(found[hint], undefined,
+				assert.deepEqual(rules, [],
 					'top_rules must omit a blank JS rule_hint');
 			else
 				assert.ok(found[hint] > 0,

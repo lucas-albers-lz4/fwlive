@@ -139,6 +139,26 @@ assert.strictEqual(luci.normalizeEntry(ifaceAccept).action, 'unknown');
 
 const uciRuleVerdictCases = [
 	{
+		msg: '[14.8] drop wan in: IN=wan OUT= SRC=203.0.113.6 DST=192.168.1.1 PROTO=TCP',
+		action: 'drop', action_raw: 'DROP', rule_hint: ''
+	},
+	{
+		msg: '[14.8] reject wan-backup out: OUT=wan SRC=192.168.1.1 DST=203.0.113.6 PROTO=TCP',
+		action: 'reject', action_raw: 'REJECT', rule_hint: ''
+	},
+	{
+		msg: '[14.8] reject WAN.2 forward: IN=lan OUT=wan SRC=192.168.1.1 DST=203.0.113.6 PROTO=TCP',
+		action: 'reject', action_raw: 'REJECT', rule_hint: ''
+	},
+	{
+		msg: '[14.8] drop wan invalid ct state: IN=wan OUT= SRC=203.0.113.6 DST=192.168.1.1 PROTO=TCP',
+		action: 'drop', action_raw: 'DROP', rule_hint: ''
+	},
+	{
+		msg: '[14.8] drop wan inbound: IN=wan OUT= SRC=203.0.113.6 DST=192.168.1.1 PROTO=TCP',
+		action: 'drop', action_raw: 'DROP', rule_hint: 'drop wan inbound'
+	},
+	{
 		msg: 'Allow-Ping: IN=br-lan OUT= SRC=192.168.1.10 DST=192.168.1.1 LEN=84 PROTO=ICMP',
 		action: 'unknown', action_raw: 'UNKNOWN', rule_hint: 'Allow-Ping'
 	},

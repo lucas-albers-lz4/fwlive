@@ -41,6 +41,14 @@ the packet fields in a timestamped multiword prefix. The rules-map fixture
 checks that this boundary resolves to the existing colon-stripped key, and
 the shell-filter fixture checks the matching summary label.
 
+**2026-12-02 #1401 stock fw4 zone prefixes.** Timestamped zone verdicts
+retain their Action and packet classification. The Rule column and
+generated top-rules summary omit stock ingress, egress, forwarding, and
+invalid-state prefixes. The generated summary uses the core parser's
+anchored pattern. Host parity covers those shapes and a custom name
+with a similar prefix. Labels use the existing JSON escaping and text
+rendering paths.
+
 **2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
 permissions. The poll handler reads the HTTP gateway's session from rpcd
 stdin and requires affirmative `fwlive.poll` and `log.read` access checks
