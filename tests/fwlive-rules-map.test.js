@@ -12,6 +12,7 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { createFwliveView } = require('./lib/load-fwlive-view');
 
 const ROOT = path.join(__dirname, '..');
 const RPCD = path.join(ROOT,
@@ -195,10 +196,10 @@ function assertNftSshRules(shell, raw) {
 	assert.equal(res.rules['fwlive-ssh'], 'Allow-SSH', `[${shell}] fwlive-ssh`);
 }
 
-function testProductionNft() {
+async function testProductionNft() {
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-stub-nft-'));
 	try {
-		// stub nft to emit log prefix and fw4 comment (no trailing space to keep keys exact)
+		// Stub nft with a multiword prefix and fw4 comment; trailing space is the kernel log delimiter.
 		makeStub(stubDir, 'nft', `#!/bin/sh
 if [ "$1" = "list" ] && [ "$2" = "ruleset" ]; then
 cat <<'EOF'
@@ -207,7 +208,7 @@ table inet fw4 {
 		log prefix "fwlive-ssh" comment "!fw4: Allow-SSH"
 	}
 	chain forward {
-		log prefix "My Prefix" comment "!fw4: Allow-DNS"
+		log prefix "My Prefix " comment "!fw4: Allow-DNS"
 	}
 }
 EOF
@@ -237,6 +238,18 @@ exit 0
 			assert.equal(res.rules['My Prefix'], 'Allow-DNS', `[${shell}] My Prefix should map`);
 			// slug for "My Prefix" is "my-prefix" (catches missing slug emission)
 			assert.equal(res.rules['my-prefix'], 'Allow-DNS', `[${shell}] my-prefix slug`);
+			const capturedRow = {
+				id: 516,
+				time: 946684800015,
+				msg: '[   14.808451] My Prefix IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0'
+			};
+			const { view } = createFwliveView({ rpcMocks: {
+				'fwlive.rules': async () => res,
+				'fwlive.poll': async () => ({ log: [capturedRow] })
+			} });
+			await view.loadRulesMap();
+			await view.fetchEntries();
+			assert.equal(view.entries[0]?.rule_label, 'Allow-DNS', `[${shell}] Rule column resolves the complete prefix`);
 			// raw JSON duplicate check: fwlive-ssh slug == raw so only one key (catches unconditional slug add)
 			const cnt = (raw.match(/"fwlive-ssh":/g) || []).length;
 			assert.equal(cnt, 1, `[${shell}] raw duplicate fwlive-ssh should be 1, got ${cnt} in ${raw}`);
@@ -1934,7 +1947,7 @@ function testBusyboxPathShadowGetent() {
 
 async function run() {
 	testChildProcessTimeouts();
-	testProductionNft();
+	await testProductionNft();
 	testNftPrefixNormalization();
 	testDashFlagUnlabeledPrefix();
 	testDuplicateKeys();

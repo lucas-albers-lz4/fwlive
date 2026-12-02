@@ -185,10 +185,15 @@ function summary_kv(s, key, part) {
 	sub(/^[^=]*=/, "", part)
 	return part
 }
-function summary_rule(s, first) {
+function summary_rule(s, first, timestamped) {
 	s = fw_norm
-	sub(/^\[[[:space:]]*[0-9.]+\][[:space:]]*/, "", s)
+	timestamped = sub(/^\[[[:space:]]*[0-9.]+\][[:space:]]*/, "", s)
 	if (tolower(s) ~ /^fw4:[[:space:]]*/) return "fw4"
+	if (timestamped && match(s, "^[A-Za-z0-9_.-]+([[:blank:]]+[A-Za-z0-9_.-]+)+[[:blank:]]+(IN=|OUT=|SRC=|DST=|PROTO=)")) {
+		first = substr(s, RSTART, RLENGTH)
+		sub("[[:blank:]]+(IN=|OUT=|SRC=|DST=|PROTO=).*$", "", first)
+		return utf8_prefix(first, 64)
+	}
 	# Shared with parseRuleHint: token then IN=/OUT=/SRC=/DST=/PROTO=, else colon tag.
 	if (match(s, "^[A-Za-z0-9_.-]+(:|[[:space:]]+)(IN=|OUT=|SRC=|DST=|PROTO=)")) {
 		match(s, "^[A-Za-z0-9_.-]+")

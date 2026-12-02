@@ -78,6 +78,22 @@ function run() {
 	assert.equal(pingRow.rule_hint, 'fwlive-ping');
 	assert.equal(pingRow.rule_label, 'fwlive ping');
 
+	const multiwordNftPrefix = {
+		time: 1780797240000,
+		msg: '[   14.808451] My Prefix IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0'
+	};
+	assert.equal(core.isFirewallEvent(multiwordNftPrefix), true,
+		'multiword rule-label extraction must keep the existing packet classifier result');
+	const multiwordRow = core.normalizeEntry(multiwordNftPrefix);
+	assert.equal(multiwordRow.rule_hint, 'My Prefix');
+	assert.equal(multiwordRow.rule_label, 'My Prefix');
+	assert.equal(core.normalizeEntry({
+		msg: '[   14.808451] My PrefixIN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP'
+	}).rule_hint, 'My Prefix',
+	'multiword prefix still parses when the packet key is glued to its final word');
+	assert.equal(core.parseRuleHint('My Prefix IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 PROTO=ICMP'), '',
+		'multiword prefix extraction is limited to native timestamped packet records');
+
 	const outOnly = core.normalizeEntry({
 		time: sample.time,
 		msg: 'fw4: ACCEPT IN= OUT=wan SRC=192.168.1.10 DST=203.0.113.8 PROTO=UDP SPT=12345 DPT=53'

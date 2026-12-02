@@ -335,9 +335,18 @@ return baseclass.extend({
 
 	parseRuleHint: function (message) {
 		let msg = this.normalizeNetfilterMessage(message || '').trim();
+		const nativeTimestamp = /^\[\s*[\d.]+\]\s*/.test(msg);
 		msg = msg.replace(/^\[\s*[\d.]+\]\s*/, '');
 
 		if (/^fw4:\s*/i.test(msg)) return 'fw4';
+
+		/* Native kernel timestamps can precede nft prefixes containing spaces. */
+		if (nativeTimestamp) {
+			const nativePrefix = msg.match(
+				/^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)+)[ \t]+(?=IN=|OUT=|SRC=|DST=|PROTO=)/
+			);
+			if (nativePrefix) return nativePrefix[1];
+		}
 
 		const beforeKv = msg.match(/^([A-Za-z0-9_.-]+)(?::|\s+)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
 		if (beforeKv) return beforeKv[1];
