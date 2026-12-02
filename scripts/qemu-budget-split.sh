@@ -110,6 +110,7 @@ echo "PROFILE_META revision=$(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_rele
 echo "PROFILE_META arch=$(uname -m) busybox=$(opkg status busybox 2>/dev/null | sed -n 's/^Version: //p')"
 echo "PROFILE_META clock=/proc/uptime resolution_centiseconds"
 echo "PROFILE_META fixture=$(wc -c <"$fixture" | tr -d ' ')_bytes"
+echo "PROFILE_META poll_real_includes=session_setup_and_teardown"
 echo "PROFILE_META run_id=$run_id"
 
 # Batches make elapsed values meaningful when a single command is below 10 ms.

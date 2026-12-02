@@ -190,11 +190,14 @@ add_login() {
 	esac
 	ssh_guest "uci set rpcd.$section.username='$username'; uci set rpcd.$section.password='$PASSWORD_HASH'"
 	if [[ "$role" == app || "$role" == both ]]; then
-		ssh_guest "uci add_list rpcd.$section.read='luci-app-fwlive'; uci add_list rpcd.$section.write='luci-app-fwlive'"
+		ssh_guest "uci add_list rpcd.$section.read='luci-app-fwlive'"
 	else
 		# luci-base only: enough to prove the session is authenticated, while
 		# omitting luci-app-fwlive. file.list is the positive control.
 		ssh_guest "uci add_list rpcd.$section.read='luci-base'"
+	fi
+	if [[ "$role" == app ]]; then
+		ssh_guest "uci add_list rpcd.$section.write='luci-app-fwlive'"
 	fi
 	if [[ "$role" == logs || "$role" == both ]]; then
 		ssh_guest "uci add_list rpcd.$section.read='fwlive-acl-test-log'"
@@ -310,6 +313,7 @@ jq -e '.result[0] == 0 and (.result[1].log | type) == "array" and (.result[1] | 
 	<<<"$POLL_SUCCESS" >/dev/null || die "session with both grants must receive a log array"
 ok "${GRANT_USER}-both: fwlive.poll allowed"
 assert_allowed "${GRANT_USER}-both: log.read" "$(call_object "$BOTH_SID" log read '{"lines":1,"stream":false}')"
+assert_denied "${GRANT_USER}-both: fwlive.enable_wan_logging" "$(call_fwlive "$BOTH_SID" enable_wan_logging)"
 
 LOG_SID="$(login_session "${GRANT_USER}-logs")"
 assert_allowed "${GRANT_USER}-logs: log.read" "$(call_object "$LOG_SID" log read '{"lines":1,"stream":false}')"
