@@ -5,6 +5,7 @@
 # Profile "chill": comments only, never blocks the merge. CI is the gate;
 # this bot is a cheap second opinion that flags real regressions.
 language: "en"
+tone_instructions: "Prefer precise, actionable findings grounded in the changed code."
 early_access: false
 reviews:
   profile: "chill"            # classic notes, no hard request-changes
@@ -15,12 +16,11 @@ reviews:
   auto_review:
     enabled: true
     drafts: false              # automatic reviews skip drafts; manual @coderabbitai review still works
-    base: auto
   # fwlive is ash + LuCI JS, not a docstring-gated library API. CR's default
   # 80% docstring coverage pre-merge check false-positives on shell/JS diffs.
   pre_merge_checks:
     docstrings:
-      mode: off
+      mode: "off"
   finishing_touches:
     docstrings:
       enabled: false
@@ -84,11 +84,3 @@ reviews:
         (there is an explicit core-vs-LuCI sync gate). Flag new/renamed
         filter tokens, log fields, or nft table/chain names added on one
         side but not the other.
-  system_instructions: |
-    This is fwlive, a LuCI app for live firewall log viewing over
-    nftables/fw4 and iptables. Device-shipped shell under
-    openwrt-feed/.../libexec runs on BusyBox ash (POSIX-only). Host/CI
-    scripts under scripts/ and tests/ are Bash on the Linux builder — do
-    not ask to convert those to ash. Prefer a precise, grounded comment
-    over a generic nitpick — if you cannot tie a concern to one of the
-    path invariants above, skip it.
