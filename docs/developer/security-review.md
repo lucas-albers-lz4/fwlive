@@ -1,5 +1,20 @@
 # Security review state
 
+**#1392 poll authorization diagnostics.** An explicit access refusal returns
+`poll_access_denied`; unavailable authorization infrastructure returns
+`poll_auth_unavailable`. Both paths return an empty log before a log read.
+The same session must still pass both access checks, and the session token
+continues to arrive on stdin rather than in process arguments. Host tests
+exercise the shell error mapping with a stubbed ucode process and assert
+that neither failure reads logs. The production authorization program was
+also exercised under OpenWrt 25.12.6 ucode with a stubbed ubus connector,
+including both checks, malformed responses and connection failure. On an
+isolated OpenWrt 25.12.5 guest, the shipped plugin returned logs with both
+real ubus session grants and empty denials with either grant alone or neither.
+After stopping rpcd on that guest, direct invocation of the shipped plugin
+returned an empty `poll_auth_unavailable` reply. The 25.12.5 check used local
+ubus sessions and did not exercise the HTTP gateway.
+
 **2026-12-01 #1390 multiword nft rule labels.** Rule-hint extraction now
 recognizes safe space-separated prefixes only in the native timestamped
 packet-log shape; the classifier rules and poll selection are unchanged.

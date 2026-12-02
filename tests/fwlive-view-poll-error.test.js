@@ -282,6 +282,7 @@ async function testPollErrorClasses() {
 	const cases = [
 		[null, 'Connection lost — retrying…'],
 		['poll_access_denied', 'Live polling requires permission to read the system log.'],
+		['poll_auth_unavailable', 'Could not verify permissions for live polling — retrying…'],
 		['log_read_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_tempfile_failed', 'The router could not read the firewall log — retrying…'],

@@ -1862,6 +1862,8 @@ return view.extend({
 		const code = this.lastPollErrorCode;
 		if (code === 'poll_access_denied')
 			return _('Live polling requires permission to read the system log.');
+		if (code === 'poll_auth_unavailable')
+			return _('Could not verify permissions for live polling — retrying…') + suffix;
 		if (INSTALL_POLL_ERRORS.indexOf(code) >= 0)
 			return _('Installation is incomplete. Reinstall luci-app-fwlive.');
 		if (code) return _('The router could not read the firewall log — retrying…') + suffix;
