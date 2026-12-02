@@ -292,10 +292,11 @@ profiling only — no CI guest job yet (same stance as the #310 device table).
   of concurrent ~50 ms tree samples during one poll (BusyBox `sleep` may be 1 s
   only — the harness busy-waits on `/proc/uptime` centiseconds). Sampled peak is
   not `/proc` `VmPeak` (virtual); worker `VmHWM` is an optional companion.
-- **Split roots.** C1 (PATH-shim direct `/usr/libexec/rpcd/fwlive call poll`,
-  fixture-backed `log read`) uses `root=fwlive`. C2 / idle / retention
-  (`ubus call fwlive poll`) use `root=rpcd`. Never walk rpcd for C1.
-- **C1 exercises the full poll path** (`raw=$(ubus…)` + filter), not filter-only.
+- **Split roots.** C1 uses `root=fwlive` with a fixture-backed `log.read`
+  and exercises the code after authorization. C2 uses `root=rpcd` and
+  polls through a temporary authorized session. Idle and retention also
+  use `root=rpcd`.
+- **C1 includes log acquisition and filtering** through `fetch_firewall_logs`.
 - **RSS sums double-count** shared text across ash/jsonfilter/awk children —
   intentional; document it; use PSS to quantify when the probe finds it.
 - **Sub-50 ms children** (jshn/dirname/cat) may be missed by the sampler;

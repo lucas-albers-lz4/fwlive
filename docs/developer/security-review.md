@@ -8,12 +8,11 @@ denial before the shared log read. The authorization step forwards only
 the poll arguments to the existing shell parser. The bearer token stays
 off process command lines.
 
-Proof: host tests cover the denial response and downstream poll behavior.
-An OpenWrt 25.12.6 lab verified all four permission combinations through
-authenticated uhttpd JSON-RPC, including direct log-read controls.
-The source review also checked the gateway and exec-plugin contract on
-the pinned 23.05 and 24.10 sources. This pass covers the poll access
-boundary. The classifier still selects matches heuristically.
+Host tests cover the denial response and downstream poll behavior.
+OpenWrt 23.05.5, 24.10.8, and 25.12.6 labs verified all four permission
+combinations through authenticated uhttpd JSON-RPC, including direct
+log-read controls. This pass covers the poll access boundary. The
+classifier still selects matches heuristically.
 
 **2026-10-22 #1370/#1371/#1372/#1373 upstream review wave.** Adaptive `compute_limit`
 caps a held previous limit at `FWLIVE_ADAPTIVE_HOT_FLOOR` when the current
