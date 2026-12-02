@@ -964,6 +964,26 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-02 scoped review at [`8f997ae8be`](https://github.com/lucas-albers-lz4/fwlive/tree/8f997ae8bef4685ea9ff8e5a350b04e2a4d3e1e7)
+
+| Surface | Evidence | Result |
+|---|---|---|
+| LuCI text rendering | Host harness and manual source trace | The LuCI-accurate `E()` harness passed. The traced log, filter, hostname, rule label, and summary paths use text children or `textContent`; direct `innerHTML` assignments clear containers. This is scoped evidence for the exercised paths. |
+| rpcd poll authorization and ACL | Host suite and manual source trace | The read and write grants remain separate. The ACL contains no `ubus log.read` grant. The production authorization program requires both affirmative replies before forwarding sanitized poll arguments. The host test exercises ucode exit-status mapping and checks that failure makes no log read. Prior installed uhttpd and direct ubus evidence remains scoped to [PR #1388](https://github.com/lucas-albers-lz4/fwlive/pull/1388) and [PR #1396](https://github.com/lucas-albers-lz4/fwlive/pull/1396). |
+| Shipped helper and uninstall lifecycle | Host ShellCheck and logging suite plus one-off host fixture | The uninstall baseline stores only a value. In a two-zone fixture, selecting a different WAN zone before restore caused the shipped helper to apply the old value to that new zone. The fixture stubbed zone discovery, commit, lock, and reload. The existing tests still pass and cover restoration to the same zone. |
+| Release signing and deployment | Host tests and one-off host fixture | Workflow pin, tag validation, key-mode, SDK digest, partial-index failure, and deployment guard tests passed. With no repository digest, the image-ID fallback left a mutable tag selected while `feed_publish_apply_sdk_pin` returned success. Key validation and both signing paths use this helper or its underlying pin call; all three mounts use `--network none`. No real keys or live deployment were used. |
+
+**Next.** [#1398](https://github.com/lucas-albers-lz4/fwlive/issues/1398)
+tracks the SDK pin regression, and
+[#1402](https://github.com/lucas-albers-lz4/fwlive/issues/1402) tracks the
+two-zone uninstall regression.
+The signing review covered all three secret-mount callers after the pinning gap
+was found. A full repository security re-pass was deferred. The remaining
+installed lifecycle, live signing, and release-tag pin checks retain their
+existing proof boundaries. The closed dispositions for #1096 and #1068 below
+were checked against the tracker.
+
+
 > **#1134 lab controls (host/lab):** bounded selector validation, quoted nft
 > input, owned cleanup, and reversible console threshold are covered by the
 > dated delta above, `tests/qemu-highrate-controls.test.py`, and
@@ -1151,7 +1171,7 @@ change. This scoped smoke review is not a full security audit.
 | `/tmp` used for ruleset dumps is a real directory with the sticky bit (fail closed; POSIX `[ -k ]`, no `stat`) | `host` | `_fwlive_tmp_dir_ok`; `tests/fwlive-rules-map.test.js` `testTmpDirSticky` |
 | Every examined shipped `E()` string child is array-wrapped | `host + manual` | Recording rendering harness, AST gate and full dynamic-child source sweep; supported pinned LuCI semantics rechecked 2026-10-01. Representative hostile rendering assertions are not exhaustive flow proof. |
 | Actions SHA-pinned, including the step receiving `FEED_DEPLOY_KEY` | `manual` | All seven distinct pins resolved in owning repositories, 2026-10-01. Six comment tag refs match; dependency-review pin matches exact v4.9.0 (v4 is its family comment). `peaceiris/actions-gh-pages` pin matches v4.1.0. Recheck before each release (#178). |
-| SDK image digest-pinned at first **secret-touching** pull | `host` | `sdk_matrix_pull_and_pin` in `validate-feed-keys.sh`; `feed_publish_apply_sdk_pin` before opkg/apk sign; `tests/sdk-matrix-digests.test.sh` |
+| SDK repository digest required before secret mounts | Partial, host and manual | `tests/sdk-matrix-digests.test.sh` covers the qualified pin and records the image-ID-only fallback. The 2026-12-02 host probe confirmed that signing callers can proceed with a mutable tag on fallback. A fail-closed mount regression is pending. |
 | Signing-secret containers have no network | `host` | `docker run --network none` on validate usign check and opkg/apk sign steps (Compose v2 has no `--network` on `compose run`); same test |
 | Signing secrets stay 0600 through validate-feed-keys rewrite prefix (decode/normalize/chmod) | `host + manual` | Host rewrite-prefix tests plus full SDK usign/RSA validate and local signed-feed staging with dummy keys on 2026-10-01. Real keys and live publication were not exercised. |
 | `ipkg-make-index.sh` pinned to a commit SHA and sha256-verified | `manual` | `feed_publish_ipkg_index_script` |
@@ -1216,13 +1236,13 @@ change. This scoped smoke review is not a full security audit.
 | ID | Severity | Issue | Summary |
 |----|----------|-------|---------|
 | Private-2026-10-01 | Low | Maintainer private draft reporting | Independently validated finding; details and advisory identifier retained privately pending review. |
-| [#1096](https://github.com/lucas-albers-lz4/fwlive/issues/1096) | Low | Release-input ordering hardening | Mitigation is in this change; close only after merge. No additional privilege demonstrated. |
-| #1068 | Low | [Existing issue](https://github.com/lucas-albers-lz4/fwlive/issues/1068) | Adaptive lock setup can silently skip state update. |
+| #1398 | Low | [SDK pin fallback](https://github.com/lucas-albers-lz4/fwlive/issues/1398) | Image-ID-only fallback leaves a mutable tag selected on success. Require a repository digest and validate cached pins before any SDK secret mount. |
 
 ## Verified findings (closed in this ledger)
 
 | ID | Severity | Issue | Summary | Verified |
 |----|----------|-------|---------|----------|
+| #1096 | Low | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1096) | Validate the release tag before checkout and repository installation | PR #1167 merged; tracker closed as completed. Tag validation host tests passed again on 2026-12-02. |
 | #1095 | Medium | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1095) | Private acquired mounts checked against their owned loop source before cleanup | 2026-10-01 — stubbed host failure/concurrency fixtures, PR #1112; privileged mount races excluded |
 | #1090 | Medium | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1090) | Protected staging paths compared after physical-path normalization | 2026-10-01 — read-only host guard fixtures, PR #1111; privileged path replacement excluded |
 | #1066 | Low | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1066) | Existing non-regular logging locks rejected before append; normal creation and inode retained | 2026-10-01 — scoped dash/BusyBox host fixtures, PR #1106; privileged races excluded |
@@ -1239,6 +1259,7 @@ Known, judged acceptable. Reopen only with new evidence.
 
 | Residual | Why accepted |
 |----------|--------------|
+| Adaptive state recording can silently skip an unusable lock | [#1068](https://github.com/lucas-albers-lz4/fwlive/issues/1068) was closed as not planned. The helper skips the write and retains the previous state; a logging diagnostic remains optional hardening. |
 | Any local UID can inject syslog lines that pass the firewall classifier | `logd` chmods its socket 0666 upstream (ubox `log/syslog.c`). Not fixable from this package; the consequence is forged rows in the view, and every field is already rendered as text |
 | `/proc/uptime` unreadable during `resolve` prints 0 elapsed, so the budget admission check never trips | `RESOLVE_MAX` still caps lookup count, but each direct lookup can stall indefinitely regardless of clock availability. No duration bound is claimed |
 | Direct read helpers may outlive rpcd requests and retain processes/pipes | Maintainer accepted this in #980/#1053 in exchange for simpler code and no GNU timeout dependency. `ubus -t 5` bounds the client wait for `log.read` after object lookup, but does not bound lookup/connection setup or cancel a remote method already running. The filter, nft and nslookup helpers have no fwlive deadline or descendant cleanup; stock rpcd kills only the plugin process (configured 30 seconds). Direct CLI calls to those helpers can stall indefinitely. Adaptive polling cannot cancel an in-progress RPC; real user reliability reports are the trigger to reconsider containment |
