@@ -108,6 +108,30 @@ async function testPollUsesLogdMilliseconds() {
 	console.log('fwlive-view poll-error: logd millisecond timestamps OK');
 }
 
+function testResumeKeepsNewerSameSecondEventAfterLogdRestart() {
+	const { view } = loadFwliveView();
+	view.rowLimit = 25;
+	const second = 1704067200000;
+	const beforeRestart = Array.from({ length: view.rowLimit }, (_, index) => ({
+		...SAMPLE_ROW,
+		id: 100 + index,
+		time: second + index
+	}));
+	const afterRestart = { ...SAMPLE_ROW, id: 1, time: second + 900 };
+	const apply = (log, resumeMerge) => view.applyPollReply(
+		{ reply: { log }, rtt: 20 },
+		{ resumeMerge, pausedAtStart: false, fetchLines: 200, beforeLength: view.entries.length }
+	);
+
+	apply(beforeRestart, false);
+	apply([afterRestart], true);
+	assert.equal(view.entries.length, 25);
+	assert.equal(view.entries.at(-1).log_id, afterRestart.id);
+	assert.equal(view.entries[0].log_id, beforeRestart[1].id);
+	assert.equal(view.lastBatchNewIdCount, 1);
+	console.log('fwlive-view poll-error: resume keeps newer same-second event after logd restart OK');
+}
+
 async function testPollBadShape() {
 	for (const bad of [null, [], { log: null }]) {
 		const h = loadFwliveView({
@@ -345,6 +369,7 @@ async function testSummaryPollErrorRefreshesStatus() {
 		await testPollErrorResetsBatchNewIdCount();
 		await testPollHappyPath();
 		await testPollUsesLogdMilliseconds();
+		testResumeKeepsNewerSameSecondEventAfterLogdRestart();
 		await testPollBadShape();
 		await testPollTransportThrow();
 		await testLoggingToggleInvalidatesOlderStatusRead();
