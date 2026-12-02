@@ -9,8 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.56] — 2026-12-01
+
 ### Changed
 - Require system-log read permission in addition to fwlive read access for live polling (#1384).
+
+- Keep the OpenWrt host tests, browser smoke, and release preflight on Ubuntu 24.04 while Ubuntu 26.04 support is developed (#1387).
 
 ### Fixed
 - Cap the adaptive poll limit at the hot floor when a warm sample is followed by sustained hot samples (#1371).
@@ -18,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep keyboard focus on a surviving row filter link when a hostname reply rebuilds that row (#1353).
 - Keep keyboard focus on the Detail-view OUT interface link when IN and OUT show the same iface (#1375).
 - Translate each complete filter-chip expression so locales can choose the field and value order (#1383).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
 
 ## [v0.1.55] — 2026-10-18
 
@@ -941,5 +950,6 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.56]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.55...v0.1.56
 [v0.1.55]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.54...v0.1.55
 [v0.1.54]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.53...v0.1.54
