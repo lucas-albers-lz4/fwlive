@@ -23,7 +23,7 @@ function collectClass(node, className, out) {
 function logLine(id, ip) {
 	return {
 		id: id,
-		time: 1704067200 + id,
+		time: 1704067200000 + id * 1000,
 		msg: 'fw4: DROP IN=wan OUT= SRC=' + ip + ' DST=192.0.2.2 PROTO=TCP DPT=22'
 	};
 }
@@ -262,7 +262,7 @@ function testOrdinaryPaintRefreshesReusedIds() {
 			const body = h.document.getElementById('fwlive-table').querySelector('tbody');
 			const before = logLine(7, '203.0.113.1');
 			if (afterClear) {
-				applyPoll(v, [{ ...before, time: before.time - 60 }]);
+				applyPoll(v, [{ ...before, time: before.time - 60000 }]);
 				v.onClearEntriesClick();
 			}
 			applyPoll(v, [before]);
@@ -274,7 +274,7 @@ function testOrdinaryPaintRefreshesReusedIds() {
 			assert.strictEqual(body.childNodes[0], oldRow, 'unchanged samples reuse the painted row');
 
 			const after = change === 'time' ? { ...before } : logLine(7, '198.51.100.9');
-			if (change !== 'message') after.time += 60;
+			if (change !== 'message') after.time += 60000;
 			applyPoll(v, [after]);
 			assert.strictEqual(v.lastBatchNewIdCount, 1, 'a changed event identity counts as session-new');
 			v.renderRows(false);

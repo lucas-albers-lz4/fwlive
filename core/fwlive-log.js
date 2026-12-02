@@ -366,7 +366,7 @@ function parseLength(kv) {
 	return Number.isFinite(n) ? n : null;
 }
 
-function timestampUnix(entry) {
+function timestampUnix(entry, timeUnit) {
 	if (!entry || entry.time == null || entry.time === '')
 		return null;
 
@@ -382,12 +382,12 @@ function timestampUnix(entry) {
 	if (!Number.isFinite(n))
 		return null;
 
-	const unix = Math.abs(n) > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+	const unix = Math.floor(timeUnit === 'ms' || Math.abs(n) > 1e12 ? n / 1000 : n);
 	return Math.abs(unix) <= MAX_DATE_SECONDS ? unix : null;
 }
 
-function formatTimestampDisplay(entry) {
-	const unix = timestampUnix(entry);
+function formatTimestampDisplay(entry, timeUnit) {
+	const unix = timestampUnix(entry, timeUnit);
 	if (unix == null)
 		return '';
 
@@ -444,11 +444,11 @@ function extractIfaces(kv) {
 	};
 }
 
-function normalizeEntry(entry) {
+function normalizeEntry(entry, timeUnit) {
 	const message = normalizeNetfilterMessage(entry.msg || '');
 	const kv = parseKeyValueLog(message);
-	const tsUnix = timestampUnix(entry);
-	const tsDisplay = formatTimestampDisplay(entry);
+	const tsUnix = timestampUnix(entry, timeUnit);
+	const tsDisplay = formatTimestampDisplay(entry, timeUnit);
 	const proto = (kv.PROTO || '').toUpperCase();
 	const actionRaw = inferActionRaw(message, kv, detectAction(message));
 	const action = normalizeAction(actionRaw);
