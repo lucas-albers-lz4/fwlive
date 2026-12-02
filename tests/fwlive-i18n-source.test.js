@@ -45,9 +45,10 @@ const REGRESSION_MSGIDS = [
 	'Server limited fetch: the router is under load; at most %d log lines per poll.',
 	'Server limited fetch: this poll returned fewer lines to protect the router.',
 	'Hostname lookup paused while the router is under load.',
-	/* Chip format/connector (#511): the scanner only sees existing _() literals. */
-	'%s: %s',
-	'does not contain'
+	'<em>contains</em> %{field}: %{value}',
+	'<em>is</em> %{field}: %{value}',
+	'%{field}: <em>does not contain</em> %{value}',
+	'%{field}: <em>not</em> %{value}'
 ];
 
 function isIdentifierStart(ch) {
@@ -804,7 +805,7 @@ function main() {
 		return 1;
 	}
 
-	const referenceFixtureMsgid = 'does not contain';
+	const referenceFixtureMsgid = '%{field}: <em>does not contain</em> %{value}';
 	const referenceFixture = parsePotEntries(potText).find(
 		(entry) => entry.msgid === referenceFixtureMsgid && entry.refs.length
 	);
