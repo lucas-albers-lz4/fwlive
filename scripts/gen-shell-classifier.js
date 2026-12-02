@@ -126,6 +126,7 @@ function emitAwkProgram() {
 	const actions = SPEC.actionWords.join(' ');
 	const trimWs = awkTrimPattern(SPEC.trimWhitespace);
 	const ruleHint = ruleHintFromParseRuleHint();
+	const multiwordPrefix = ruleHint.tokenClassAwk + '+([[:blank:]]+' + ruleHint.tokenClassAwk + '+)+';
 
 	return [
 		'function normalize(s, keys, n, i, k, best, pos) {',
@@ -308,10 +309,15 @@ function emitAwkProgram() {
 		'\tsub(/^[^=]*=/, "", part)',
 		'\treturn part',
 		'}',
-		'function summary_rule(s, first) {',
+		'function summary_rule(s, first, timestamped) {',
 		'\ts = fw_norm',
-		'\tsub(/^\\[[[:space:]]*[0-9.]+\\][[:space:]]*/, "", s)',
+		'\ttimestamped = sub(/^\\[[[:space:]]*[0-9.]+\\][[:space:]]*/, "", s)',
 		'\tif (tolower(s) ~ /^fw4:[[:space:]]*/) return "fw4"',
+		'\tif (timestamped && match(s, "^' + multiwordPrefix + '[[:blank:]]+(' + ruleHint.lookaheadKv + ')")) {',
+		'\t\tfirst = substr(s, RSTART, RLENGTH)',
+		'\t\tsub("[[:blank:]]+(' + ruleHint.lookaheadKv + ').*$", "", first)',
+		'\t\treturn utf8_prefix(first, 64)',
+		'\t}',
 		'\t# Shared with parseRuleHint: token then IN=/OUT=/SRC=/DST=/PROTO=, else colon tag.',
 		'\tif (match(s, "^' + ruleHint.tokenClassAwk + '+(:|[[:space:]]+)(' + ruleHint.lookaheadKv + ')")) {',
 		'\t\tmatch(s, "^' + ruleHint.tokenClassAwk + '+")',

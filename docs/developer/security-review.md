@@ -1,5 +1,18 @@
 # Security review state
 
+**2026-12-01 #1390 multiword nft rule labels.** Rule-hint extraction now
+recognizes safe space-separated prefixes only in the native timestamped
+packet-log shape; the classifier rules and poll selection are unchanged.
+Generated `top_rules` uses the same extraction boundary as the JS parser.
+Host proof: parser/filter and core/LuCI parity fixtures cover the supplied
+`My Prefix` record, legacy one-token/glued prefixes, a multiword prefix glued
+to `IN=`, blank extraction for the untimestamped multiword control, and
+JS-to-awk summary parity. The rules-map
+fixture confirms an nft prefix with its normal trailing-space delimiter maps
+under the trimmed `My Prefix` key. No firewall rules, ACL, command string, or
+DOM sink changed. This is a scoped presentation/parser delta, not a full
+security audit; no installed-router run is claimed.
+
 **2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
 permissions. The poll handler reads the HTTP gateway's session from rpcd
 stdin and requires affirmative `fwlive.poll` and `log.read` access checks

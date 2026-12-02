@@ -318,6 +318,13 @@ const syncSamples = [
 	{ time: SYNC_TS, msg: 'fw4: ACCEPT SRC=1.2.3.4 DST=5.6.7.8 PROTO=TCP SPT=1 DPT=2' },
 	{ time: SYNC_TS, msg: 'kernel: IN=eth0 OUT= SRC=10.0.0.2 DST=1.1.1.1 PROTO=TCP SPT=49999 DPT=443 FLAGS=PSH' }
 ];
+assert.equal(core.normalizeEntry(syncSamples[7]).rule_hint, 'fwlive-ping',
+	'legacy one-token glued nft prefix remains supported');
+const multiwordPrefixEntry = { time: SYNC_TS, msg: '[   14.808451] My Prefix IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0' };
+assert.deepStrictEqual(luci.normalizeEntry(multiwordPrefixEntry), core.normalizeEntry(multiwordPrefixEntry),
+	'core and LuCI agree on native timestamped multiword nft prefixes');
+assert.equal(core.normalizeEntry(multiwordPrefixEntry).rule_hint, 'My Prefix',
+	'native timestamped multiword nft prefix is extracted in full');
 const syncFilters = [
 	{},
 	{ q: '10.0.0.2' },
