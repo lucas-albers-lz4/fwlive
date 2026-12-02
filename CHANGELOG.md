@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Preserve distinct firewall events when logd reuses an ID during Pause/Resume (#1389).
 - Show rule names for supported multiword nftables log prefixes (#1390).
+- Display the correct timestamp for firewall events recorded before the router clock is set (#1391).
 
 ## [v0.1.56] — 2026-12-01
 

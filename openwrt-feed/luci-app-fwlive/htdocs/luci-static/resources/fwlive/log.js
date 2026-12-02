@@ -392,7 +392,7 @@ return baseclass.extend({
 		return isFinite(n) ? n : null;
 	},
 
-	timestampUnix: function (entry) {
+	timestampUnix: function (entry, timeUnit) {
 		if (!entry || entry.time == null || entry.time === '') return null;
 
 		if (typeof entry.time === 'string' && /^\d{4}-\d{2}-\d{2}[T ]/.test(entry.time)) {
@@ -406,12 +406,12 @@ return baseclass.extend({
 		const n = Number(entry.time);
 		if (!isFinite(n)) return null;
 
-		const unix = Math.abs(n) > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+		const unix = Math.floor(timeUnit === 'ms' || Math.abs(n) > 1e12 ? n / 1000 : n);
 		return Math.abs(unix) <= this.MAX_DATE_SECONDS ? unix : null;
 	},
 
-	formatTimestampDisplay: function (entry) {
-		const unix = this.timestampUnix(entry);
+	formatTimestampDisplay: function (entry, timeUnit) {
+		const unix = this.timestampUnix(entry, timeUnit);
 		if (unix == null) return '';
 
 		return new Date(unix * 1000).toISOString();
@@ -545,11 +545,11 @@ return baseclass.extend({
 		};
 	},
 
-	normalizeEntry: function (entry) {
+	normalizeEntry: function (entry, timeUnit) {
 		const message = this.normalizeNetfilterMessage(entry.msg || '');
 		const kv = this.parseKeyValueLog(message);
-		const tsUnix = this.timestampUnix(entry);
-		const tsDisplay = this.formatTimestampDisplay(entry);
+		const tsUnix = this.timestampUnix(entry, timeUnit);
+		const tsDisplay = this.formatTimestampDisplay(entry, timeUnit);
 		const proto = (kv.PROTO || '').toUpperCase();
 		const actionRaw = this.inferActionRaw(message, kv, this.detectAction(message));
 		const action = this.normalizeAction(actionRaw);

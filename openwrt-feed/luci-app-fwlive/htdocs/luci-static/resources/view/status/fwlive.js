@@ -1200,7 +1200,7 @@ return view.extend({
 		for (let i = 0; i < raw.length; i++) {
 			if (!log.isFirewallEvent(raw[i])) continue;
 
-			const row = this.enrichEntry(log.normalizeEntry(raw[i]));
+			const row = this.enrichEntry(log.normalizeEntry(raw[i], 'ms'));
 			/* Keep the original time precision: logd can reuse IDs after restart. */
 			const clearKey = JSON.stringify([row.id, raw[i].time, row.message]);
 			if (seen.has(clearKey)) continue;
