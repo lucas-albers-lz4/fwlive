@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+# Host regression for zone-bound uninstall baselines using the real helper.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HELPER="$ROOT/openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+die() { echo "zone-baseline test FAIL: $*" >&2; exit 1; }
+ok() { echo "zone-baseline test OK: $*"; }
+
+mkdir -m 0700 "$WORK/generation"
+export FWLIVE_WAN_LOG_BASELINE_FILE="$WORK/wan-log-baseline"
+export FWLIVE_WAN_LOG_GENERATION_FILE="$WORK/generation/value"
+ORDER_FILE="$WORK/order"
+REORDER_TRIGGER="$WORK/reorder-on-canonical"
+printf 'wan lan\n' >"$ORDER_FILE"
+
+ANONYMOUS=1
+declare -A ZONE_NAME=([wan]=wan [lan]=lan)
+declare -A ZONE_NETWORK=([wan]=wan [lan]=lan)
+declare -A ZONE_DEVICE=([wan]=ppp+ [lan]=br-lan)
+declare -A ZONE_LOG=([wan]=2 [lan]=7)
+declare -A ZONE_SECTION_ID=([wan]=wan [lan]=lan)
+STAGED=0
+STAGED_ZONE=''
+STAGED_LOG=''
+COMMIT_COUNT=0
+RELOAD_COUNT=0
+REPLACE_MARKER_ON_RELOAD=0
+
+. "$HELPER"
+
+fixture_order() {
+	cat "$ORDER_FILE"
+}
+
+fixture_index() {
+	local target="$1"
+	local index=0
+	local logical
+	for logical in $(fixture_order); do
+		if [ "$logical" = "$target" ]; then
+			printf '%s' "$index"
+			return 0
+		fi
+		index=$((index + 1))
+	done
+	return 1
+}
+
+fixture_selector() {
+	local logical="$1"
+	local index
+	if [ "$ANONYMOUS" = 1 ]; then
+		index=$(fixture_index "$logical") || return 1
+		printf '@zone[%s]' "$index"
+	else
+		printf '%s' "${ZONE_SECTION_ID[$logical]}"
+	fi
+}
+
+fixture_cfg_id() {
+	local logical="$1"
+	local index="$2"
+	local value="${ZONE_LOG[$logical]}"
+	[ -n "$value" ] || value=unset
+	printf 'cfg_%s_%s_%s' "$logical" "$index" "$value"
+}
+
+fixture_resolve_section() {
+	local section="$1"
+	local logical
+	local index=0
+	local selector
+	local cfg
+	for logical in $(fixture_order); do
+		if [ "$ANONYMOUS" = 1 ]; then
+			selector="@zone[$index]"
+			cfg=$(fixture_cfg_id "$logical" "$index")
+			if [ "$section" = "$selector" ] || [ "$section" = "$cfg" ]; then
+				printf '%s' "$logical"
+				return 0
+			fi
+		else
+			if [ "$section" = "${ZONE_SECTION_ID[$logical]}" ]; then
+				printf '%s' "$logical"
+				return 0
+			fi
+		fi
+		index=$((index + 1))
+	done
+	return 1
+}
+
+fixture_emit_zone_show() {
+	local logical
+	local selector
+	for logical in $(fixture_order); do
+		selector=$(fixture_selector "$logical") || return 1
+		printf 'firewall.%s=zone\n' "$selector"
+		printf "firewall.%s.name='%s'\n" "$selector" "${ZONE_NAME[$logical]}"
+	done
+}
+
+fixture_get_option() {
+	local section="$1"
+	local option="$2"
+	local logical
+	logical=$(fixture_resolve_section "$section") || return 1
+	case "$option" in
+		__type) printf 'zone\n' ;;
+		name) printf '%s\n' "${ZONE_NAME[$logical]}" ;;
+		network)
+			[ -n "${ZONE_NETWORK[$logical]}" ] || return 1
+			printf '%s\n' "${ZONE_NETWORK[$logical]}"
+			;;
+		device)
+			[ -n "${ZONE_DEVICE[$logical]}" ] || return 1
+			printf '%s\n' "${ZONE_DEVICE[$logical]}"
+			;;
+		log)
+			[ -n "${ZONE_LOG[$logical]}" ] || return 1
+			printf '%s\n' "${ZONE_LOG[$logical]}"
+			;;
+		*) return 1 ;;
+	esac
+}
+
+uci() {
+	local section path option logical index selector cfg value
+	case "$*" in
+		'-q show firewall')
+			fixture_emit_zone_show
+			return 0
+			;;
+		'-q changes firewall')
+			if [ "$STAGED" = 1 ]; then
+				selector=$(fixture_selector "$STAGED_ZONE") || return 1
+				if [ "$STAGED_LOG" = __unset__ ]; then
+					printf -- '-firewall.%s.log\n' "$selector"
+				else
+				printf "firewall.%s.log='%s'\n" "$selector" "$STAGED_LOG"
+				fi
+			fi
+			return 0
+			;;
+		'commit firewall')
+			if [ "$STAGED" = 1 ]; then
+				if [ "$STAGED_LOG" = __unset__ ]; then
+					ZONE_LOG[$STAGED_ZONE]=''
+				else
+					ZONE_LOG[$STAGED_ZONE]="$STAGED_LOG"
+				fi
+				STAGED=0
+				COMMIT_COUNT=$((COMMIT_COUNT + 1))
+			fi
+			return 0
+			;;
+		'-q -X show firewall.'*)
+			section="${4#firewall.}"
+			if [ -f "$REORDER_TRIGGER" ] && [ "$section" = '@zone[0]' ]; then
+				printf 'lan wan\n' >"$ORDER_FILE"
+				rm -f "$REORDER_TRIGGER"
+			fi
+			logical=$(fixture_resolve_section "$section") || return 1
+			index=$(fixture_index "$logical") || return 1
+			cfg=$(fixture_cfg_id "$logical" "$index")
+			printf 'firewall.%s=zone\n' "$cfg"
+			return 0
+			;;
+		'-q show firewall.'*)
+			section="${3#firewall.}"
+			logical=$(fixture_resolve_section "$section") || return 1
+			printf 'firewall.%s=zone\n' "$section"
+			return 0
+			;;
+		'-q get firewall.'*)
+			path="${3#firewall.}"
+			if [[ "$path" = *.* ]]; then
+				section="${path%%.*}"
+				option="${path#*.}"
+			else
+				section="$path"
+				option=__type
+			fi
+			fixture_get_option "$section" "$option"
+			return $?
+			;;
+		set\ firewall.*.log=*)
+			path="${2#firewall.}"
+			section="${path%%.*}"
+			value="${path#*=}"
+			logical=$(fixture_resolve_section "$section") || return 1
+			STAGED_ZONE="$logical"
+			STAGED_LOG="$value"
+			STAGED=1
+			return 0
+			;;
+		delete\ firewall.*.log)
+			path="${2#firewall.}"
+			section="${path%%.*}"
+			logical=$(fixture_resolve_section "$section") || return 1
+			STAGED_ZONE="$logical"
+			STAGED_LOG=__unset__
+			STAGED=1
+			return 0
+			;;
+		'-q revert firewall.'*.log)
+			STAGED=0
+			return 0
+			;;
+		*) return 1 ;;
+	esac
+}
+
+acquire_wan_log_lock() { return 0; }
+release_wan_log_lock() { return 0; }
+logger() { :; }
+compute_nf_log_state() {
+	NF_LOG_IPV4_READY=true
+	NF_LOG_IPV6_READY=true
+	NF_LOG_STATE_COMPUTED=1
+}
+reload_firewall() {
+	RELOAD_COUNT=$((RELOAD_COUNT + 1))
+	if [ "$REPLACE_MARKER_ON_RELOAD" = 1 ]; then
+		printf '%s\nwan\nwan\nppp+\n-\n0\n' \
+			"$WAN_LOG_BASELINE_FORMAT" >"$WAN_LOG_BASELINE_FILE"
+		REPLACE_MARKER_ON_RELOAD=0
+	fi
+	return 0
+}
+
+reset_anonymous() {
+	printf '%s\n' "$1" >"$ORDER_FILE"
+	rm -f "$WAN_LOG_BASELINE_FILE"
+	ANONYMOUS=1
+	ZONE_NAME[wan]="${2:-wan}"
+	ZONE_NAME[lan]="${3:-lan}"
+	ZONE_NETWORK[wan]="${4:-wan}"
+	ZONE_NETWORK[lan]="${5:-lan}"
+	ZONE_DEVICE[wan]="${6:-ppp+}"
+	ZONE_DEVICE[lan]="${7:-br-lan}"
+	ZONE_LOG[wan]="${8:-2}"
+	ZONE_LOG[lan]="${9:-7}"
+	ZONE_SECTION_ID[wan]=wan
+	ZONE_SECTION_ID[lan]=lan
+	STAGED=0
+	STAGED_ZONE=''
+	STAGED_LOG=''
+	COMMIT_COUNT=0
+	RELOAD_COUNT=0
+	REPLACE_MARKER_ON_RELOAD=0
+	rm -f "$REORDER_TRIGGER"
+}
+
+seed_baseline() {
+	local selector
+	find_wan_zone_section_state
+	selector="$WAN_ZONE_FOUND"
+	[ -n "$selector" ] || die "test fixture has no WAN zone"
+	maybe_snapshot_wan_log_baseline "$selector" "${ZONE_LOG[wan]}" || die "could not seed versioned baseline"
+}
+
+assert_no_wrong_zone_mutation() {
+	[ "${ZONE_LOG[lan]}" = "$1" ] || die "$2: replacement-zone log changed to ${ZONE_LOG[lan]}"
+	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$2: marker was discarded"
+}
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+printf 'lan wan\n' >"$ORDER_FILE"
+restore_wan_log_baseline || die "same anonymous zone did not restore after selector reorder"
+[ "${ZONE_LOG[wan]}" = 2 ] || die "anonymous reorder restored the wrong WAN value"
+[ "${ZONE_LOG[lan]}" = 7 ] || die "anonymous reorder changed LAN log"
+[ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "successful anonymous restore did not retire marker"
+ok "anonymous WAN identity survives @zone index reorder"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+ZONE_NAME[wan]=internet
+ZONE_NETWORK[wan]=lan
+ZONE_DEVICE[wan]=br-oldwan
+ZONE_NAME[lan]=wan
+ZONE_NETWORK[lan]=wan
+ZONE_DEVICE[lan]=eth1
+ZONE_LOG[lan]=6
+if restore_wan_log_baseline; then
+	die "restore must refuse a different selected WAN zone"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "mismatched restore changed the original zone"
+[ "${ZONE_LOG[lan]}" = 6 ] || die "mismatched restore changed the replacement WAN zone"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "mismatched restore discarded the marker"
+ok "restore refuses a different WAN zone and retains the marker"
+
+COMMIT_COUNT=0
+enable_wan_logging >"$WORK/enable.out"
+out=$(cat "$WORK/enable.out")
+case "$out" in
+	*'"error":"baseline_snapshot_failed"'*) ;;
+	*) die "Enable with a mismatched V2 marker should fail before UCI mutation: $out" ;;
+esac
+[ "${ZONE_LOG[lan]}" = 6 ] || die "Enable changed replacement WAN despite marker mismatch"
+[ "$COMMIT_COUNT" -eq 0 ] || die "Enable committed with a mismatched V2 marker"
+[ "$STAGED" = 0 ] || die "Enable left UCI staging with a mismatched V2 marker"
+ok "Enable refuses a mismatched versioned marker before UCI mutation"
+
+ZONE_LOG[lan]=7
+disable_wan_logging >"$WORK/disable.out"
+out=$(cat "$WORK/disable.out")
+case "$out" in
+	*'"ok":true'*'"changed":true'*) ;;
+	*) die "Disable on replacement WAN should complete: $out" ;;
+esac
+[ "${ZONE_LOG[lan]}" = 6 ] || die "Disable did not update the selected replacement WAN"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "Disable on another zone discarded the old zone marker"
+ok "Disable on a different selected zone retains the old zone marker"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+ZONE_NAME[lan]=wan
+ZONE_NETWORK[lan]=lan
+if restore_wan_log_baseline; then
+	die "duplicate effective zone names must make restore fail closed"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "duplicate name restore changed WAN log"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "duplicate name restore discarded marker"
+ok "duplicate effective zone names fail closed"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+ZONE_DEVICE[wan]=eth1
+if restore_wan_log_baseline; then
+	die "device reassignment must make restore fail closed"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "device reassignment restore changed WAN log"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "device reassignment restore discarded marker"
+ok "device binding changes fail closed"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+: >"$REORDER_TRIGGER"
+if restore_wan_log_baseline; then
+	die "reorder between selector and cfg resolution must fail closed"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "cfg identity race changed original WAN log"
+[ "${ZONE_LOG[lan]}" = 7 ] || die "cfg identity race changed replacement zone log"
+[ "$COMMIT_COUNT" -eq 0 ] || die "cfg identity race committed an update"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "cfg identity race discarded marker"
+ok "canonical-section identity check blocks an index-reorder race"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+REPLACE_MARKER_ON_RELOAD=1
+if restore_wan_log_baseline; then
+	die "restore must keep a marker replaced during unlocked reload"
+fi
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "marker replacement during reload was discarded"
+wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "replacement marker became malformed"
+[ "$WAN_LOG_BASELINE_VALUE" = 0 ] || die "replacement marker value was not retained"
+ok "restore keeps a replacement marker created during unlocked reload"
+
+reset_anonymous 'wan lan'
+printf '2' >"$WAN_LOG_BASELINE_FILE"
+ZONE_LOG[wan]=1
+if restore_wan_log_baseline; then
+	die "unbound legacy value must not be applied to the selected zone"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "legacy restore changed UCI"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "legacy restore discarded its marker"
+ok "unbound legacy marker remains without an automatic UCI write"
+disable_wan_logging >"$WORK/toggle-result"
+case "$(cat "$WORK/toggle-result")" in
+	*'"ok":true'*'"changed":true'*) ;;
+	*) die "legacy marker must not prevent explicit Disable" ;;
+esac
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "Disable discarded an unbound legacy marker"
+ok "explicit Disable changes logging and keeps the unbound legacy marker"
+enable_wan_logging >"$WORK/toggle-result"
+case "$(cat "$WORK/toggle-result")" in
+	*'"ok":false'*'"error":"baseline_snapshot_failed"'*) ;;
+	*) die "mutating Enable must refuse an unbound legacy marker" ;;
+esac
+[ -z "${ZONE_LOG[wan]}" ] || die "Enable changed UCI without a bound baseline"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "Enable discarded an unbound legacy marker"
+ok "mutating Enable refuses an unbound legacy marker"
+
+reset_anonymous 'wan lan'
+ANONYMOUS=0
+ZONE_SECTION_ID[wan]=wan
+ZONE_SECTION_ID[lan]=lan
+seed_baseline
+ZONE_LOG[wan]=1
+restore_wan_log_baseline || die "same named zone did not restore"
+[ "${ZONE_LOG[wan]}" = 2 ] || die "named zone restore wrote the wrong value"
+[ "${ZONE_LOG[lan]}" = 7 ] || die "named zone restore changed LAN log"
+ok "named UCI section restores when its identity is unchanged"
+
+reset_anonymous 'wan lan'
+ANONYMOUS=0
+ZONE_SECTION_ID[wan]=wan
+ZONE_SECTION_ID[lan]=lan
+seed_baseline
+ZONE_LOG[wan]=1
+ZONE_SECTION_ID[wan]=wan2
+if restore_wan_log_baseline; then
+	die "renamed named section must fail closed"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "named section rename changed WAN log"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "named section rename discarded marker"
+ok "renamed named UCI section fails closed"
+
+echo 'fwlive-logging zone-baseline tests passed'
