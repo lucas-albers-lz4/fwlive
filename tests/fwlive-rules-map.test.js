@@ -199,7 +199,7 @@ function assertNftSshRules(shell, raw) {
 async function testProductionNft() {
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-stub-nft-'));
 	try {
-		// Stub nft with a multiword prefix and fw4 comment; trailing space is the kernel log delimiter.
+		// Stub nft with a multiword prefix and fw4 comment; the rules map strips the trailing colon and space.
 		makeStub(stubDir, 'nft', `#!/bin/sh
 if [ "$1" = "list" ] && [ "$2" = "ruleset" ]; then
 cat <<'EOF'
@@ -208,7 +208,7 @@ table inet fw4 {
 		log prefix "fwlive-ssh" comment "!fw4: Allow-SSH"
 	}
 	chain forward {
-		log prefix "My Prefix " comment "!fw4: Allow-DNS"
+		log prefix "My Prefix: " comment "!fw4: Allow-DNS"
 	}
 }
 EOF
@@ -241,7 +241,7 @@ exit 0
 			const capturedRow = {
 				id: 516,
 				time: 946684800015,
-				msg: '[   14.808451] My Prefix IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0'
+				msg: '[   14.808451] My Prefix: IN= OUT=lo SRC=127.0.0.1 DST=127.0.0.1 LEN=84 PROTO=ICMP TYPE=8 CODE=0'
 			};
 			const { view } = createFwliveView({ rpcMocks: {
 				'fwlive.rules': async () => res,
