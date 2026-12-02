@@ -4,7 +4,7 @@ Shipped surface: `openwrt-feed/luci-app-fwlive/`. Rules live in the linked owner
 
 - Untrusted values (logs, hostnames, URL-hash, UCI) MUST reach the DOM as text nodes, never an HTML sink. [security-model.md](docs/developer/security-model.md)
 - `CLASSIFY_SPEC` MUST be edited in `core/` **and** the LuCI mirror, then `./scripts/gen-all.sh`. Do not hand-edit the shell classifier or `css.js`. `gen-luci-wrapper.js` is a gate: it reports drift and will not fix it.
-- Sessions MUST NOT get `ubus log.read`. Keep read/write ACL scopes separate.
+- The fwlive ACL MUST NOT grant `ubus log.read`. Polling requires a separate system-log grant. Keep read/write ACL scopes separate.
 - `PKG_VERSION` MUST match `APP_VERSION` (bump both in lockstep; see [release.md](docs/release.md)).
 - Renderer tests do not render — a green run is not XSS proof. [build-and-test.md](docs/developer/build-and-test.md)
 - rpcd / ACL / shell helpers / release pipeline: update [security-review.md](docs/developer/security-review.md) in the same PR; audit via `.cursor/skills/security-audit` (see Multi-model pass and the surface steps).

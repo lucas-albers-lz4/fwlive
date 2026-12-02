@@ -50,14 +50,18 @@ case "$RUN_ID" in
 		;;
 esac
 
-ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" <<'REMOTE'
+POLL_HELPER="$(ssh "${SSH_OPTS[@]}" "root@$HOST" 'mktemp /tmp/fwlive-poll-session.XXXXXX')"
+[[ "$POLL_HELPER" =~ ^/tmp/fwlive-poll-session\.[A-Za-z0-9]+$ ]] || exit 1
+trap 'ssh "${SSH_OPTS[@]}" "root@$HOST" "rm -f -- $POLL_HELPER" >/dev/null 2>&1 || true' EXIT
+ssh "${SSH_OPTS[@]}" "root@$HOST" "cat > $POLL_HELPER" <"$ROOT/scripts/lib/poll-session.uc"
+ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" "$POLL_HELPER" <<'REMOTE'
 set -eu
 fixture=$1
 run_id=$2
+poll_helper=$3
 
 DUMP=/tmp/fwlive-mem-dump
 PEAK=/tmp/fwlive-mem-peak
-C1_IN=/tmp/fwlive-mem-c1-in
 POLL_OUT=/tmp/fwlive-mem-poll-out
 HAS_PSS=0
 TREE_RSS=0
@@ -351,13 +355,16 @@ measure_peak() {
 	sample_i=$3
 
 	if [ "$root_kind" = fwlive ]; then
-		printf '%s' '{"addresses":["2000"]}' >"$C1_IN"
-		PATH="$shim_dir:$PATH" /usr/libexec/rpcd/fwlive call poll <"$C1_IN" >"$POLL_OUT" 2>/dev/null &
+		PATH="$shim_dir:$PATH" sh -c '
+			set -- list
+			. /usr/libexec/rpcd/fwlive >/dev/null
+			fetch_firewall_logs "{\"addresses\":[\"2000\"]}"
+		' /usr/libexec/rpcd/fwlive >"$POLL_OUT" 2>/dev/null &
 		root=$!
 		watch=$root
 	else
 		root=$(rpcd_pid)
-		ubus call fwlive poll '{"addresses":["50"]}' >"$POLL_OUT" 2>/dev/null &
+		ucode -D lines=50 "$poll_helper" >"$POLL_OUT" 2>/dev/null &
 		watch=$!
 	fi
 
@@ -489,7 +496,7 @@ t0=$TREE_RSS
 j=1
 ret_ok=1
 while [ "$j" -le 10 ]; do
-	if ! ubus call fwlive poll '{"addresses":["50"]}' >/dev/null 2>&1; then
+	if ! ucode -D lines=50 "$poll_helper" >/dev/null 2>&1; then
 		echo "PROFILE_ERROR case=retention poll=$j command_failed" >&2
 		ret_ok=0
 	fi

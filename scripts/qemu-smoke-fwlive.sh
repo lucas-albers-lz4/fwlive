@@ -96,9 +96,7 @@ if [[ -n "$EXPECT_ARCH" && "$ARCH" != "$EXPECT_ARCH" ]]; then
 fi
 ok "guest ${ARCH} OpenWrt ${RELEASE}"
 
-ubus_method_ok poll \
-	'ubus call fwlive poll '"'"'{"addresses":["20"]}'"'"'' \
-	log
+ubus_method_ok poll 'ucode -D lines=20 -' log <"${ROOT}/scripts/lib/poll-session.uc"
 ubus_method_ok resolve \
 	'ubus call fwlive resolve '"'"'{"addresses":["127.0.0.1"]}'"'"'' \
 	names

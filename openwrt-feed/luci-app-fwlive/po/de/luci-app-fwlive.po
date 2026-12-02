@@ -1256,3 +1256,6 @@ msgstr "· %s"
 #~ msgstr ""
 #~ "Klicken Sie auf eine Zeile (Zeit oder andere Nicht-Link-Zellen), um die "
 #~ "vollständige Log-Zeile zu sehen (Einfache Ansicht)."
+
+msgid "Live polling requires permission to read the system log."
+msgstr "Für die Live-Abfrage ist eine Berechtigung zum Lesen des Systemprotokolls erforderlich."

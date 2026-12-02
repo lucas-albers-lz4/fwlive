@@ -31,7 +31,7 @@ SKIP_PARSE=0
 # jshn/sed are device-only (#308 F2 / #310): poll_lines_from_input sources a fixed
 # /usr/share/libubox/jshn.sh path, so a PATH stub alone aborts under set -e on host.
 # Do not pretend host can exercise that branch — leave jshn off PATH here.
-SHIM_CMDS=(cat jsonfilter awk dirname jq sed ubus mktemp rm)
+SHIM_CMDS=(cat jsonfilter awk dirname jq sed ubus ucode mktemp rm)
 
 usage() {
 	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
@@ -187,6 +187,12 @@ prepare_shims() {
 		install_passthrough_shim "$name" "$tally"
 	done
 	install_ubus_stub "$tally"
+	cat >"${SHIM_DIR}/ucode" <<EOF
+#!/bin/sh
+printf '%s\\n' ucode >>"$tally"
+exec /bin/cat
+EOF
+	chmod +x "${SHIM_DIR}/ucode"
 	# Prefer real jsonfilter when present; otherwise stub (still counted).
 	if [[ "$(resolve_real jsonfilter)" != /bin/false ]]; then
 		install_passthrough_shim jsonfilter "$tally"
@@ -208,8 +214,7 @@ run_poll_census() {
 	local tally="${WORKDIR}/poll.tally"
 	: >"$tally"
 	prepare_shims "$tally"
-	# rpcd supplies the request object on stdin when no argv object is present.
-	# Exercise that production path so read_rpc_input's cat is included.
+	# Model an authorized request; count the ucode subprocess, not its IPC.
 	printf '%s' '{"addresses":["50"]}' | \
 		FWLIVE_CENSUS_TALLY="$tally" FWLIVE_CENSUS_FIXTURE="$FIXTURE" PATH="${SHIM_DIR}:${PATH}" \
 		sh "$RPCD" call poll >/dev/null
@@ -266,7 +271,7 @@ POLL_TOTAL="$(tally_total "$POLL_TALLY")"
 echo "--- full poll via rpcd call (host; jshn.sh absent so clamp sed not exercised) ---"
 echo "exec total: ${POLL_TOTAL}"
 tally_breakdown "$POLL_TALLY"
-echo "production: dirname (LIBEXEC_DIR) + stdin cat + ubus + filter chain above"
+echo "production: dirname (LIBEXEC_DIR) + ucode authorization + ubus + filter chain above"
 echo "harness: ubus stub is one counted 'ubus' exec (device: real ubus IPC); fixture emit uses /bin/cat uncounted"
 echo "not on host: jshn source+exec, poll_clamp_lines sed (need device / jshn.sh)"
 echo

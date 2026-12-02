@@ -39,10 +39,15 @@ case "$RUN_ID" in
 		exit 1
 		;;
 esac
-ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" <<'REMOTE'
+POLL_HELPER="$(ssh "${SSH_OPTS[@]}" "root@$HOST" 'mktemp /tmp/fwlive-poll-session.XXXXXX')"
+[[ "$POLL_HELPER" =~ ^/tmp/fwlive-poll-session\.[A-Za-z0-9]+$ ]] || exit 1
+trap 'ssh "${SSH_OPTS[@]}" "root@$HOST" "rm -f -- $POLL_HELPER" >/dev/null 2>&1 || true' EXIT
+ssh "${SSH_OPTS[@]}" "root@$HOST" "cat > $POLL_HELPER" <"$ROOT/scripts/lib/poll-session.uc"
+ssh "${SSH_OPTS[@]}" "root@$HOST" sh -s -- "$REMOTE_FIXTURE" "$RUN_ID" "$POLL_HELPER" <<'REMOTE'
 set -eu
 fixture=$1
 run_id=$2
+poll_helper=$3
 
 clock_cs() {
 	read uptime _ </proc/uptime
@@ -98,7 +103,7 @@ stage_awk_classify() {
 	)
 }
 stage_filter_fixture() { /usr/libexec/fwlive-log-filter.sh <"$fixture"; }
-stage_poll_real() { ubus call fwlive poll '{"addresses":["50"]}'; }
+stage_poll_real() { ucode -D lines=50 "$poll_helper"; }
 
 echo "PROFILE_META release=$(sed -n 's/^DISTRIB_RELEASE=//p' /etc/openwrt_release)"
 echo "PROFILE_META revision=$(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release)"

@@ -42,7 +42,7 @@ elif [[ "$cmd" == *"cat '/usr/share/luci/menu.d/luci-app-fwlive.json'"* ]]; then
 	printf '%s\n' '{"title":"Firewall Live View"," depends_on":{"acl":{"luci-app-fwlive":true}}}'
 elif [[ "$cmd" == *'cat '*luci-indexcache* ]]; then
 	printf '%s\n' 'Firewall Live View'
-elif [[ "$cmd" == *'ubus call fwlive poll'* ]]; then
+elif [[ "$cmd" == 'ucode -D lines='* ]]; then
 	if [[ "${FWLIVE_STUB_UBUS_ERROR:-}" == poll ]]; then
 		printf '%s\n' '{"log":[],"error":"log_read_failed"}'
 	elif [[ "${FWLIVE_STUB_ROWS:-zero}" == rows ]]; then

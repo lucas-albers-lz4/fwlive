@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { execFileSync, spawnSync } = require('./lib/child-process-timeout');
+const child = require('./lib/child-process-timeout');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -15,6 +15,38 @@ const ACL = path.join(
 	'openwrt-feed/luci-app-fwlive/root/usr/share/rpcd/acl.d/luci-app-fwlive.json'
 );
 const LOGGING_TEST = path.join(ROOT, 'tests/fwlive-logging.test.sh');
+
+// These host cases exercise the poll pipeline after authorization. The
+// installed session smoke separately exercises the real authorization code.
+const pollFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-poll-auth-'));
+process.on('exit', () => fs.rmSync(pollFixture, { recursive: true, force: true }));
+fs.writeFileSync(path.join(pollFixture, 'ucode'), '#!/bin/sh\nexec /bin/cat\n', { mode: 0o755 });
+
+function withAuthorizedPoll(subprocess, file, args, options = {}) {
+	const method = args.indexOf('call') + 1;
+	if (method === 0 || args[method] !== 'poll')
+		return subprocess(file, args, options);
+	const env = options.env || process.env;
+	return subprocess(file, args.slice(0, method + 1), {
+		...options,
+		input: options.input ?? args[method + 1],
+		env: { ...env, PATH: pollFixture + path.delimiter + (env.PATH || '') }
+	});
+}
+
+const execFileSync = withAuthorizedPoll.bind(null, child.execFileSync);
+const spawnSync = withAuthorizedPoll.bind(null, child.spawnSync);
+
+function testPollAuthorizationFailure() {
+	const rc = child.spawnSync('/bin/dash', [RPCD, 'call', 'poll'], {
+		encoding: 'utf8',
+		input: '{}',
+		env: { ...process.env, PATH: '/usr/bin:/bin' }
+	});
+	assert.ifError(rc.error);
+	assert.equal(rc.status, 0, rc.stderr);
+	assert.deepEqual(JSON.parse(rc.stdout), { log: [], error: 'poll_access_denied' });
+}
 
 function testFilterErrorWhitelistMatchesFilter() {
 	const filter = fs.readFileSync(path.join(ROOT,
@@ -1858,6 +1890,7 @@ testRulesNftParseNoPerLineSed();
 testNftDumpFieldsTsvEscapeNoGsub();
 testRulesOverflowStopsWithoutSecondDumpPass();
 testRulesNoIptablesFallback();
+testPollAuthorizationFailure();
 testPollMessagesReceived();
 testPollUbusFailure();
 testDirectHelpersIgnoreTimeoutProvider();
