@@ -759,6 +759,21 @@ function runSummaryRuleHintParity() {
 				assert.ok(found[hint] > 0,
 					'top_rules must list JS rule_hint ' + JSON.stringify(hint));
 		}
+		const longToken = 'a'.repeat(64);
+		const longHints = [longToken + 'X', longToken + 'Y', longToken + ' multiword'];
+		const longRows = longHints.map((hint, i) => ({
+			msg: `[14.8] ${hint}${i === 1 ? ': DROP' : ''} IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`
+		}));
+		assert.deepEqual(longRows.map((row) => core.parseRuleHint(row.msg)), longHints);
+		const long = shSpawn(null, {
+			argvFile: FILTER_SH,
+			input: JSON.stringify({ log: longRows }),
+			encoding: 'utf8',
+			env: jf.env
+		});
+		assert.equal(long.status, 0, long.stderr || long.stdout);
+		assert.deepEqual(JSON.parse(long.stdout).summary.top_rules,
+			longHints.slice().sort().map((value) => ({ value, count: 1 })));
 		const untaggedMultiword = extra[3].msg;
 		assert.equal(core.isFirewallEvent({ msg: untaggedMultiword }), true,
 			'packet classification remains based on the existing packet fields');

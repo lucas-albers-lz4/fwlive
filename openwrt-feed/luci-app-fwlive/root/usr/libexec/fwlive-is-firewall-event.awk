@@ -192,17 +192,17 @@ function summary_rule(s, first, timestamped) {
 	if (timestamped && match(s, "^[A-Za-z0-9_.-]+([[:blank:]]+[A-Za-z0-9_.-]+)+[[:blank:]]+(IN=|OUT=|SRC=|DST=|PROTO=)")) {
 		first = substr(s, RSTART, RLENGTH)
 		sub("[[:blank:]]+(IN=|OUT=|SRC=|DST=|PROTO=).*$", "", first)
-		return utf8_prefix(first, 64)
+		return first
 	}
 	# Shared with parseRuleHint: token then IN=/OUT=/SRC=/DST=/PROTO=, else colon tag.
 	if (match(s, "^[A-Za-z0-9_.-]+(:|[[:space:]]+)(IN=|OUT=|SRC=|DST=|PROTO=)")) {
 		match(s, "^[A-Za-z0-9_.-]+")
-		return utf8_prefix(substr(s, RSTART, RLENGTH), 64)
+		return substr(s, RSTART, RLENGTH)
 	}
 	if (match(s, "^[A-Za-z0-9_.-]+:")) {
 		first = substr(s, RSTART, RLENGTH - 1)
 		if (tolower(first) == "kernel" || tolower(first) == "iptables") return ""
-		return utf8_prefix(first, 64)
+		return first
 	}
 	return ""
 }
