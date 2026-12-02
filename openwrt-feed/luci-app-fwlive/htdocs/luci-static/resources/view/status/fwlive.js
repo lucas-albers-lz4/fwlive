@@ -3136,5 +3136,6 @@ return view.extend({
 		if (testLi)
 			logging.renderManualTestNodes(testLi, { firewallBackend: this.firewallBackend }, {});
 		if (this.showHostnames) this.resolveHostnamesForEntries(this.filteredRows());
+		if (this.summaryMode) this.renderSummary();
 	}
 });

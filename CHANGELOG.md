@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Show the summary immediately when the first poll is slow (#1403).
 - Preserve distinct firewall events when logd reuses an ID during Pause/Resume (#1389).
 - Show rule names for supported multiword nftables log prefixes (#1390).
 - Interpret live firewall log timestamps as milliseconds, including entries recorded early in boot (#1391).
