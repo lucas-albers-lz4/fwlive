@@ -34,13 +34,12 @@ const NOOP = {
 
 /** #674: sparse catalog — identity fakeGettext cannot catch composition regressions. */
 const TRANSLATED_CHIP_CATALOG = {
-	'%s: %s': '[%s|%s]',
-	'not': 'NICHT',
-	'does not contain': 'ENTHAELT-NICHT',
-	'contains': 'ENTHAELT',
+	'<em>contains</em> %{field}: %{value}': '%{value} <em>ENTHAELT</em> %{field}',
+	'<em>is</em> %{field}: %{value}': '%{value} <em>IST</em> %{field}',
+	'%{field}: <em>does not contain</em> %{value}': '%{value} <em>ENTHAELT-NICHT</em> %{field}',
+	'%{field}: <em>not</em> %{value}': '%{value} <em>NICHT</em> %{field}',
 	'Search': 'SUCHE',
-	'Source': 'QUELLE',
-	'is': 'IST',
+	'Action': 'AKTION',
 	'Clear all': 'ALLES-LOESCHEN',
 	'Include instead': 'STATTDESSEN-EIN',
 	'Exclude instead': 'STATTDESSEN-AUS',
@@ -118,7 +117,7 @@ function testIdentityChipFieldLabels() {
 	const includeText = collectText(includeHost);
 	assert.ok(
 		includeText.indexOf('Search: wan') >= 0,
-		'include q chip must use Search via formatFilterChipLabel, got: ' + includeText
+		'include q chip must show the Search label, got: ' + includeText
 	);
 	assert.ok(
 		includeText.indexOf('contains') >= 0,
@@ -143,42 +142,24 @@ function testIdentityChipFieldLabels() {
 }
 
 function testTranslatedChipCatalog() {
-	const includeHost = renderChips({ q: 'wan' }, CHIP_FIELDS, translatedGettext);
-	const includeText = collectText(includeHost);
-	assert.ok(
-		includeText.indexOf('[SUCHE|wan]') >= 0,
-		'include q chip must use translated connector and Search, got: ' + includeText
-	);
-	assert.ok(
-		includeText.indexOf('ENTHAELT') >= 0,
-		'include q chip must use translated polarity contains, got: ' + includeText
-	);
-	assert.ok(
-		includeText.indexOf('IST') < 0,
-		'include q chip must not use translated polarity is, got: ' + includeText
-	);
+	const cases = [
+		[{ q: 'wan' }, 'wan ENTHAELT SUCHE', 'ENTHAELT', false],
+		[{ action: 'drop' }, 'drop IST AKTION', 'IST', false],
+		[{ q: '!drop' }, 'drop ENTHAELT-NICHT SUCHE', 'ENTHAELT-NICHT', true],
+		[{ action: '!drop' }, 'drop NICHT AKTION', 'NICHT', true]
+	];
+	for (const [filters, expected, operator, negated] of cases) {
+		const host = renderChips(filters, CHIP_FIELDS, translatedGettext);
+		const label = findElementByClass(host, 'fwlive-chip-label');
+		const emphasis = findElementByClass(label, negated ? 'fwlive-chip-not' : 'fwlive-chip-polarity');
+		assert.equal(collectText(label), expected);
+		assert.equal(collectText(emphasis), operator);
+		assert.equal(Boolean(findElementByClass(label, 'fwlive-chip-strike')), negated);
+	}
 
-	const qHost = renderChips({ q: '!drop' }, CHIP_FIELDS, translatedGettext);
-	const qText = collectText(qHost);
-	assert.ok(
-		qText.indexOf('SUCHE') >= 0,
-		'negated q chip must show translated Search, got: ' + qText
-	);
-	assert.ok(
-		qText.indexOf('ENTHAELT-NICHT') >= 0,
-		'negated q chip must show translated does not contain, got: ' + qText
-	);
-
-	const srcHost = renderChips({ src: '!192.0.2.1' }, CHIP_FIELDS, translatedGettext);
-	const srcText = collectText(srcHost);
-	assert.ok(
-		srcText.indexOf('QUELLE') >= 0,
-		'negated src chip must show translated Source, got: ' + srcText
-	);
-	assert.ok(
-		srcText.indexOf('ENTHAELT-NICHT') >= 0,
-		'negated src chip must show translated does not contain, got: ' + srcText
-	);
+	const host = renderChips({ q: '!' + HOSTILE }, CHIP_FIELDS, translatedGettext);
+	assert.equal(collectText(findElementByClass(host, 'fwlive-chip-strike')), HOSTILE);
+	assertPayloadNeverInSink(host, HOSTILE);
 }
 
 function testInvertButtonAccessibleNameTracksFilterMode() {

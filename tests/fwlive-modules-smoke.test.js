@@ -178,7 +178,6 @@ console.log('fwlive-modules smoke: poll coordinator OK');
 const log = loadFwliveModule('log');
 assert.strictEqual(typeof log.formatCell, 'function');
 assert.strictEqual(typeof log.parseFilterValue, 'function');
-assert.strictEqual(typeof log.formatFilterChipLabel, 'function');
 assert.strictEqual(typeof log.filterFieldLabel, 'function');
 
 /* Chip "contains" wording must follow matchesFilter's substring semantics. */
