@@ -340,14 +340,22 @@ poll_once() {
 	label=$1
 	mode=$2
 	setup_shim
-	printf '%s' "{\"addresses\":[\"$requested\"]}" >/tmp/fwlive-flood-in.json
 	start=$(clock_cs)
-	PATH="$SHIM_DIR:$PATH" /usr/libexec/rpcd/fwlive call poll \
-		</tmp/fwlive-flood-in.json >"$POLL_OUT" 2>/dev/null || {
+	# The logd shim measures the post-authorization pipeline.
+	PATH="$SHIM_DIR:$PATH" sh -c '
+		input="$1"
+		set -- list
+		. /usr/libexec/rpcd/fwlive >/dev/null
+		fetch_firewall_logs "$input"
+	' /usr/libexec/rpcd/fwlive "{\"addresses\":[\"$requested\"]}" >"$POLL_OUT" 2>/dev/null || {
 		printf 'FLOOD_ERROR phase=%s mode=%s reason=poll_failed\n' "$label" "$mode"
 		return 1
 	}
 	end=$(clock_cs)
+	if jsonfilter -i "$POLL_OUT" -e '@.error' >/dev/null 2>&1; then
+		printf 'FLOOD_ERROR phase=%s mode=%s reason=poll_reply_error\n' "$label" "$mode"
+		return 1
+	fi
 	elapsed_cs=$((end - start))
 	[ "$elapsed_cs" -lt 0 ] && elapsed_cs=0
 	wall_ms=$((elapsed_cs * 10))

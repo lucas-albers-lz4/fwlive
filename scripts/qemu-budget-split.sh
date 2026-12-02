@@ -155,8 +155,13 @@ for command in cat jsonfilter awk dirname sed jshn ubus; do
 	ln -s wrap "$shim_dir/$command"
 done
 : >"$tally"
-printf '%s' '{"addresses":["50"]}' \
-	| PATH="$shim_dir:$PATH" /usr/libexec/rpcd/fwlive call poll > "$shim_dir/poll.json"
+# This fixture isolates the post-authorization pipeline. The real stage
+# above exercises the authenticated RPC call.
+PATH="$shim_dir:$PATH" sh -c '
+	set -- list
+	. /usr/libexec/rpcd/fwlive >/dev/null
+	fetch_firewall_logs "{\"addresses\":[\"50\"]}"
+' /usr/libexec/rpcd/fwlive > "$shim_dir/poll.json"
 received=$(jsonfilter -i "$shim_dir/poll.json" -e '@.messages_received')
 [ "$received" = 2000 ] || { echo "PROFILE_ERROR fixture poll received=$received (want 2000)" >&2; exit 1; }
 if jsonfilter -i "$shim_dir/poll.json" -e '@.error' >/dev/null 2>&1; then
