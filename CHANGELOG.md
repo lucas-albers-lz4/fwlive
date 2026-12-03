@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.1.57] — 2026-12-02
 
 ### Fixed
+- Clarify that summary counts use the fetched sample before table filters and display limits (#1400).
 - Show the summary immediately when the first poll is slow (#1403).
 - Preserve distinct firewall events when logd reuses an ID during Pause/Resume (#1389).
 - Show rule names for supported multiword nftables log prefixes (#1390).
