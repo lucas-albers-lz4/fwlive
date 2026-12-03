@@ -275,7 +275,7 @@ upstream_cut_verify_pot_refs "$FX/out" "$FX/pkg" >/dev/null 2>&1 \
 ok "pot ref verifier fails closed"
 
 printf '| Path | Role |\n| --- | --- |\n| %s%s/log.js%s | shipped |\n| `root/usr/share/luci/menu.d/*.json` | menu glob |\n| `root/usr/share/rpcd/acl.d/*.json` | ACL glob |\n' '`' "$REL" '`' >"$FX/out/README.md"
-printf '| `/etc/fwlive/wan-log-baseline` | runtime state |\n' >>"$FX/out/README.md"
+printf '| `/etc/fwlive/wan-log-baseline-v2` | runtime state |\n' >>"$FX/out/README.md"
 upstream_cut_verify_readme_rows "$FX/out" >/dev/null 2>&1 \
 	|| die "README row verifier rejected shipped paths or known globs"
 printf '| %s%s/fwlive.css%s | dropped |\n' '`' "$REL" '`' >>"$FX/out/README.md"

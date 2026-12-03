@@ -31,6 +31,7 @@ got=$(wan_log_error_json '"wan"' lock_failed)
 ok "wan_log_error_json output shape"
 
 WAN_LOG_BASELINE_FILE="${FWLIVE_WAN_LOG_BASELINE_FILE:-$(mktemp)}"
+WAN_LOG_LEGACY_BASELINE_FILE="$WAN_LOG_BASELINE_FILE.legacy"
 export WAN_LOG_BASELINE_FILE
 rm -f "$WAN_LOG_BASELINE_FILE"
 
@@ -1249,7 +1250,7 @@ esac
 ok "already-off disable advances intent generation without changing UCI"
 
 seed_toggle_baseline() {
-	printf '%s\nwan\nwan\n\n-\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
+	printf '%s\nwan\n\n\n-\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
 }
 
 # #1165/#1168: an already-off request with a leftover marker retries the
@@ -1338,10 +1339,10 @@ ok "raced disable commit retires baseline after successful reload"
 # positional zone even when a stale global `zone` names something else.
 printf '42\n' > "$WAN_LOG_GENERATION_FILE"
 WAN_LOG_COMMIT_GENERATION=42
-printf '%s\nwan\nwan\n\npositional_zone\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
+printf '%s\nwan\n\n\npositional_zone\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
 WAN_LOG_DISABLE_IDENTITY_READY=1
 WAN_LOG_DISABLE_IDENTITY_NAME=wan
-WAN_LOG_DISABLE_IDENTITY_NETWORK=wan
+WAN_LOG_DISABLE_IDENTITY_NETWORK=''
 WAN_LOG_DISABLE_IDENTITY_DEVICE=''
 WAN_LOG_DISABLE_IDENTITY_SECTION=positional_zone
 zone='stale-global-zone'
@@ -1738,6 +1739,7 @@ ok "#191/#1126 uci delete failure leaves no staging but records intent generatio
 # WAN log baseline snapshot + restore (uninstall prerm)
 BASELINE_WORK=$(mktemp -d)
 WAN_LOG_BASELINE_FILE="$BASELINE_WORK/wan-log-baseline"
+WAN_LOG_LEGACY_BASELINE_FILE="$BASELINE_WORK/wan-log-baseline-legacy"
 export WAN_LOG_BASELINE_FILE
 WAN_ZONE_LOG=''
 WAN_ZONE_LOG_STAGED=0
@@ -1860,12 +1862,13 @@ restore_wan_log_baseline || die "restore no-op failed"
 ok "restore_wan_log_baseline no-op when baseline absent"
 
 WAN_ZONE_LOG=''
-printf '' >"$WAN_LOG_BASELINE_FILE"
+printf '' >"$WAN_LOG_LEGACY_BASELINE_FILE"
 if restore_wan_log_baseline; then
 	die "unbound empty legacy marker must not restore"
 fi
-[ -f "$WAN_LOG_BASELINE_FILE" ] || die "unbound empty legacy marker must remain"
+[ -f "$WAN_LOG_LEGACY_BASELINE_FILE" ] || die "unbound empty legacy marker must remain"
 [ -z "$WAN_ZONE_LOG" ] || die "legacy marker refusal must not mutate UCI"
+rm -f "$WAN_LOG_LEGACY_BASELINE_FILE"
 seed_bound_baseline ''
 restore_wan_log_baseline || die "restore already-at-baseline failed"
 [ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "bound marker should be removed when already at target"
@@ -1911,7 +1914,7 @@ restore_wan_log_baseline || die "#1165 restore of reconstructed multibit baselin
 [ "$WAN_ZONE_LOG" = "2" ] || die "#1165 uninstall must preserve unrelated log bit 1, got '$WAN_ZONE_LOG'"
 ok "already-on multi-bit snapshot preserves unrelated logging on uninstall"
 
-printf '1' >"$WAN_LOG_BASELINE_FILE"
+printf '1' >"$WAN_LOG_LEGACY_BASELINE_FILE"
 WAN_ZONE_LOG='3'
 enable_wan_logging >"$BASELINE_WORK/already-on-skip.out"
 out=$(cat "$BASELINE_WORK/already-on-skip.out")
@@ -1919,7 +1922,8 @@ case "$out" in
 	*'"ok":true'*'"changed":false'*) ;;
 	*) die "#935 already-on skip-if-exists: expected ok:true/changed:false, got: $out" ;;
 esac
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "1" ] || die "#935 already-on enable must keep an existing baseline"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = "1" ] || die "#935 already-on enable must keep an existing baseline"
+rm -f "$WAN_LOG_LEGACY_BASELINE_FILE"
 ok "already-on enable keeps an existing baseline"
 
 SYMLINK_ON=$(mktemp -d)

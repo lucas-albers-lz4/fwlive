@@ -211,17 +211,20 @@ apk del luci-app-fwlive        # 25.12.x
 
 For the already-enabled/missing-baseline case, unrelated `log` bits are preserved: an existing `log=3` produces a baseline of `2` and uninstall restores `2`. If the only bit was the filter-log bit (`log=1`), the baseline records an unset value and uninstall removes the zone's `log` option; you may need to re-enable it under Network → Firewall. The behavior is covered in `tests/fwlive-logging.test.sh`. Baseline saving is best effort; if fwlive cannot save it, uninstall does not change the zone's `log` option.
 
-A new baseline records the zone name, network and device bindings, and the
-UCI section ID for a named zone. If
-the selected WAN zone changes or the original zone cannot be identified
-unambiguously, uninstall keeps the baseline and leaves firewall UCI alone.
-Older versions stored only a log value. Uninstall and Disable keep those
-legacy baselines for manual recovery because they do not identify a zone. Enable
-logging leaves the configuration alone when the saved baseline is unbound
-or belongs to a different zone. The file is `/etc/fwlive/wan-log-baseline`.
-After reviewing and saving it for manual recovery, you can move it aside to
-let Enable record the current zone. An anonymous zone recreated with the same recorded attributes matches
-the saved baseline.
+A new baseline in `/etc/fwlive/wan-log-baseline-v2` records the zone name,
+configured network and device bindings, and the UCI section ID for a named
+zone. An identity mismatch detected before the write leaves UCI unchanged.
+A mismatch detected after commit keeps the marker for recovery, and UCI may
+already contain the restored log value. An anonymous zone recreated with the
+same recorded attributes matches the saved baseline.
+
+Older versions used `/etc/fwlive/wan-log-baseline` for a single log value.
+An older package ignores the versioned marker after a downgrade, so it remains
+available for manual recovery or for a later version that can read it.
+Uninstall and Disable preserve legacy markers for manual recovery. A legacy
+marker blocks automatic restoration and an Enable that would change UCI, even
+when a versioned record also exists. After saving and reviewing the legacy
+marker, you can move it aside for manual recovery.
 
 The baseline file stays and a `fwlive` syslog notice is logged if restore cannot
 complete or be confirmed. This can happen when there is no WAN zone, the initial

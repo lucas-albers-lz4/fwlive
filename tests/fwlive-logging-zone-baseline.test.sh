@@ -25,10 +25,12 @@ declare -A ZONE_LOG=([wan]=2 [lan]=7)
 declare -A ZONE_SECTION_ID=([wan]=wan [lan]=lan)
 STAGED=0
 STAGED_ZONE=''
+STAGED_SECTION=''
 STAGED_LOG=''
 COMMIT_COUNT=0
 RELOAD_COUNT=0
 REPLACE_MARKER_ON_RELOAD=0
+REORDER_AFTER_STAGE=0
 
 . "$HELPER"
 
@@ -128,8 +130,22 @@ fixture_get_option() {
 	esac
 }
 
+fixture_stage_log() {
+	local section="$1"
+	local value="$2"
+	local logical
+	logical=$(fixture_resolve_section "$section") || return 1
+	STAGED_ZONE="$logical"
+	STAGED_SECTION="$section"
+	STAGED_LOG="$value"
+	STAGED=1
+	if [ "$REORDER_AFTER_STAGE" = 1 ]; then
+		printf 'lan wan\n' >"$ORDER_FILE"
+	fi
+}
+
 uci() {
-	local section path option logical index selector cfg value
+	local section path option logical index cfg
 	case "$*" in
 		'-q show firewall')
 			fixture_emit_zone_show
@@ -137,11 +153,10 @@ uci() {
 			;;
 		'-q changes firewall')
 			if [ "$STAGED" = 1 ]; then
-				selector=$(fixture_selector "$STAGED_ZONE") || return 1
 				if [ "$STAGED_LOG" = __unset__ ]; then
-					printf -- '-firewall.%s.log\n' "$selector"
+					printf -- '-firewall.%s.log\n' "$STAGED_SECTION"
 				else
-				printf "firewall.%s.log='%s'\n" "$selector" "$STAGED_LOG"
+					printf "firewall.%s.log='%s'\n" "$STAGED_SECTION" "$STAGED_LOG"
 				fi
 			fi
 			return 0
@@ -190,24 +205,14 @@ uci() {
 			;;
 		set\ firewall.*.log=*)
 			path="${2#firewall.}"
-			section="${path%%.*}"
-			value="${path#*=}"
-			logical=$(fixture_resolve_section "$section") || return 1
-			STAGED_ZONE="$logical"
-			STAGED_LOG="$value"
-			STAGED=1
-			return 0
+			fixture_stage_log "${path%%.*}" "${path#*=}"
 			;;
 		delete\ firewall.*.log)
 			path="${2#firewall.}"
-			section="${path%%.*}"
-			logical=$(fixture_resolve_section "$section") || return 1
-			STAGED_ZONE="$logical"
-			STAGED_LOG=__unset__
-			STAGED=1
-			return 0
+			fixture_stage_log "${path%%.*}" __unset__
 			;;
 		'-q revert firewall.'*.log)
+			[ "$STAGED" = 1 ] && [ "$3" = "firewall.$STAGED_SECTION.log" ] || return 1
 			STAGED=0
 			return 0
 			;;
@@ -235,7 +240,7 @@ reload_firewall() {
 
 reset_anonymous() {
 	printf '%s\n' "$1" >"$ORDER_FILE"
-	rm -f "$WAN_LOG_BASELINE_FILE"
+	rm -f "$WAN_LOG_BASELINE_FILE" "$WAN_LOG_LEGACY_BASELINE_FILE"
 	ANONYMOUS=1
 	ZONE_NAME[wan]="${2:-wan}"
 	ZONE_NAME[lan]="${3:-lan}"
@@ -249,10 +254,12 @@ reset_anonymous() {
 	ZONE_SECTION_ID[lan]=lan
 	STAGED=0
 	STAGED_ZONE=''
+	STAGED_SECTION=''
 	STAGED_LOG=''
 	COMMIT_COUNT=0
 	RELOAD_COUNT=0
 	REPLACE_MARKER_ON_RELOAD=0
+	REORDER_AFTER_STAGE=0
 	rm -f "$REORDER_TRIGGER"
 }
 
@@ -346,6 +353,17 @@ ok "device binding changes fail closed"
 reset_anonymous 'wan lan'
 seed_baseline
 ZONE_LOG[wan]=1
+ZONE_NETWORK[wan]=''
+if restore_wan_log_baseline; then
+	die "omitted network must differ from an explicit WAN network binding"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "network binding change modified the WAN log"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "network binding change discarded the marker"
+ok "an omitted network binding differs from a configured WAN network"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
 : >"$REORDER_TRIGGER"
 if restore_wan_log_baseline; then
 	die "reorder between selector and cfg resolution must fail closed"
@@ -355,6 +373,20 @@ fi
 [ "$COMMIT_COUNT" -eq 0 ] || die "cfg identity race committed an update"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "cfg identity race discarded marker"
 ok "canonical-section identity check blocks an index-reorder race"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=1
+REORDER_AFTER_STAGE=1
+if restore_wan_log_baseline >"$WORK/restore.out"; then
+	die "reorder after staging must fail closed"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "post-stage reorder changed original WAN log"
+[ "${ZONE_LOG[lan]}" = 7 ] || die "post-stage reorder changed replacement zone log"
+[ "$COMMIT_COUNT" -eq 0 ] || die "post-stage reorder committed an update"
+[ "$STAGED" = 0 ] || die "post-stage reorder left the owned option staged"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "post-stage reorder discarded the marker"
+ok "post-stage reorder reverts only the originally staged option"
 
 reset_anonymous 'wan lan'
 seed_baseline
@@ -369,20 +401,20 @@ wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "replacement marker became
 ok "restore keeps a replacement marker created during unlocked reload"
 
 reset_anonymous 'wan lan'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
+printf '2' >"$WAN_LOG_LEGACY_BASELINE_FILE"
 ZONE_LOG[wan]=1
 if restore_wan_log_baseline; then
 	die "unbound legacy value must not be applied to the selected zone"
 fi
 [ "${ZONE_LOG[wan]}" = 1 ] || die "legacy restore changed UCI"
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "legacy restore discarded its marker"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 2 ] || die "legacy restore discarded its marker"
 ok "unbound legacy marker remains without an automatic UCI write"
 disable_wan_logging >"$WORK/toggle-result"
 case "$(cat "$WORK/toggle-result")" in
 	*'"ok":true'*'"changed":true'*) ;;
 	*) die "legacy marker must not prevent explicit Disable" ;;
 esac
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "Disable discarded an unbound legacy marker"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 2 ] || die "Disable discarded an unbound legacy marker"
 ok "explicit Disable changes logging and keeps the unbound legacy marker"
 enable_wan_logging >"$WORK/toggle-result"
 case "$(cat "$WORK/toggle-result")" in
@@ -390,8 +422,24 @@ case "$(cat "$WORK/toggle-result")" in
 	*) die "mutating Enable must refuse an unbound legacy marker" ;;
 esac
 [ -z "${ZONE_LOG[wan]}" ] || die "Enable changed UCI without a bound baseline"
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = 2 ] || die "Enable discarded an unbound legacy marker"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 2 ] || die "Enable discarded an unbound legacy marker"
+[ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "Enable created a bound record beside a legacy marker"
 ok "mutating Enable refuses an unbound legacy marker"
+
+reset_anonymous 'wan lan'
+seed_baseline
+[ ! -e "$WAN_LOG_LEGACY_BASELINE_FILE" ] || die "new record occupied the legacy filename"
+saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
+printf '4' >"$WAN_LOG_LEGACY_BASELINE_FILE"
+ZONE_LOG[wan]=1
+if restore_wan_log_baseline; then
+	die "restore must refuse conflicting legacy and versioned markers"
+fi
+[ "${ZONE_LOG[wan]}" = 1 ] || die "restore changed UCI with conflicting markers"
+disable_wan_logging >"$WORK/toggle-result"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "Disable lost the versioned marker"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 4 ] || die "Disable lost the legacy marker"
+ok "new records use a separate path and both markers survive a downgrade conflict"
 
 reset_anonymous 'wan lan'
 ANONYMOUS=0

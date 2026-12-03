@@ -40,7 +40,11 @@ NF_LOG_IPV6_READY=false
 # The lock path can be overridden for tests/containers (default is root-only
 # /etc/fwlive); generation tests use the analogous FWLIVE_WAN_LOG_GENERATION_FILE.
 WAN_LOG_LOCK_FILE="${FWLIVE_WAN_LOG_LOCK_FILE:-/etc/fwlive/logging.lock}"
-WAN_LOG_BASELINE_FILE="${FWLIVE_WAN_LOG_BASELINE_FILE:-/etc/fwlive/wan-log-baseline}"
+WAN_LOG_BASELINE_FILE="${FWLIVE_WAN_LOG_BASELINE_FILE:-/etc/fwlive/wan-log-baseline-v2}"
+WAN_LOG_LEGACY_BASELINE_FILE=/etc/fwlive/wan-log-baseline
+if [ -n "${FWLIVE_WAN_LOG_BASELINE_FILE:-}" ]; then
+	WAN_LOG_LEGACY_BASELINE_FILE="${FWLIVE_WAN_LOG_BASELINE_FILE}.legacy"
+fi
 WAN_LOG_GENERATION_FILE="${FWLIVE_WAN_LOG_GENERATION_FILE:-/var/run/fwlive/wan-log-generation}"
 WAN_LOG_LOCK_WAIT_SEC=5
 WAN_LOG_COMMIT_GENERATION='unavailable'
@@ -571,6 +575,12 @@ wan_log_baseline_path() {
 
 WAN_LOG_BASELINE_FORMAT='FWLIVE_WAN_LOG_BASELINE_V2'
 
+# Older packages read the legacy path as a single UCI value. Keep the
+# versioned record separate and leave unbound state for manual recovery.
+wan_log_legacy_baseline_exists() {
+	[ -e "$WAN_LOG_LEGACY_BASELINE_FILE" ] || [ -L "$WAN_LOG_LEGACY_BASELINE_FILE" ]
+}
+
 # Values in the identity record are compared as data, but must remain on one
 # line so a partial or hostile UCI value cannot change the record structure.
 wan_log_identity_field_safe() {
@@ -610,7 +620,6 @@ wan_log_zone_identity_capture() {
 	wan_log_identity_field_safe "$_identity_name" || return 1
 	wan_log_identity_field_safe "$WAN_LOG_ZONE_IDENTITY_SECTION" || return 1
 	_identity_network=$(uci -q get "firewall.${_identity_zone}.network" 2>/dev/null || true)
-	[ -n "$_identity_network" ] || _identity_network="$_identity_name"
 	_identity_device=$(uci -q get "firewall.${_identity_zone}.device" 2>/dev/null || true)
 	wan_log_identity_field_safe "$_identity_network" || return 1
 	wan_log_identity_field_safe "$_identity_device" || return 1
@@ -650,29 +659,12 @@ EOF
 	[ "$_unique_count" -eq 1 ]
 }
 
-# Read the versioned marker into WAN_LOG_BASELINE_* globals. Return 2 for an
-# unbound legacy value marker so callers can preserve/handle it explicitly.
+# Read the versioned marker into WAN_LOG_BASELINE_* globals. An unbound
+# legacy marker makes the active baseline ambiguous.
 wan_log_baseline_read() {
 	_read_path="$1"
+	wan_log_legacy_baseline_exists && return 1
 	[ -f "$_read_path" ] && [ ! -L "$_read_path" ] || return 1
-	if ! IFS= read -r _read_format <"$_read_path"; then
-		_read_format=''
-	fi
-	if [ "$_read_format" != "$WAN_LOG_BASELINE_FORMAT" ]; then
-		# The prior format was exactly an empty or digit-only file without a
-		# trailing newline. Do not treat malformed content as retireable legacy.
-		_legacy_size=$(wc -c <"$_read_path" 2>/dev/null) || return 1
-		case "$_legacy_size" in
-			''|*[!0-9]*) return 1 ;;
-		esac
-		[ "$_legacy_size" -eq 0 ] && return 2
-		_legacy_value=$(cat "$_read_path" 2>/dev/null) || return 1
-		case "$_legacy_value" in
-			''|*[!0-9]*) return 1 ;;
-		esac
-		[ "${#_legacy_value}" -eq "$_legacy_size" ] || return 1
-		return 2
-	fi
 	exec 8<"$_read_path" || return 1
 	IFS= read -r _read_format <&8 || { exec 8<&-; return 1; }
 	IFS= read -r _read_name <&8 || { exec 8<&-; return 1; }
@@ -794,6 +786,7 @@ maybe_snapshot_wan_log_baseline() {
 	zone="$1"
 	path="$(wan_log_baseline_path)"
 	[ -n "$zone" ] || return 1
+	wan_log_legacy_baseline_exists && return 1
 	[ -L "$path" ] && return 1
 	if [ -e "$path" ]; then
 		# A mutating Enable requires a baseline that belongs to this zone.
@@ -809,7 +802,7 @@ maybe_snapshot_wan_log_baseline() {
 	[ -L "$_dir" ] && return 1
 	[ -L "$path" ] && return 1
 	# Production path only: tests relocate WAN_LOG_BASELINE_FILE.
-	if [ -z "${FWLIVE_WAN_LOG_BASELINE_FILE:-}" ] && [ "$path" = /etc/fwlive/wan-log-baseline ]; then
+	if [ -z "${FWLIVE_WAN_LOG_BASELINE_FILE:-}" ] && [ "$path" = /etc/fwlive/wan-log-baseline-v2 ]; then
 		wan_log_lock_dir_safe "$_dir" || return 1
 	fi
 	wan_log_zone_identity_capture "$zone" || return 1
@@ -862,22 +855,19 @@ restore_wan_log_baseline() {
 		logger -t fwlive "WAN log baseline restore skipped: baseline is a symlink" 2>/dev/null || true
 		return 1
 	}
-	[ -f "$path" ] || return 0
+	if [ ! -e "$path" ] && ! wan_log_legacy_baseline_exists; then
+		return 0
+	fi
 	if ! acquire_wan_log_lock; then
 		logger -t fwlive "WAN log baseline restore skipped: lock unavailable" 2>/dev/null || true
 		return 1
 	fi
-	if wan_log_baseline_read "$path"; then
-		_baseline_read_rc=0
-	else
-		_baseline_read_rc=$?
-	fi
-	if [ "$_baseline_read_rc" -eq 2 ]; then
+	if wan_log_legacy_baseline_exists; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore skipped: legacy marker has no zone identity" 2>/dev/null || true
 		return 1
 	fi
-	if [ "$_baseline_read_rc" -ne 0 ]; then
+	if ! wan_log_baseline_read "$path"; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore skipped: baseline read or format failed" 2>/dev/null || true
 		return 1
