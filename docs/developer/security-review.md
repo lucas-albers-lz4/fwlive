@@ -3,13 +3,18 @@
 **2026-12-02 #1399 published release assets before deployment.** The workflow
 stages normalized package assets and compares the full paginated set of names
 and GitHub SHA-256 digests for existing published releases, mutable or immutable.
-Draft preflight rejects extra package names, then new or draft releases are
+On a tag lookup 404, the guard uses the publish job's `contents: write` token
+to list releases with pagination. It requires unambiguous tag evidence before
+reporting a release missing. Draft preflight rejects extra package names and
+recovery stops if a fresh lookup finds the release is published. The guard
+streams SHA-256 for Python 3.10 compatibility. New or draft releases are
 published before Pages deployment. A fresh comparison requires the published
 release to match before deploying the feed. Missing, incomplete, invalid, or
 differing evidence fails closed. A failed Pages deploy can leave the release
 published before its feed is updated. Host proof: `tests/guard-release-assets.test.py`
 exercises matching, extra, incomplete, mismatched, malformed and unavailable
-API evidence and executes the upload and final guard with stub GitHub calls;
+API evidence, draft visibility through later pages, and a draft state change
+during recovery. It executes the upload and final guard with stub GitHub calls;
 `tests/release-tag-validation.test.py` checks workflow ordering and helper
 selection. GitHub REST release and asset responses were checked read-only; no
 live signing or publication was performed. This is a scoped release-pipeline

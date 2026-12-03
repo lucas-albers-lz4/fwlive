@@ -42,7 +42,7 @@ if os.environ.get("API_FAIL") == "1":
     print("HTTP/2 500\\n\\n{}")
     sys.exit(1)
 if "releases/tags/" in endpoint:
-    if os.environ.get("MISSING") == "1":
+    if os.environ.get("MISSING") == "1" or json.loads(os.environ["RELEASE"]).get("draft"):
         print("HTTP/2 404\\n\\n{}")
         sys.exit(1)
     print("HTTP/2 200\\n\\n" + os.environ["RELEASE"])
@@ -50,17 +50,22 @@ elif "/assets?" in endpoint:
     if os.environ.get("ASSET_FAIL") == "1":
         sys.exit(1)
     print(os.environ["PAGES"])
+elif "/releases?" in endpoint:
+    if os.environ.get("LIST_FAIL") == "1":
+        sys.exit(1)
+    listing = [] if os.environ.get("MISSING") == "1" else [json.loads(os.environ["RELEASE"])]
+    print(os.environ.get("RELEASE_PAGES", json.dumps([listing])))
 else:
     if os.environ.get("REPO_FAIL") == "1":
         print("HTTP/2 404\\n\\n{}")
         sys.exit(1)
-    print("HTTP/2 200\\n\\n{}")
+    print("HTTP/2 200\\n\\n" + os.environ.get("REPOSITORY", '{"full_name":"owner/repo"}'))
 ''')
         gh.chmod(0o755)
 
     def run_guard(self, **env):
         variables = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
-                         GITHUB_REPOSITORY="owner/repo", RELEASE=json.dumps(self.release),
+                         GITHUB_REPOSITORY="owner/repo", GH_TOKEN="fixture-token", RELEASE=json.dumps(self.release),
                          PAGES=json.dumps([self.items]))
         variables.update(env)
         return subprocess.run(["python3", str(GUARD), "v1.2.3", str(self.assets)],
@@ -100,6 +105,32 @@ else:
             result = self.run_guard()
             self.assertEqual((result.returncode, result.stdout.strip()), (0, "draft"))
 
+    def test_missing_lookup_fails_closed_on_ambiguous_evidence(self):
+        self.assertNotEqual(self.run_guard(MISSING="1", GH_TOKEN="").returncode, 0)
+        for repository in ({}, {"full_name": "owner/another"}, {"full_name": True}):
+            with self.subTest(repository=repository):
+                self.assertNotEqual(self.run_guard(MISSING="1", REPOSITORY=json.dumps(repository)).returncode, 0)
+        for pages in ("not json", "[]", "{}", "[{}]", "[[{}]]", "[[null]]", '[[{"tag_name":""}]]'):
+            with self.subTest(pages=pages):
+                self.assertNotEqual(self.run_guard(MISSING="1", RELEASE_PAGES=pages).returncode, 0)
+        self.assertNotEqual(self.run_guard(MISSING="1", LIST_FAIL="1").returncode, 0)
+        self.assertNotEqual(self.run_guard(MISSING="1", RELEASE_PAGES=json.dumps([[self.release]])).returncode, 0)
+        self.release["draft"] = True
+        pages = [[{"tag_name": "v9.9.9"}], [self.release]]
+        self.assertEqual(self.run_guard(RELEASE_PAGES=json.dumps(pages)).stdout.strip(), "draft")
+        pages.append([self.release])
+        self.assertNotEqual(self.run_guard(RELEASE_PAGES=json.dumps(pages)).returncode, 0)
+
+    def test_hashing_works_without_file_digest_and_across_chunks(self):
+        module = runpy.run_path(str(GUARD))
+        package = self.assets / self.names[0]
+        data = b"a" * ((1 << 20) + 1)
+        package.write_bytes(data)
+        from unittest.mock import patch
+        with patch.object(hashlib, "file_digest", None, create=True):
+            self.assertEqual(module["local_assets"](self.assets)[self.names[0]],
+                             "sha256:" + hashlib.sha256(data).hexdigest())
+
     def test_draft_extra_package_fails_before_upload(self):
         self.release["draft"] = True
         extra = {"name": "old-version.ipk", "state": "uploaded", "digest": "sha256:" + "0" * 64}
@@ -118,7 +149,7 @@ else:
         shutil.copy(GUARD, current / "guard-release-assets.py")
         shutil.move(str(self.assets), self.root / "fwlive-release-assets")
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
-                   GITHUB_REPOSITORY="owner/repo", RELEASE=json.dumps(self.release),
+                   GITHUB_REPOSITORY="owner/repo", GH_TOKEN="fixture-token", RELEASE=json.dumps(self.release),
                    PAGES=json.dumps([self.items]), RUNNER_TEMP=str(self.root), FWLIVE_RELEASE_TAG="v1.2.3")
         for overrides, expected in [({}, True), ({"MISSING": "1"}, False),
                                     ({"RELEASE": json.dumps(dict(self.release, draft=True))}, False),
@@ -139,11 +170,11 @@ else:
         shutil.move(str(self.assets), self.root / "fwlive-release-assets")
         calls = self.root / "calls"
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
-                   GITHUB_REPOSITORY="owner/repo", RELEASE=json.dumps(self.release),
+                   GITHUB_REPOSITORY="owner/repo", GH_TOKEN="fixture-token", RELEASE=json.dumps(self.release),
                    PAGES=json.dumps([self.items]), RUNNER_TEMP=str(self.root),
                    FWLIVE_RELEASE_TAG="v1.2.3", FWLIVE_PKG_VERSION="1", CALLS=str(calls))
         scenarios = [({}, []), ({"MISSING": "1"}, ["release create"]),
-                     ({"RELEASE": json.dumps(dict(self.release, draft=True)), "COUNT": "0"},
+                     ({"RELEASE": json.dumps(dict(self.release, draft=True)), "DRAFT": "true", "COUNT": "0"},
                       ["release delete", "release create"]),
                      ({"RELEASE": json.dumps(dict(self.release, draft=True)), "DRAFT": "true"},
                       ["release upload", "release edit"]),
@@ -165,6 +196,14 @@ else:
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(calls.read_text(), "")
+        result = subprocess.run(["bash", "-eo", "pipefail", "-c", upload], cwd=self.root,
+                                env=dict(env, RELEASE=json.dumps(dict(self.release, draft=True)),
+                                         DRAFT="false"),
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed state during draft recovery", result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["release view v1.2.3 --json isDraft -q .isDraft"])
+        calls.write_text("")
         extra = {"name": "old-version.ipk", "state": "uploaded"}
         result = subprocess.run(["bash", "-eo", "pipefail", "-c", upload], cwd=self.root,
                                 env=dict(env, RELEASE=json.dumps(dict(self.release, draft=True)),
