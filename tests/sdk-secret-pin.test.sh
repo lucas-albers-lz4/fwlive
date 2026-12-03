@@ -19,7 +19,19 @@ docker() {
 	case "$1" in
 		pull) return 0 ;;
 		image) case "$4" in *RepoDigests*) printf '%s\n' "$MOCK_REPO";; *) printf '%s\n' "$MOCK_ID";; esac ;;
-		run) printf 'run %s\n' "$SDK_MATRIX_IMAGE" >> "$log" ;;
+		run)
+			printf 'run' >> "$log"
+			shift
+			while [[ "$#" -gt 0 ]]; do
+				case "$1" in
+					--rm) shift ;;
+					--network|--user|--platform|-v) shift 2 || return 1 ;;
+					-*) echo "unexpected docker run option: $1" >&2; return 1 ;;
+					*) break ;;
+				esac
+			done
+			printf ' %s\n' "${1-}" >> "$log"
+			;;
 	esac
 }
 sdk_matrix_feeds_ready() { return 0; }
@@ -43,7 +55,7 @@ check_paths() {
 		esac
 		if [[ "$expected" == pass ]]; then
 			[[ "$rc" == 0 && "$(wc -l < "$log")" == 1 ]] || { echo "FAIL: $path should mount with valid pin" >&2; exit 1; }
-			grep -Fq "$valid" "$log" || { echo "FAIL: $path used wrong image" >&2; exit 1; }
+			grep -Fxq "run $valid" "$log" || { echo "FAIL: $path used wrong image" >&2; exit 1; }
 		else
 			[[ "$rc" != 0 && ! -s "$log" ]] || { echo "FAIL: $path mounted with invalid pin" >&2; exit 1; }
 		fi

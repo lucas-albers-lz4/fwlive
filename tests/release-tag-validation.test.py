@@ -144,7 +144,7 @@ class ReleaseTagValidation(unittest.TestCase):
         pin = self.root / ".ci-sdk-copyout-tools/scripts/lib/sdk-secret-pin.sh"
         pin.write_text("current-pin\n")
         validator = self.root / ".ci-sdk-copyout-tools/scripts/validate-feed-keys.sh"
-        validator.write_text("#!/bin/bash\ngrep -qx old-tag scripts/lib/sdk-matrix.sh\n"
+        validator.write_text("#!/bin/bash\nset -euo pipefail\ngrep -qx old-tag scripts/lib/sdk-matrix.sh\n"
                              "grep -qx current-workflow scripts/lib/feed-publish.sh\n"
                              "grep -qx current-workflow scripts/lib/feed-keys.sh\n"
                              "grep -qx current-pin scripts/lib/sdk-secret-pin.sh\n")
