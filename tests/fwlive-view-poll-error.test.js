@@ -10,7 +10,7 @@ const { createFwliveView: loadFwliveView, loadFwliveView: loadFwliveViewAfterSta
 
 const SAMPLE_ROW = {
 	id: 1,
-	time: 1704067200,
+	time: 1704067200000,
 	msg: 'fw4: IN=wan OUT= SRC=192.0.2.1 DST=192.0.2.2 PROTO=TCP SPT=1234 DPT=443'
 };
 
@@ -75,6 +75,61 @@ async function testPollHappyPath() {
 	assert.deepStrictEqual(view.entries.map((row) => row.id), ['log:' + SAMPLE_ROW.id],
 		'happy poll must contain exactly the returned row');
 	console.log('fwlive-view poll-error: happy path OK');
+}
+
+async function testPollUsesLogdMilliseconds() {
+	const samples = [
+		{ ...SAMPLE_ROW, id: 1, time: 946684800015 },
+		{ ...SAMPLE_ROW, id: 2, time: 1704067200000 },
+		{ ...SAMPLE_ROW, id: 3, time: 'invalid' },
+		{ id: 4, msg: SAMPLE_ROW.msg }
+	];
+	const h = loadFwliveView({
+		rpcMocks: {
+			'fwlive.poll': async function () {
+				return { log: samples };
+			}
+		}
+	});
+
+	await h.view.fetchEntries();
+	assert.deepStrictEqual(h.view.entries.map((row) => row.timestamp), [
+		946684800,
+		1704067200,
+		null,
+		null
+	]);
+	assert.deepStrictEqual(h.view.entries.map((row) => row.timestamp_display), [
+		'2000-01-01T00:00:00.000Z',
+		'2024-01-01T00:00:00.000Z',
+		'',
+		''
+	]);
+	console.log('fwlive-view poll-error: logd millisecond timestamps OK');
+}
+
+function testResumeKeepsNewerSameSecondEventAfterLogdRestart() {
+	const { view } = loadFwliveView();
+	view.rowLimit = 25;
+	const second = 1704067200000;
+	const beforeRestart = Array.from({ length: view.rowLimit }, (_, index) => ({
+		...SAMPLE_ROW,
+		id: 100 + index,
+		time: second + index
+	}));
+	const afterRestart = { ...SAMPLE_ROW, id: 1, time: second + 900 };
+	const apply = (log, resumeMerge) => view.applyPollReply(
+		{ reply: { log }, rtt: 20 },
+		{ resumeMerge, pausedAtStart: false, fetchLines: 200, beforeLength: view.entries.length }
+	);
+
+	apply(beforeRestart, false);
+	apply([afterRestart], true);
+	assert.equal(view.entries.length, 25);
+	assert.equal(view.entries.at(-1).log_id, afterRestart.id);
+	assert.equal(view.entries[0].log_id, beforeRestart[1].id);
+	assert.equal(view.lastBatchNewIdCount, 1);
+	console.log('fwlive-view poll-error: resume keeps newer same-second event after logd restart OK');
 }
 
 async function testPollBadShape() {
@@ -179,7 +234,7 @@ async function testPollNonStringMsgSurvives() {
 	const expectedIds = [];
 	for (let i = 0; i < shapes.length; i++) {
 		log.push({ id: 100 + i, msg: shapes[i] });
-		log.push({ id: 200 + i, time: 1704067200, msg: validMsg });
+		log.push({ id: 200 + i, time: 1704067200000, msg: validMsg });
 		expectedIds.push('log:' + (200 + i));
 	}
 
@@ -214,7 +269,7 @@ async function testConstructorHintDoesNotPaintObjectSource() {
 	const h = loadFwliveView();
 	h.view.rulesMap = {};
 	h.view.ruleTargets = {};
-	const batch = h.view.normalizePollBatch([{ id: 1, time: 1704067200, msg: msg }]);
+	const batch = h.view.normalizePollBatch([{ id: 1, time: 1704067200000, msg: msg }]);
 	assert.equal(batch.rows.length, 1, 'constructor-prefixed firewall line must stay a row');
 	assert.equal(batch.rows[0].rule_hint, 'constructor');
 	assert.equal(batch.rows[0].rule_label, 'constructor',
@@ -251,6 +306,7 @@ async function testPollErrorClasses() {
 	const cases = [
 		[null, 'Connection lost — retrying…'],
 		['poll_access_denied', 'Live polling requires permission to read the system log.'],
+		['poll_auth_unavailable', 'Could not verify permissions for live polling — retrying…'],
 		['log_read_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_tempfile_failed', 'The router could not read the firewall log — retrying…'],
@@ -313,6 +369,8 @@ async function testSummaryPollErrorRefreshesStatus() {
 		await testPollErrorField();
 		await testPollErrorResetsBatchNewIdCount();
 		await testPollHappyPath();
+		await testPollUsesLogdMilliseconds();
+		testResumeKeepsNewerSameSecondEventAfterLogdRestart();
 		await testPollBadShape();
 		await testPollTransportThrow();
 		await testLoggingToggleInvalidatesOlderStatusRead();

@@ -1200,13 +1200,19 @@ return view.extend({
 		for (let i = 0; i < raw.length; i++) {
 			if (!log.isFirewallEvent(raw[i])) continue;
 
-			const row = this.enrichEntry(log.normalizeEntry(raw[i]));
+			const row = this.enrichEntry(log.normalizeEntry(raw[i], 'ms'));
 			/* Keep the original time precision: logd can reuse IDs after restart. */
 			const clearKey = JSON.stringify([row.id, raw[i].time, row.message]);
 			if (seen.has(clearKey)) continue;
 			seen.add(clearKey);
 			/* Free-text search enumerates row fields; this identity is private. */
-			Object.defineProperty(row, '_clearKey', { value: clearKey });
+			const pollTimeMs = Number(raw[i].time);
+			Object.defineProperties(row, {
+				_clearKey: { value: clearKey },
+				_pollTimeMs: {
+					value: row.timestamp != null && Number.isFinite(pollTimeMs) ? pollTimeMs : null
+				}
+			});
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			if (this.rememberSessionEvent(clearKey)) pollNew++;
@@ -1862,6 +1868,8 @@ return view.extend({
 		const code = this.lastPollErrorCode;
 		if (code === 'poll_access_denied')
 			return _('Live polling requires permission to read the system log.');
+		if (code === 'poll_auth_unavailable')
+			return _('Could not verify permissions for live polling — retrying…') + suffix;
 		if (INSTALL_POLL_ERRORS.indexOf(code) >= 0)
 			return _('Installation is incomplete. Reinstall luci-app-fwlive.');
 		if (code) return _('The router could not read the firewall log — retrying…') + suffix;

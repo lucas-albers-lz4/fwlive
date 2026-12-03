@@ -38,14 +38,28 @@ const execFileSync = withAuthorizedPoll.bind(null, child.execFileSync);
 const spawnSync = withAuthorizedPoll.bind(null, child.spawnSync);
 
 function testPollAuthorizationFailure() {
-	const rc = child.spawnSync('/bin/dash', [RPCD, 'call', 'poll'], {
-		encoding: 'utf8',
-		input: '{}',
-		env: { ...process.env, PATH: '/usr/bin:/bin' }
-	});
-	assert.ifError(rc.error);
-	assert.equal(rc.status, 0, rc.stderr);
-	assert.deepEqual(JSON.parse(rc.stdout), { log: [], error: 'poll_access_denied' });
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-poll-denied-'));
+	try {
+		const marker = path.join(work, 'log-read');
+		fs.writeFileSync(path.join(work, 'ubus'),
+			'#!/bin/sh\ntouch "$POLL_TEST_MARKER"\nexit 1\n', { mode: 0o755 });
+		for (const [status, error] of [[2, 'poll_access_denied'], [1, 'poll_auth_unavailable'], [127, 'poll_auth_unavailable']]) {
+			fs.writeFileSync(path.join(work, 'ucode'),
+				'#!/bin/sh\ncase "$*" in *0123456789abcdef0123456789abcdef*) exit 90;; esac\nexit ' + status + '\n',
+				{ mode: 0o755 });
+			const rc = child.spawnSync('/bin/dash', [RPCD, 'call', 'poll'], {
+				encoding: 'utf8',
+				input: '{"ubus_rpc_session":"0123456789abcdef0123456789abcdef"}',
+				env: { ...process.env, PATH: work + ':/usr/bin:/bin', POLL_TEST_MARKER: marker }
+			});
+			assert.ifError(rc.error);
+			assert.equal(rc.status, 0, rc.stderr);
+			assert.deepEqual(JSON.parse(rc.stdout), { log: [], error });
+			assert.equal(fs.existsSync(marker), false, 'authorization failures must not read the log');
+		}
+	} finally {
+		fs.rmSync(work, { recursive: true, force: true });
+	}
 }
 
 function testFilterErrorWhitelistMatchesFilter() {

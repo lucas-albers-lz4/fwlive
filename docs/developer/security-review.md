@@ -1,5 +1,46 @@
 # Security review state
 
+**#1392 poll authorization diagnostics.** An explicit access refusal returns
+`poll_access_denied`; unavailable authorization infrastructure returns
+`poll_auth_unavailable`. Both paths return an empty log before a log read.
+The same session must still pass both access checks, and the session token
+continues to arrive on stdin rather than in process arguments. Host tests
+exercise the shell error mapping with a stubbed ucode process and assert
+that neither failure reads logs. The production authorization program was
+also exercised under OpenWrt 25.12.6 ucode with a stubbed ubus connector,
+including both checks, malformed responses and connection failure. On an
+isolated OpenWrt 25.12.5 guest, the shipped plugin returned logs with both
+real ubus session grants and empty denials with either grant alone or neither.
+After stopping rpcd on that guest, direct invocation of the shipped plugin
+returned an empty `poll_auth_unavailable` reply. The 25.12.5 check used local
+ubus sessions and did not exercise the HTTP gateway.
+
+**2026-12-01 #1390 multiword nft rule labels.** Rule-hint extraction now
+recognizes safe space-separated prefixes only in the native timestamped
+packet-log shape; the classifier rules and poll selection are unchanged.
+Generated `top_rules` uses the same extraction boundary as the JS parser.
+Host proof: parser/filter and core/LuCI parity fixtures cover the supplied
+`My Prefix` record, legacy one-token/glued prefixes, a multiword prefix glued
+to `IN=`, blank extraction for the untimestamped multiword control, and
+JS-to-awk summary parity. The rules-map
+fixture confirms an nft prefix with its normal trailing-space delimiter maps
+under the trimmed `My Prefix` key. No firewall rules, ACL, command string, or
+DOM sink changed. This is a scoped presentation/parser delta, not a full
+security audit; no installed-router run is claimed.
+
+**2026-12-02 #1390 summary rule identity.** Generated `top_rules` retains full
+rule labels so prefixes that share the first 64 bytes remain distinct.
+Labels pass through the existing JSON escaper and render through
+`textContent`. The escaped summary still falls back to the truncation
+marker above 1 KiB. Host proof covers all three rule extraction branches
+and distinct long labels under host and BusyBox shells. An independent
+BusyBox awk check verified that an oversized summary returns the truncation
+marker and preserves the log row.
+Core, LuCI, and the generated summary also recognize a trailing colon before
+the packet fields in a timestamped multiword prefix. The rules-map fixture
+checks that this boundary resolves to the existing colon-stripped key, and
+the shell-filter fixture checks the matching summary label.
+
 **2026-12-01 #1384 poll authorization.** The fwlive ACL grants no system-log
 permissions. The poll handler reads the HTTP gateway's session from rpcd
 stdin and requires affirmative `fwlive.poll` and `log.read` access checks

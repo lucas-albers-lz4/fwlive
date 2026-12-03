@@ -1461,7 +1461,7 @@ async function testAdaptiveSummaryAndWarnings(page) {
 				return {
 					log: [{
 						id: 99,
-						time: 1704067299,
+						time: 1704067299000,
 						msg: 'fw4: DROP IN=wan SRC=2001:db8::99 DST=2001:db8::100 PROTO=TCP'
 					}],
 					adaptive: 1,
@@ -1614,7 +1614,7 @@ async function testClearControl(browser) {
 		if (!await page.locator('label[for="fwlive-fetch-mode"]').isVisible())
 			throw new Error('Detail must show Fetch budget');
 		await page.evaluate(async () => {
-			window.__clearLogs = [901, 902].map(id => ({ id, time: 1704067200 + id,
+			window.__clearLogs = [901, 902].map(id => ({ id, time: 1704067200000 + id,
 				msg: 'fw4: DROP IN=wan SRC=203.0.113.1 DST=192.0.2.2 PROTO=TCP DPT=22' }));
 			window.setFwlivePollMock(() => ({ log: window.__clearLogs, adaptive: 1 }));
 			await window.fwliveView.fetchEntries();
@@ -1628,7 +1628,7 @@ async function testClearControl(browser) {
 		if (await page.locator('#fwlive-table tbody tr').count())
 			throw new Error('Clear must keep repeated kernel lines out of the real DOM');
 		await page.evaluate(async () => {
-			window.__clearLogs.push({ ...window.__clearLogs[0], id: 903, time: 1704068103 });
+			window.__clearLogs.push({ ...window.__clearLogs[0], id: 903, time: 1704068103000 });
 			await window.fwliveView.fetchEntries();
 			window.fwliveView.renderRows(true);
 		});
@@ -1660,15 +1660,15 @@ async function testReusedLogIdPaint(browser) {
 						view.renderRows(false);
 					}
 					if (afterClear) {
-						apply(1704067140, '192.0.2.1');
+						apply(1704067140000, '192.0.2.1');
 						view.onClearEntriesClick();
 					}
-					apply(1704067200, '203.0.113.1');
+					apply(1704067200000, '203.0.113.1');
 					const before = body.firstElementChild;
 					const oldText = before.textContent;
-					apply(1704067200, '203.0.113.1');
+					apply(1704067200000, '203.0.113.1');
 					const unchanged = body.firstElementChild === before;
-					apply(change === 'message' ? 1704067200 : 1704067260,
+					apply(change === 'message' ? 1704067200000 : 1704067260000,
 						change === 'time' ? '203.0.113.1' : '198.51.100.9');
 					const painted = body.firstElementChild;
 					return { afterClear, change, unchanged,
