@@ -114,6 +114,39 @@ assert.ok(ids(fixed).indexOf('501') >= 0, 'includes new poll row');
 assert.deepStrictEqual(ids(fixed).slice(-5), [ '497', '498', '499', '500', '501' ]);
 assert.deepStrictEqual(ids(fixed)[0], '402');
 
+/* Reused logd IDs represent separate events when their private event keys differ. */
+const firstReuse = Object.assign(row(7, 10), { _clearKey: '["7",10,"first"]' });
+const secondReuse = Object.assign(row(7, 20), { _clearKey: '["7",20,"second"]' });
+const repeatedSecond = Object.assign(row(7, 20), { _clearKey: '["7",20,"second"]' });
+const reusedPaused = buffer.applyFetchedEntries([ firstReuse ], [ secondReuse ], {
+	paused: true,
+	resumeMerge: false,
+	rowLimit: ROW,
+	fetchLinesMax: MAX
+});
+assert.deepStrictEqual(reusedPaused.map(entry => entry._clearKey), [
+	firstReuse._clearKey,
+	secondReuse._clearKey
+], 'paused merge keeps distinct events even when logd reuses an ID');
+const reusedResumed = buffer.applyFetchedEntries(reusedPaused, [ repeatedSecond ], {
+	paused: false,
+	resumeMerge: true,
+	rowLimit: ROW,
+	fetchLinesMax: MAX
+});
+assert.deepStrictEqual(reusedResumed.map(entry => entry._clearKey), [
+	firstReuse._clearKey,
+	secondReuse._clearKey
+], 'resume merge dedupes an exact repeated sighting of a reused ID');
+
+/* Legacy/sparse callers without the private key retain the ID-only fallback. */
+assert.strictEqual(buffer.applyFetchedEntries([ row(7) ], [ row(7, 30) ], {
+	paused: true,
+	resumeMerge: false,
+	rowLimit: ROW,
+	fetchLinesMax: MAX
+}).length, 1);
+
 /* Empty poll on resume still keeps trimmed pause buffer. */
 const keep = buffer.applyFetchedEntries(big, [], {
 	paused: false,

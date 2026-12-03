@@ -13,6 +13,13 @@ function collectText(node) {
 	return out;
 }
 
+function collectClass(node, className, out) {
+	if (!node) return;
+	if (node.classList && node.classList.contains(className)) out.push(node);
+	const kids = node.childNodes || [];
+	for (let i = 0; i < kids.length; i++) collectClass(kids[i], className, out);
+}
+
 function logLine(id, ip) {
 	return {
 		id: id,
@@ -203,6 +210,35 @@ function testClearAdmitsReusedIdsAndTimePrecision() {
 	console.log('fwlive-view clear: reused log IDs and raw timestamp precision OK');
 }
 
+function testReusedIdsStayDistinctAcrossPausedBatches() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const first = { ...logLine(7, '203.0.113.7'), time: 1704067200001 };
+	const second = { ...first, time: 1704067200002, msg: first.msg + ' LEN=64' };
+	v.tablePaused = true;
+
+	applyPoll(v, [first, second, first]);
+	assert.strictEqual(v.entries.length, 2, 'batch dedup keeps distinct same-ID events');
+	assert.strictEqual(v.lastBatchNewIdCount, 2, 'session count follows distinct event identities');
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:7', 'log:7']);
+	assert.notStrictEqual(v.entries[0]._clearKey, v.entries[1]._clearKey);
+
+	applyPoll(v, [first, second]);
+	assert.strictEqual(v.entries.length, 2, 'an overlapping poll does not duplicate either event');
+	assert.strictEqual(v.lastBatchNewIdCount, 0, 'exact repeated sightings are not session-new');
+	v.renderRows(true);
+	const buttons = [];
+	collectClass(h.document.getElementById('fwlive-table'), 'fwlive-row-expand', buttons);
+	const target = buttons[0]._fwliveEventKey;
+	buttons[0]._listeners.click[0]({
+		currentTarget: buttons[0],
+		target: buttons[0],
+		stopPropagation: function () {}
+	});
+	assert.strictEqual(v.expandedRowId, target, 'view callback expands the chosen event identity');
+	console.log('fwlive-view clear: reused IDs dedupe by event identity across pause polls OK');
+}
+
 function testClearIdentityStaysOutOfQuickSearch() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -240,7 +276,7 @@ function testOrdinaryPaintRefreshesReusedIds() {
 			const after = change === 'time' ? { ...before } : logLine(7, '198.51.100.9');
 			if (change !== 'message') after.time += 60;
 			applyPoll(v, [after]);
-			assert.strictEqual(v.lastBatchNewIdCount, 0, 'reused IDs do not count as session-new');
+			assert.strictEqual(v.lastBatchNewIdCount, 1, 'a changed event identity counts as session-new');
 			v.renderRows(false);
 			assert.notStrictEqual(body.childNodes[0], oldRow,
 				change + ' replacement must repaint, afterClear=' + afterClear);
@@ -307,6 +343,7 @@ async function main() {
 	testClearKeepsFiltersAndHelp();
 	testClearSurvivesWiderLookbacksAndRepeatedClear();
 	testClearAdmitsReusedIdsAndTimePrecision();
+	testReusedIdsStayDistinctAcrossPausedBatches();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
 	testClearDoesNotRepublishServerSummary();

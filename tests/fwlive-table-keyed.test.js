@@ -280,4 +280,40 @@ function findElementByClass(root, className) {
 	);
 }
 
+{
+	const first = Object.assign(row(1), { _clearKey: '["log:1",1000,"first"]' });
+	const reused = Object.assign(row(1), { _clearKey: '["log:1",1001,"reused"]' });
+	const rows = [first, reused];
+	const body = luciE.E('tbody', {}, []);
+	const cb = callbacks();
+	let clicked = null;
+	cb.onRowClick = function (id, _ev, key) {
+		clicked = { id: id, key: key };
+	};
+	table.renderRows(
+		body,
+		baseState(rows, { expandedRowId: first._clearKey, columns: ['src', 'action'] }),
+		cb
+	);
+	assert.strictEqual(body.childNodes.length, 3, 'same-ID events render as distinct rows');
+	assert.strictEqual(body.childNodes[0]._fwliveEventKey, first._clearKey);
+	assert.strictEqual(body.childNodes[1]._fwliveExpansionFor, first._clearKey);
+	assert.strictEqual(body.childNodes[2]._fwliveEventKey, reused._clearKey);
+	assert.ok(!JSON.stringify(body.childNodes[0]._attrs).includes(first._clearKey),
+		'large event key stays out of DOM attributes');
+	const reusedButton = findElementByClass(body.childNodes[2], 'fwlive-row-expand');
+	reusedButton._listeners.click[0]({ stopPropagation: function () {} });
+	assert.deepStrictEqual(clicked, { id: '1', key: reused._clearKey },
+		'row actions preserve raw ID and also carry event identity');
+
+	const originalFirstRow = body.childNodes[0];
+	table.renderRows(
+		body,
+		baseState([reused, first], { expandedRowId: first._clearKey, columns: ['src', 'action'] }),
+		cb
+	);
+	assert.strictEqual(body.childNodes[1], originalFirstRow,
+		'keyed reorder preserves the matching same-ID event row');
+}
+
 console.log('fwlive table keyed reuse tests passed');
