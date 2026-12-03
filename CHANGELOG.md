@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.57] — 2026-12-02
+
 ### Fixed
 - Preserve distinct firewall events when logd reuses an ID during Pause/Resume (#1389).
 - Show rule names for supported multiword nftables log prefixes (#1390).
 - Interpret live firewall log timestamps as milliseconds, including entries recorded early in boot (#1391).
 - Report an unavailable polling authorization service separately from an access denial (#1392).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
 
 ## [v0.1.56] — 2026-12-01
 
@@ -956,6 +964,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.57]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.56...v0.1.57
 [v0.1.56]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.55...v0.1.56
 [v0.1.55]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.54...v0.1.55
 [v0.1.54]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.53...v0.1.54
