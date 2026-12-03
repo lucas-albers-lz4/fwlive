@@ -20,7 +20,7 @@ def api(endpoint, *, paginate=False, allow_missing=False):
     result = subprocess.run(cmd + [endpoint], capture_output=True, text=True)
     if paginate:
         if result.returncode:
-            raise ValueError("GitHub release assets API failed")
+            raise ValueError("GitHub paginated API failed")
         return json.loads(result.stdout)
     header, sep, body = result.stdout.partition("\r\n\r\n")
     if not sep:
@@ -44,8 +44,11 @@ def local_assets(directory):
     for path in files:
         if not NAME.fullmatch(path.name) or path.is_symlink() or not path.is_file():
             raise ValueError(f"invalid staged asset: {path.name}")
+        digest = hashlib.sha256()
         with path.open("rb") as package:
-            assets[path.name] = "sha256:" + hashlib.file_digest(package, "sha256").hexdigest()
+            for chunk in iter(lambda: package.read(1 << 20), b""):
+                digest.update(chunk)
+        assets[path.name] = "sha256:" + digest.hexdigest()
     return assets
 
 
@@ -58,9 +61,31 @@ def check(tag, directory):
     expected = local_assets(directory)
     release = api(f"repos/{repo}/releases/tags/{tag}", allow_missing=True)
     if release is None:
-        # Do not mistake an inaccessible repository for an absent release.
-        api(f"repos/{repo}")
-        return "missing"
+        # The publish job passes its contents: write token as GH_TOKEN.
+        # Repository collaborator permissions do not describe an app token.
+        if not os.environ.get("GH_TOKEN"):
+            raise ValueError("draft lookup requires the publish workflow token")
+        repository = api(f"repos/{repo}")
+        if not isinstance(repository, dict) or repository.get("full_name") != repo:
+            raise ValueError("invalid repository response for draft lookup")
+        pages = api(f"repos/{repo}/releases?per_page=100", paginate=True)
+        if not isinstance(pages, list) or not pages or any(not isinstance(page, list) for page in pages):
+            raise ValueError("invalid release listing")
+        matches = []
+        for page in pages:
+            for item in page:
+                if (not isinstance(item, dict) or not isinstance(item.get("tag_name"), str)
+                        or not item["tag_name"]):
+                    raise ValueError("invalid release listing entry")
+                if item["tag_name"] == tag:
+                    matches.append(item)
+        if len(matches) > 1:
+            raise ValueError("duplicate releases for tag")
+        if not matches:
+            return "missing"
+        release = matches[0]
+        if release.get("draft") is not True:
+            raise ValueError("release listing disagrees with tag lookup")
     if not isinstance(release, dict) or release.get("tag_name") != tag:
         raise ValueError("invalid release response")
     immutable, draft = release.get("immutable"), release.get("draft")
