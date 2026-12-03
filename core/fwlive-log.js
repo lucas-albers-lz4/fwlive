@@ -295,6 +295,9 @@ function normalizeAction(raw) {
 	return 'unknown';
 }
 
+/* Stock fw4 zone log prefixes describe a zone verdict, without a named rule. */
+const FW4_ZONE_LOG_PREFIX = /^((drop|reject) [A-Za-z0-9_.-]+ (in|out|forward)|drop [A-Za-z0-9_.-]+ invalid ct state):$/;
+
 /** Extract nft/fw4 log prefix or tag (e.g. fwlive-ping, fwlive-test, fw4). */
 function parseRuleHint(message) {
 	let msg = normalizeNetfilterMessage(message || '').trim();
@@ -308,7 +311,7 @@ function parseRuleHint(message) {
 	if (nativeTimestamp) {
 		const nativePrefix = msg.match(/^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)+)(?:[ \t]+|:+[ \t]*)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
 		if (nativePrefix)
-			return nativePrefix[1];
+			return FW4_ZONE_LOG_PREFIX.test(nativePrefix[0].trim()) ? '' : nativePrefix[1];
 	}
 
 	const beforeKv = msg.match(/^([A-Za-z0-9_.-]+)(?::|\s+)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
@@ -713,6 +716,7 @@ module.exports = {
 	ACTION_RE,
 	DENY_ACTION,
 	DENY_ACTION_UNDERSCORE,
+	FW4_ZONE_LOG_PREFIX,
 	NETFILTER_KV_GLUE
 };
 

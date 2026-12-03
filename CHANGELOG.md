@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show rule names for supported multiword nftables log prefixes (#1390).
 - Interpret live firewall log timestamps as milliseconds, including entries recorded early in boot (#1391).
 - Report an unavailable polling authorization service separately from an access denial (#1392).
+- Keep stock fw4 zone verdicts out of named-rule displays and summaries (#1401).
 
 Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
 Feed install: [binary-feed.md](docs/binary-feed.md)
