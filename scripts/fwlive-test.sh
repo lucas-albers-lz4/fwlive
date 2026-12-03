@@ -339,6 +339,7 @@ bash tests/sdk-matrix-copy-out.test.sh
 
 echo "== fwlive SDK digest pin-cache (R7) ==" >&2
 bash tests/sdk-matrix-digests.test.sh
+bash tests/sdk-secret-pin.test.sh
 
 echo "== fwlive SDK cache ownership (runner chown regression) ==" >&2
 bash tests/sdk-matrix-cache-owner.test.sh

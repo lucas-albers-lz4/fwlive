@@ -5,6 +5,8 @@ set -euo pipefail
 
 # shellcheck source=sdk-matrix.sh
 source "$(dirname "${BASH_SOURCE[0]}")/sdk-matrix.sh"
+# shellcheck source=sdk-secret-pin.sh
+source "$(dirname "${BASH_SOURCE[0]}")/sdk-secret-pin.sh"
 
 feed_publish_root() {
 	if [[ -n "${FEED_PUBLISH_ROOT:-}" ]]; then
@@ -516,14 +518,7 @@ feed_publish_stage_opkg_host() {
 }
 
 feed_publish_apply_sdk_pin() {
-	# Prefer build-time digest pin; otherwise pull-and-pin now (R7).
-	local version_key="$1" _pin
-	sdk_matrix_resolve x86-64 "$version_key"
-	if _pin="$(sdk_matrix_read_digest_cache x86-64 "$version_key")"; then
-		SDK_MATRIX_IMAGE="$_pin"
-		return 0
-	fi
-	sdk_matrix_pull_and_pin x86-64 "$version_key" >/dev/null
+	sdk_secret_pin "$1"
 }
 
 # Copy signing binaries out of the compose-managed SDK volume (no secrets).

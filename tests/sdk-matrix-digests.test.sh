@@ -14,7 +14,7 @@ bad() { echo "FAIL: $*" >&2; fail=1; }
 
 # R7 host proof (no docker daemon): first secret-touching SDK use pins, and
 # every container that bind-mounts a signing secret is --network none.
-if grep -qE '^[[:space:]]*sdk_matrix_pull_and_pin ' "$ROOT/scripts/validate-feed-keys.sh" \
+if grep -qE '^[[:space:]]*sdk_secret_pin ' "$ROOT/scripts/validate-feed-keys.sh" \
 	&& ! grep -qE '^[[:space:]]*sdk_matrix_resolve ' "$ROOT/scripts/validate-feed-keys.sh"; then
 	ok "R7: validate-feed-keys pins SDK (no resolve-only pull)"
 else
@@ -40,7 +40,7 @@ else
 fi
 _pin_calls="$(grep -cE '^[[:space:]]*feed_publish_apply_sdk_pin ' "$ROOT/scripts/lib/feed-publish.sh" || true)"
 if [[ "$_pin_calls" -eq 2 ]] \
-	&& grep -q 'sdk_matrix_read_digest_cache' "$ROOT/scripts/lib/feed-publish.sh"; then
+	&& grep -q 'sdk_matrix_digest_cache_path' "$ROOT/scripts/lib/sdk-secret-pin.sh"; then
 	ok "R7: feed-publish applies digest pin before secret mounts"
 else
 	bad "R7: feed-publish must apply pin cache before secret mounts (got ${_pin_calls} apply_sdk_pin calls)"
