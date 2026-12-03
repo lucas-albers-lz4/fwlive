@@ -91,6 +91,15 @@ ssh_guest 'echo connected' >/dev/null 2>&1 \
 ssh_guest 'command -v ubus >/dev/null && test -x /usr/libexec/rpcd/fwlive' \
 	|| die "fwlive rpcd plugin missing"
 
+# Match the marker on current builds and older release images.
+guest_baseline_present() {
+	ssh_guest 'test -f /etc/fwlive/wan-log-baseline-v2 || test -f /etc/fwlive/wan-log-baseline'
+}
+
+guest_baseline_absent() {
+	ssh_guest 'test ! -f /etc/fwlive/wan-log-baseline-v2 && test ! -f /etc/fwlive/wan-log-baseline'
+}
+
 PKG_MGR=opkg
 if ssh_guest 'command -v apk >/dev/null'; then
 	PKG_MGR=apk
@@ -123,7 +132,7 @@ printf '%s' "$EN" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' \
 	|| die "enable failed: $EN"
 AFTER_EN="$(uci_zone_log "$ZONE")"
 [[ -n "$AFTER_EN" ]] || die "expected non-empty log after enable"
-ssh_guest 'test -f /etc/fwlive/wan-log-baseline' \
+guest_baseline_present \
 	|| die "baseline file missing after enable"
 ok "enable wrote baseline and set firewall.${ZONE}.log=${AFTER_EN}"
 
@@ -134,7 +143,7 @@ if [[ "$PKG_MGR" == apk ]]; then
 	AFTER_REIN="$(uci_zone_log "$ZONE")"
 	[[ "$AFTER_REIN" == "$AFTER_EN" ]] \
 		|| die "same-version --force-reinstall changed WAN log (want '${AFTER_EN}', got '${AFTER_REIN}')"
-	ssh_guest 'test -f /etc/fwlive/wan-log-baseline' \
+	guest_baseline_present \
 		|| die "baseline file missing after same-version --force-reinstall"
 	ok "same-version --force-reinstall preserved firewall.${ZONE}.log and baseline (post-upgrade, no pre-deinstall)"
 	ssh_guest 'apk del luci-app-fwlive' >/dev/null
@@ -144,7 +153,7 @@ fi
 AFTER_RM="$(uci_zone_log "$ZONE")"
 [[ "$AFTER_RM" == "$BASE_LOG" ]] \
 	|| die "uninstall did not restore baseline (want '${BASE_LOG}', got '${AFTER_RM}')"
-ssh_guest 'test ! -f /etc/fwlive/wan-log-baseline' \
+guest_baseline_absent \
 	|| die "baseline file still present after uninstall"
 ok "uninstall restored firewall.${ZONE}.log to pre-enable state"
 
@@ -164,13 +173,13 @@ PRESERVE_BASE_LOG="$(uci_zone_log "$ZONE")"
 EN="$(ssh_guest 'ubus call fwlive enable_wan_logging')"
 printf '%s' "$EN" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' \
 	|| die "second enable failed: $EN"
-ssh_guest 'test -f /etc/fwlive/wan-log-baseline' \
+guest_baseline_present \
 	|| die "baseline marker missing after second enable"
 
 DIS="$(ssh_guest 'ubus call fwlive disable_wan_logging')"
 printf '%s' "$DIS" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' \
 	|| die "disable failed before operator-preservation check: $DIS"
-ssh_guest 'test ! -f /etc/fwlive/wan-log-baseline' \
+guest_baseline_absent \
 	|| die "baseline marker remains after successful disable"
 AFTER_DIS="$(uci_zone_log "$ZONE")"
 EXPECTED_AFTER_DIS="$(disabled_log_value "$PRESERVE_BASE_LOG")"
@@ -198,7 +207,7 @@ fi
 AFTER_OPERATOR_RM="$(uci_zone_log "$ZONE")"
 [[ "$AFTER_OPERATOR_RM" == "$OPERATOR_LOG" ]] \
 	|| die "uninstall overwrote later operator log mask (want '${OPERATOR_LOG}', got '${AFTER_OPERATOR_RM}')"
-ssh_guest 'test ! -f /etc/fwlive/wan-log-baseline' \
+guest_baseline_absent \
 	|| die "stale baseline marker returned after disable/uninstall"
 ok "uninstall preserved later operator log mask ${OPERATOR_LOG}"
 

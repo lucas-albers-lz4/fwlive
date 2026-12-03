@@ -157,6 +157,7 @@ python3 tests/fwlive-jshn-compat.test.py
 
 echo "== fwlive logging ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
+bash tests/fwlive-logging-zone-baseline.test.sh
 
 echo "== fwlive rpcd security ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 "$NODE" tests/fwlive-rpcd-security.test.js

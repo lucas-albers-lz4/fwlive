@@ -24,18 +24,18 @@ if ssh_guest 'test -x /usr/libexec/rpcd/fwlive'; then
 	FWLIVE_INSTALLED=1
 	body="$(ssh_guest 'ubus call fwlive disable_wan_logging' 2>/dev/null || true)"
 	if [[ -z "$body" ]]; then
-		die "disable_wan_logging failed — baseline preserved at /etc/fwlive/wan-log-baseline"
+		die "disable_wan_logging failed — baseline preserved in /etc/fwlive"
 	fi
 	if ! printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
-		die "disable_wan_logging refused (${body}) — baseline preserved at /etc/fwlive/wan-log-baseline"
+		die "disable_wan_logging refused (${body}) — baseline preserved in /etc/fwlive"
 	fi
 	ok "disable_wan_logging (when fwlive installed)"
 else
 	ok "fwlive not installed — skip ubus disable"
 fi
 
-ssh_guest 'rm -f /etc/fwlive/wan-log-baseline'
-ok "removed /etc/fwlive/wan-log-baseline (if present)"
+ssh_guest 'rm -f /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-baseline'
+ok "removed WAN log baseline markers (if present)"
 
 if [ "$FWLIVE_INSTALLED" = 1 ]; then
 	ZONE="$(ssh_guest 'ubus call fwlive logging_status 2>/dev/null | jsonfilter -e '\''$.wan_zone'\'' 2>/dev/null || true')"

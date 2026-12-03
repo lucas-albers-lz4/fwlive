@@ -153,11 +153,11 @@ if [[ "$cmd" == 'ubus call fwlive disable_wan_logging' ]]; then
 	printf '{"ok":true,"changed":true,"wan_zone":"wan"}\n'
 	exit 0
 fi
-if [[ "$cmd" == 'test -f /etc/fwlive/wan-log-baseline' ]]; then
+if [[ "$cmd" == 'test -f /etc/fwlive/wan-log-baseline-v2 || test -f /etc/fwlive/wan-log-baseline' ]]; then
 	[[ "$(read_state baseline)" == 1 ]]
 	exit $?
 fi
-if [[ "$cmd" == 'test ! -f /etc/fwlive/wan-log-baseline' ]]; then
+if [[ "$cmd" == 'test ! -f /etc/fwlive/wan-log-baseline-v2 && test ! -f /etc/fwlive/wan-log-baseline' ]]; then
 	[[ "$(read_state baseline)" != 1 ]]
 	exit $?
 fi
@@ -187,7 +187,7 @@ fi
 if [[ "$cmd" == *'uci commit firewall && /etc/init.d/firewall reload'* ]]; then
 	exit 0
 fi
-if [[ "$cmd" == 'rm -f /etc/fwlive/wan-log-baseline' ]]; then
+if [[ "$cmd" == 'rm -f /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-baseline' ]]; then
 	write_state baseline 0
 	exit 0
 fi

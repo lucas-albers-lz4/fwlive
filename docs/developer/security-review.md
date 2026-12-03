@@ -1,5 +1,30 @@
 # Security review state
 
+**2026-12-02 #1402 zone-bound WAN log baseline.** A versioned, atomically
+written mode-0600 marker at `/etc/fwlive/wan-log-baseline-v2` records the
+original log value, effective zone name, configured network and device
+bindings, and named UCI section ID where present. An absent network option
+remains empty in the identity. Restore refuses unmatched, ambiguous, malformed or
+legacy unbound markers. Restore uses a freshly resolved UCI section for
+staging and rechecks identity after staging, commit and reload. It verifies
+the record again before retirement. Explicit Disable preserves a versioned
+marker belonging to a different zone and retains unbound legacy markers.
+A mutating Enable requires a matching baseline or room to create one.
+The versioned path differs from the legacy single-value path so older
+packages ignore the versioned record after a downgrade. Both records
+remain available for manual recovery when both paths exist.
+Anonymous sections with identical recorded attributes are indistinguishable.
+
+Host proof: the logging and lifecycle tests cover matching restoration,
+an absent log option, pending foreign changes, lock and reload failure.
+The multi-zone fixture covers reorder, reassignment, name ambiguity, device
+binding changes, legacy refusal, versioned path isolation, coexistence,
+post-stage reorder cleanup and replacement markers. A native libuci CLI
+in scratch config and delta directories also passed reorder, reassignment,
+legacy refusal and a concurrent reorder at the staging boundary. These are
+host checks with mocked firewall reload. Non-cooperating privileged UCI
+writers can still race between individual UCI operations.
+
 **2026-12-02 #1399 published release assets before deployment.** The workflow
 stages normalized package assets and compares the full paginated set of names
 and GitHub SHA-256 digests for existing published releases, mutable or immutable.

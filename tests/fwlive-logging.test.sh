@@ -31,6 +31,7 @@ got=$(wan_log_error_json '"wan"' lock_failed)
 ok "wan_log_error_json output shape"
 
 WAN_LOG_BASELINE_FILE="${FWLIVE_WAN_LOG_BASELINE_FILE:-$(mktemp)}"
+WAN_LOG_LEGACY_BASELINE_FILE="$WAN_LOG_BASELINE_FILE.legacy"
 export WAN_LOG_BASELINE_FILE
 rm -f "$WAN_LOG_BASELINE_FILE"
 
@@ -1076,8 +1077,20 @@ drive_toggle() {
 				[ "$mode" != drop_show_fail ] || return 1
 				printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
 				;;
+			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgWAN0')
+				printf 'firewall.cfgWAN0=zone\n'
+				;;
 			'-q get firewall.@zone[0]')
 				printf 'zone\n'
+				;;
+			'-q get firewall.cfgWAN0')
+				printf 'zone\n'
+				;;
+			'-q get firewall.@zone[0].name')
+				printf 'wan\n'
+				;;
+			'-q get firewall.cfgWAN0.name')
+				printf 'wan\n'
 				;;
 			'-q get firewall.@zone[0].log')
 				if [ "$mode" = verify_mismatch ]; then
@@ -1236,10 +1249,14 @@ esac
 [ "$UCI_COMMITS" -eq 0 ] || die "already-off disable must not commit"
 ok "already-off disable advances intent generation without changing UCI"
 
+seed_toggle_baseline() {
+	printf '%s\nwan\n\n\n-\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
+}
+
 # #1165/#1168: an already-off request with a leftover marker retries the
 # firewall reload; cleanup is conditional on a successful reload and on the
 # generation, lock, and UCI checks still identifying this disable request.
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable happy
 case "$OUT" in
@@ -1250,7 +1267,7 @@ esac
 [ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "successful already-off retry must retire baseline"
 ok "already-off disable reloads before retiring the baseline"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable reload_fail
 case "$OUT" in
@@ -1260,7 +1277,7 @@ esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed already-off reload must keep baseline"
 ok "already-off disable keeps baseline and reports reload failure"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable late_foreign
 case "$OUT" in
@@ -1271,7 +1288,7 @@ esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "pending already-off retry must keep baseline"
 ok "already-off retry aborts on pending firewall changes"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable generation_mismatch
 case "$OUT" in
@@ -1281,20 +1298,20 @@ esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "generation mismatch during retry must keep baseline"
 ok "already-off retry keeps baseline after a concurrent fwlive generation"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable drop_show_fail
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "unreadable zone UCI must keep baseline"
 ok "baseline cleanup keeps marker when zone UCI is unreadable"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable drop_lock_fail
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "cleanup lock failure must keep baseline"
 ok "baseline cleanup keeps marker when the cleanup lock is unavailable"
 
 # A normal disable reload failure rolls UCI back and keeps uninstall recovery.
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG='3'
 drive_toggle disable reload_fail
 case "$OUT" in
@@ -1307,7 +1324,7 @@ ok "disable reload failure rolls UCI back and preserves baseline"
 
 # A raced commit still reloads and retires the marker only when generation is
 # unchanged, then reports the race so the operator can inspect committed UCI.
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG='1'
 drive_toggle disable verify_mismatch
 case "$OUT" in
@@ -1322,34 +1339,44 @@ ok "raced disable commit retires baseline after successful reload"
 # positional zone even when a stale global `zone` names something else.
 printf '42\n' > "$WAN_LOG_GENERATION_FILE"
 WAN_LOG_COMMIT_GENERATION=42
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+printf '%s\nwan\n\n\npositional_zone\n2\n' "$WAN_LOG_BASELINE_FORMAT" > "$WAN_LOG_BASELINE_FILE"
+WAN_LOG_DISABLE_IDENTITY_READY=1
+WAN_LOG_DISABLE_IDENTITY_NAME=wan
+WAN_LOG_DISABLE_IDENTITY_NETWORK=''
+WAN_LOG_DISABLE_IDENTITY_DEVICE=''
+WAN_LOG_DISABLE_IDENTITY_SECTION=positional_zone
 zone='stale-global-zone'
 DROP_ZONE_SEEN=''
 uci() {
-	DROP_ZONE_SEEN="$3"
-	[ "$*" = '-q show firewall.positional-zone' ]
+	case "$*" in
+		'-q show firewall.positional_zone') DROP_ZONE_SEEN="$3" ;;
+		'-q show firewall') printf "firewall.positional_zone=zone\nfirewall.positional_zone.name='wan'\n" ;;
+		'-q get firewall.positional_zone') printf 'zone\n' ;;
+		'-q get firewall.positional_zone.name') printf 'wan\n' ;;
+		*) return 1 ;;
+	esac
 }
 reload_firewall() { return 0; }
 acquire_wan_log_lock() { return 0; }
 release_wan_log_lock() { return 0; }
 logger() { :; }
-report_wan_log_after_commit 2 '"positional-zone"' 'positional-zone' \
+report_wan_log_after_commit 2 '"positional_zone"' 'positional_zone' \
 	'previous' 'committed' 'failure' 'success' 1 > "$OUT_FILE"
 OUT=$(cat "$OUT_FILE")
 case "$OUT" in
 	*'"error":"firewall_commit_raced"'*) ;;
-	*) die "#1177 positional-zone raced commit should be reported, got: $OUT" ;;
+	*) die "#1177 positional_zone raced commit should be reported, got: $OUT" ;;
 esac
-[ "$DROP_ZONE_SEEN" = 'firewall.positional-zone' ] \
+[ "$DROP_ZONE_SEEN" = 'firewall.positional_zone' ] \
 	|| die "#1177 baseline cleanup used '$DROP_ZONE_SEEN', expected positional zone"
 [ ! -f "$WAN_LOG_BASELINE_FILE" ] \
-	|| die "#1177 positional-zone raced cleanup must retire the baseline"
+	|| die "#1177 positional_zone raced cleanup must retire the baseline"
 unset -f uci reload_firewall acquire_wan_log_lock release_wan_log_lock logger
 ok "#1177 raced commit drops baseline using positional zone, not global zone"
 
 # A non-fwlive operator edit staged during reload does not bump the generation.
 # Retiring the stale marker must not commit or discard that foreign staging.
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG='3'
 drive_toggle disable operator_stage_during_reload
 case "$OUT" in
@@ -1377,7 +1404,7 @@ esac
 ok "enable followed by disable retires the uninstall baseline"
 
 # A trailing argument whose value is 0 must not authorize baseline deletion.
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle report 0
 case "$OUT" in
@@ -1498,7 +1525,7 @@ esac
 	|| die "#1221 del_list competitor must remain staged, calls: $UCI_CALLS"
 ok "#1221 same-option del_list delta is preserved"
 
-printf '2' > "$WAN_LOG_BASELINE_FILE"
+seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle enable verify_mismatch
 case "$OUT" in
@@ -1509,7 +1536,8 @@ esac
 [ "$RELOADS" -eq 1 ] || die "#191 enable/verify-mismatch: raced commit must still reload, got $RELOADS"
 [ "$STAGED_LOG" = '1' ] || die "#191 enable/verify-mismatch: expected log=1 staged, got '$STAGED_LOG'"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "#191 enable/verify-mismatch: raced commit must preserve baseline"
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = '2' ] || die "#191 enable/verify-mismatch: raced commit changed baseline"
+wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "#191 enable/verify-mismatch: marker malformed"
+[ "$WAN_LOG_BASELINE_VALUE" = 2 ] || die "#191 enable/verify-mismatch: raced commit changed baseline"
 case "$LOGGER_MSGS" in
 	*'verify FAILED'*) ;;
 	*) die "#191 enable/verify-mismatch: missing loud post-commit warning: $LOGGER_MSGS" ;;
@@ -1711,22 +1739,24 @@ ok "#191/#1126 uci delete failure leaves no staging but records intent generatio
 # WAN log baseline snapshot + restore (uninstall prerm)
 BASELINE_WORK=$(mktemp -d)
 WAN_LOG_BASELINE_FILE="$BASELINE_WORK/wan-log-baseline"
+WAN_LOG_LEGACY_BASELINE_FILE="$BASELINE_WORK/wan-log-baseline-legacy"
 export WAN_LOG_BASELINE_FILE
 WAN_ZONE_LOG=''
 WAN_ZONE_LOG_STAGED=0
+WAN_ZONE_DEVICE='ppp+'
 uci() {
 	case "$1" in
 		set)
-			_wan_log_key='firewall.@zone[0].log='
-			if [ "${2#"$_wan_log_key"}" != "$2" ]; then
-				WAN_ZONE_LOG="${2#"$_wan_log_key"}"
-			fi
+			case "$2" in
+				firewall.@zone\[0\].log=*|firewall.cfgWAN0.log=*) WAN_ZONE_LOG="${2#*=}" ;;
+			esac
 			WAN_ZONE_LOG_STAGED=1
-			unset _wan_log_key
 			return 0
 			;;
 		delete)
-			[ "$2" = 'firewall.@zone[0].log' ] && WAN_ZONE_LOG=''
+			case "$2" in
+				firewall.@zone\[0\].log|firewall.cfgWAN0.log) WAN_ZONE_LOG='' ;;
+			esac
 			WAN_ZONE_LOG_STAGED=1
 			return 0
 			;;
@@ -1739,29 +1769,40 @@ uci() {
 		'-q show')
 			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
 			;;
+		'-q -X')
+			if [ "$3" = show ] && { [ "$4" = 'firewall.@zone[0]' ] || [ "$4" = 'firewall.cfgWAN0' ]; }; then
+				printf 'firewall.cfgWAN0=zone\n'
+			fi
+			;;
 		'-q get')
-			if [ "$3" = 'firewall.@zone[0]' ]; then
+			if [ "$3" = 'firewall.@zone[0]' ] || [ "$3" = 'firewall.cfgWAN0' ]; then
 				printf 'zone\n'
-			elif [ "$3" = 'firewall.@zone[0].log' ]; then
+			elif [ "$3" = 'firewall.@zone[0].name' ] || [ "$3" = 'firewall.cfgWAN0.name' ]; then
+				printf 'wan\n'
+			elif [ "$3" = 'firewall.@zone[0].network' ] || [ "$3" = 'firewall.cfgWAN0.network' ]; then
+				printf 'wan\n'
+			elif [ "$3" = 'firewall.@zone[0].device' ] || [ "$3" = 'firewall.cfgWAN0.device' ]; then
+				printf '%s' "$WAN_ZONE_DEVICE"
+			elif [ "$3" = 'firewall.@zone[0].log' ] || [ "$3" = 'firewall.cfgWAN0.log' ]; then
 				printf '%s' "$WAN_ZONE_LOG"
 			fi
 			;;
 		'-q changes')
 			if [ "$WAN_ZONE_LOG_STAGED" = 1 ]; then
-				printf "firewall.@zone[0].log='%s'\n" "$WAN_ZONE_LOG"
+				printf "firewall.cfgWAN0.log='%s'\n" "$WAN_ZONE_LOG"
 			fi
 			;;
 		'-q delete')
-			[ "$3" = 'firewall.@zone[0].log' ] && WAN_ZONE_LOG=''
+			case "$3" in
+				firewall.@zone\[0\].log|firewall.cfgWAN0.log) WAN_ZONE_LOG='' ;;
+			esac
 			WAN_ZONE_LOG_STAGED=1
 			;;
 		'-q set')
-			_wan_log_key='firewall.@zone[0].log='
-			if [ "${3#"$_wan_log_key"}" != "$3" ]; then
-				WAN_ZONE_LOG="${3#"$_wan_log_key"}"
-			fi
+			case "$3" in
+				firewall.@zone\[0\].log=*|firewall.cfgWAN0.log=*) WAN_ZONE_LOG="${3#*=}" ;;
+			esac
 			WAN_ZONE_LOG_STAGED=1
-			unset _wan_log_key
 			;;
 		'commit firewall')
 			WAN_ZONE_LOG_STAGED=0
@@ -1774,17 +1815,34 @@ reload_firewall() { return 0; }
 mkdir() { command mkdir "$@"; }
 acquire_wan_log_lock() { return 0; }
 release_wan_log_lock() { return 0; }
+logger() { return 0; }
+
+
+seed_bound_baseline() {
+	rm -f "$WAN_LOG_BASELINE_FILE"
+	maybe_snapshot_wan_log_baseline '@zone[0]' "$1" || die "bound baseline snapshot failed"
+}
+
+assert_baseline_value() {
+	_want="$1"
+	_why="$2"
+	wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "$_why: marker was not a valid bound record"
+	[ "$WAN_LOG_BASELINE_VALUE" = "$_want" ] \
+		|| die "$_why: expected baseline '$_want', got '$WAN_LOG_BASELINE_VALUE'"
+}
 
 WAN_ZONE_LOG=''
 maybe_snapshot_wan_log_baseline '@zone[0]' || die "snapshot failed"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "baseline file missing after snapshot"
-baseline=$(cat "$WAN_LOG_BASELINE_FILE")
-[ -z "$baseline" ] || die "empty baseline expected, got '$baseline'"
+assert_baseline_value '' "empty baseline snapshot"
+baseline_record=$(cat "$WAN_LOG_BASELINE_FILE")
+[ -n "$WAN_LOG_BASELINE_NAME" ] || die "baseline snapshot must bind the effective zone name"
+[ "$WAN_LOG_BASELINE_DEVICE" = 'ppp+' ] || die "baseline must preserve wildcard device binding"
 
 WAN_ZONE_LOG='2'
 maybe_snapshot_wan_log_baseline '@zone[0]' || die "second snapshot call failed"
-baseline=$(cat "$WAN_LOG_BASELINE_FILE")
-[ -z "$baseline" ] || die "baseline must not be overwritten (want empty, got '$baseline')"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$baseline_record" ] \
+	|| die "baseline must not be overwritten by a second snapshot"
 
 WAN_ZONE_LOG='1'
 restore_wan_log_baseline || die "restore failed"
@@ -1793,10 +1851,10 @@ restore_wan_log_baseline || die "restore failed"
 ok "restore_wan_log_baseline clears unset baseline"
 
 WAN_ZONE_LOG='3'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
+seed_bound_baseline 2
 restore_wan_log_baseline || die "restore numeric baseline failed"
 [ "$WAN_ZONE_LOG" = "2" ] || die "restore expected log=2, got '$WAN_ZONE_LOG'"
-ok "restore_wan_log_baseline sets saved value"
+ok "restore_wan_log_baseline sets saved value for the same anonymous zone"
 
 WAN_ZONE_LOG='1'
 restore_wan_log_baseline || die "restore no-op failed"
@@ -1804,10 +1862,17 @@ restore_wan_log_baseline || die "restore no-op failed"
 ok "restore_wan_log_baseline no-op when baseline absent"
 
 WAN_ZONE_LOG=''
-printf '' >"$WAN_LOG_BASELINE_FILE"
+printf '' >"$WAN_LOG_LEGACY_BASELINE_FILE"
+if restore_wan_log_baseline; then
+	die "unbound empty legacy marker must not restore"
+fi
+[ -f "$WAN_LOG_LEGACY_BASELINE_FILE" ] || die "unbound empty legacy marker must remain"
+[ -z "$WAN_ZONE_LOG" ] || die "legacy marker refusal must not mutate UCI"
+rm -f "$WAN_LOG_LEGACY_BASELINE_FILE"
+seed_bound_baseline ''
 restore_wan_log_baseline || die "restore already-at-baseline failed"
-[ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "baseline file should be removed when already at target"
-ok "restore_wan_log_baseline no-op when UCI already matches baseline"
+[ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "bound marker should be removed when already at target"
+ok "restore_wan_log_baseline refuses unbound legacy state and retires a matching empty baseline"
 
 # #935: already-on enable still snapshots best-effort (skip-if-exists).
 compute_nf_log_state() {
@@ -1825,7 +1890,7 @@ case "$out" in
 	*) die "#935 already-on enable: expected ok:true/changed:false, got: $out" ;;
 esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "#935 already-on enable must snapshot a missing baseline"
-[ -z "$(cat "$WAN_LOG_BASELINE_FILE")" ] || die "#935 already-on snapshot must reconstruct unset, not the on-value"
+assert_baseline_value '' "#935 already-on reconstructed baseline"
 ok "already-on enable snapshots a missing WAN log baseline"
 
 WAN_ZONE_LOG='1'
@@ -1842,14 +1907,14 @@ case "$out" in
 	*'"ok":true'*'"changed":false'*) ;;
 	*) die "#1165 already-on multibit enable: expected ok:true/changed:false, got: $out" ;;
 esac
-baseline=$(cat "$WAN_LOG_BASELINE_FILE")
-[ "$baseline" = "2" ] || die "#1165 baseline must preserve non-owned bit 1, got '$baseline'"
+wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "#1165 versioned marker missing"
+[ "$WAN_LOG_BASELINE_VALUE" = "2" ] || die "#1165 baseline must preserve non-owned bit 1, got '$WAN_LOG_BASELINE_VALUE'"
 WAN_ZONE_LOG='3'
 restore_wan_log_baseline || die "#1165 restore of reconstructed multibit baseline failed"
 [ "$WAN_ZONE_LOG" = "2" ] || die "#1165 uninstall must preserve unrelated log bit 1, got '$WAN_ZONE_LOG'"
 ok "already-on multi-bit snapshot preserves unrelated logging on uninstall"
 
-printf '1' >"$WAN_LOG_BASELINE_FILE"
+printf '1' >"$WAN_LOG_LEGACY_BASELINE_FILE"
 WAN_ZONE_LOG='3'
 enable_wan_logging >"$BASELINE_WORK/already-on-skip.out"
 out=$(cat "$BASELINE_WORK/already-on-skip.out")
@@ -1857,7 +1922,8 @@ case "$out" in
 	*'"ok":true'*'"changed":false'*) ;;
 	*) die "#935 already-on skip-if-exists: expected ok:true/changed:false, got: $out" ;;
 esac
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "1" ] || die "#935 already-on enable must keep an existing baseline"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = "1" ] || die "#935 already-on enable must keep an existing baseline"
+rm -f "$WAN_LOG_LEGACY_BASELINE_FILE"
 ok "already-on enable keeps an existing baseline"
 
 SYMLINK_ON=$(mktemp -d)
@@ -1903,7 +1969,7 @@ ok "disable_wan_logging does not snapshot a pre-existing/foreign log bit"
 # #663: post-restore reload failure must keep the recovery marker and
 # return nonzero so a later run can retry (including already-at-baseline).
 WAN_ZONE_LOG='3'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
+seed_bound_baseline 2
 reload_firewall() { return 1; }
 if restore_wan_log_baseline; then
 	die "#663 restore expected non-zero when reload fails after commit"
@@ -1915,7 +1981,7 @@ ok "restore_wan_log_baseline keeps baseline when post-commit reload fails"
 # A retry when UCI already matches the baseline must not reload over another
 # writer's staged firewall changes.
 WAN_ZONE_LOG='2'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
+seed_bound_baseline 2
 firewall_changes_pending() { return 0; }
 reload_firewall() { die "#663 retry must not reload while firewall changes are pending"; }
 if restore_wan_log_baseline; then
@@ -1936,7 +2002,7 @@ ok "restore_wan_log_baseline keeps baseline when already-at-baseline reload fail
 reload_firewall() { return 0; }
 
 WAN_ZONE_LOG='3'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
+seed_bound_baseline 2
 reload_firewall() {
 	WAN_ZONE_LOG='1'
 	return 0
@@ -1949,24 +2015,15 @@ fi
 ok "restore_wan_log_baseline keeps baseline when post-reload UCI raced"
 reload_firewall() { return 0; }
 
-# #1278: a failed baseline READ must not treat empty as originally-unset.
-# Seed a valid nonempty marker and a committed mask, then fail only cat.
+# A malformed versioned record must be retained without changing UCI.
 WAN_ZONE_LOG='3'
-printf '2' >"$WAN_LOG_BASELINE_FILE"
-cat() {
-	if [ "$1" = "$WAN_LOG_BASELINE_FILE" ]; then
-		return 1
-	fi
-	command cat "$@"
-}
+printf '%s\nwan\nwan\n\n-\n2\nextra' "$WAN_LOG_BASELINE_FORMAT" >"$WAN_LOG_BASELINE_FILE"
 if restore_wan_log_baseline; then
-	die "#1278 restore expected non-zero when baseline read fails"
+	die "malformed unterminated extra field must not be accepted"
 fi
-unset -f cat
-[ -f "$WAN_LOG_BASELINE_FILE" ] || die "#1278 failed read must keep the marker"
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "2" ] || die "#1278 marker contents must be unchanged"
-[ "$WAN_ZONE_LOG" = "3" ] || die "#1278 failed read must not mutate UCI, got '$WAN_ZONE_LOG'"
-ok "#1278 failed baseline read keeps marker and does not delete WAN log"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "malformed marker must be retained"
+[ "$WAN_ZONE_LOG" = "3" ] || die "malformed marker must not mutate UCI, got '$WAN_ZONE_LOG'"
+ok "malformed baseline records are retained without mutating UCI"
 
 if [ "$(id -u)" -ne 0 ]; then
 	READONLY_WORK=$(mktemp -d)
@@ -2002,8 +2059,7 @@ writefail_rc=0
 [ "$writefail_rc" -ne 0 ] || die "#1240 post-open write failure must fail closed"
 [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "#1240 post-open write failure must drop the truncated marker"
 maybe_snapshot_wan_log_baseline '@zone[0]' || die "#1240 retry after dropped marker must snapshot"
-[ "$(cat "$WAN_LOG_BASELINE_FILE")" = '2' ] \
-	|| die "#1240 retry expected baseline '2', got '$(cat "$WAN_LOG_BASELINE_FILE")'"
+assert_baseline_value 2 "#1240 retry baseline"
 ok "#1240 post-open write failure drops truncated baseline and re-snapshots"
 rm -rf "$WRITEFAIL_WORK"
 
@@ -2031,7 +2087,7 @@ ok "symlinked baseline directory fails closed"
 rm -rf "$SYMLINK_DIR" "${SYMLINK_DIR}-link"
 
 rm -rf "$BASELINE_WORK"
-unset WAN_LOG_BASELINE_FILE WAN_ZONE_LOG BASELINE_WORK
+unset WAN_LOG_BASELINE_FILE WAN_ZONE_LOG WAN_ZONE_DEVICE BASELINE_WORK
 unset -f uci reload_firewall mkdir acquire_wan_log_lock release_wan_log_lock
 
 # --- @zone[N] vs cfgXXXX in uci changes (issue #239) ---
@@ -2039,7 +2095,6 @@ unset -f uci reload_firewall mkdir acquire_wan_log_lock release_wan_log_lock
 # firewall.cfg03dc81.log='1'. wan_log_foreign_staged_lines must treat both as ours.
 ZONE_MISMATCH_WORK=$(mktemp -d)
 WAN_LOG_BASELINE_FILE="$ZONE_MISMATCH_WORK/wan-log-baseline"
-printf '' >"$WAN_LOG_BASELINE_FILE"
 PENDING_STAGED=0
 CURRENT_LOG=''
 uci() {

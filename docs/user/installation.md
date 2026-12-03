@@ -207,9 +207,24 @@ opkg remove luci-app-fwlive    # 23.05 / 24.10
 apk del luci-app-fwlive        # 25.12.x
 ```
 
-**Enable logging** changes the WAN firewall zone in `/etc/config/firewall` (same as **Network → Firewall**). On uninstall, the package tries to restore the saved baseline. On the first enable, when the filter-log bit was off, that baseline is the current `log` value. If you use **Enable logging** while logging is already enabled and no baseline exists, fwlive reconstructs a baseline by clearing only its filter-log bit from the then-current mask; this is not a historical pre-fwlive snapshot. If you never used **Enable logging**, there is no baseline file and uninstall does not change firewall UCI.
+**Enable logging** changes the WAN firewall zone in `/etc/config/firewall` (same as **Network → Firewall**). On uninstall, the package tries to restore the saved baseline for the original WAN zone. On the first enable, when the filter-log bit was off, that baseline is the current `log` value. If you use **Enable logging** while logging is already enabled and no baseline exists, fwlive reconstructs a baseline by clearing only its filter-log bit from the then-current mask; this is not a historical pre-fwlive snapshot. If you never used **Enable logging**, there is no baseline file and uninstall does not change firewall UCI.
 
-For the already-enabled/missing-baseline case, unrelated `log` bits are preserved: an existing `log=3` produces a baseline of `2` and uninstall restores `2`. If the only bit was the filter-log bit (`log=1`), the baseline is empty and uninstall removes the zone's `log` option; you may need to re-enable it under Network → Firewall. The behavior is covered in `tests/fwlive-logging.test.sh`. Baseline saving is best effort; if fwlive cannot save it, uninstall does not change the zone's `log` option.
+For the already-enabled/missing-baseline case, unrelated `log` bits are preserved: an existing `log=3` produces a baseline of `2` and uninstall restores `2`. If the only bit was the filter-log bit (`log=1`), the baseline records an unset value and uninstall removes the zone's `log` option; you may need to re-enable it under Network → Firewall. The behavior is covered in `tests/fwlive-logging.test.sh`. Baseline saving is best effort; if fwlive cannot save it, uninstall does not change the zone's `log` option.
+
+A new baseline in `/etc/fwlive/wan-log-baseline-v2` records the zone name,
+configured network and device bindings, and the UCI section ID for a named
+zone. An identity mismatch detected before the write leaves UCI unchanged.
+A mismatch detected after commit keeps the marker for recovery, and UCI may
+already contain the restored log value. An anonymous zone recreated with the
+same recorded attributes matches the saved baseline.
+
+Older versions used `/etc/fwlive/wan-log-baseline` for a single log value.
+An older package ignores the versioned marker after a downgrade, so it remains
+available for manual recovery or for a later version that can read it.
+Uninstall and Disable preserve legacy markers for manual recovery. A legacy
+marker blocks automatic restoration and an Enable that would change UCI, even
+when a versioned record also exists. After saving and reviewing the legacy
+marker, you can move it aside for manual recovery.
 
 The baseline file stays and a `fwlive` syslog notice is logged if restore cannot
 complete or be confirmed. This can happen when there is no WAN zone, the initial

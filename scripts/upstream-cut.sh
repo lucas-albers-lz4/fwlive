@@ -493,9 +493,9 @@ for line in readme.read_text(encoding='utf-8', errors='replace').splitlines():
         continue
     path = match.group(1)
     parsed += 1
-    # The documented runtime marker is the only absolute path allowed here.
+    # The documented marker paths are the only absolute paths allowed here.
     if path.startswith('/'):
-        if path != '/etc/fwlive/wan-log-baseline':
+        if path not in {'/etc/fwlive/wan-log-baseline', '/etc/fwlive/wan-log-baseline-v2'}:
             unlisted_absolute.append(path)
         continue
     # Expand glob rows, then validate every resolved match (including symlinks).

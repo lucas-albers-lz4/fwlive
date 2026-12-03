@@ -35,7 +35,7 @@ if [[ "$cmd" == 'ubus call fwlive disable_wan_logging' ]]; then
 	fi
 	exit 0
 fi
-if [[ "$cmd" == 'rm -f /etc/fwlive/wan-log-baseline' ]]; then
+if [[ "$cmd" == 'rm -f /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-baseline' ]]; then
 	[[ -n "$marker" ]] && printf 'rm\n' >>"$marker"
 	exit 0
 fi
@@ -59,7 +59,7 @@ run_reset() {
 bash -n "$SCRIPT" || die 'reset script has invalid shell syntax'
 
 FWLIVE_STUB_DISABLE_OK=0 run_reset refused && die 'reset succeeded on ok:false disable'
-grep -Fq 'baseline preserved at /etc/fwlive/wan-log-baseline' "$TMP/refused.log" \
+grep -Fq 'baseline preserved in /etc/fwlive' "$TMP/refused.log" \
 	|| die 'ok:false did not keep the baseline diagnostic'
 [[ -e "$TMP/rm.refused" ]] && die 'ok:false deleted the baseline'
 ok 'ok:false preserves baseline'
