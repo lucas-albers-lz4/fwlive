@@ -741,6 +741,36 @@ async function testShedSurfacing() {
 	console.log('fwlive-view layer2: shed surfacing OK');
 }
 
+async function testSlowStartupMountsSummary() {
+	let pollCalls = 0;
+	const h = loadFwliveView({
+		rpcMocks: {
+			'fwlive.poll': async function () {
+				pollCalls++;
+				return { log: [], adaptive: 1, summary: {
+					top_talkers: [{ value: '203.0.113.1', count: 2 }],
+					top_drops: [], top_rules: []
+				} };
+			}
+		}
+	}, true);
+	let clock = 0;
+	h.view.nowMs = function () { clock += 1601; return clock; };
+	await h.view.load();
+	assert.strictEqual(pollCalls, 1, 'startup must use one poll');
+	assert.strictEqual(h.view.summaryMode, true);
+	assert.strictEqual(h.document.getElementById('fwlive-summary'), null);
+	h.render();
+	h.view.addFooter();
+	assert.strictEqual(h.document.getElementById('fwlive-summary').style.display, 'block');
+	assert.match(h.document.getElementById('fwlive-summary-body').textContent, /203\.0\.113\.1/);
+	assert.strictEqual(h.document.getElementById('fwlive-scroll').style.display, 'none');
+	assert.strictEqual(h.document.getElementById('fwlive-empty').style.display, 'none');
+	assert.strictEqual(pollCalls, 1, 'summary must hydrate without a second poll');
+	h.view.disposeView();
+	console.log('fwlive-view layer2: slow startup mounts summary OK');
+}
+
 async function testSummaryFallbackAndRecovery() {
 	const h = loadFwliveView({
 		rpcMocks: {
@@ -1914,6 +1944,7 @@ async function testPausedDisplayControlsPaint() {
 		await testResolveReplyShapes();
 		await testWarmHostnameTogglePaintsCache();
 		await testShedSurfacing();
+		await testSlowStartupMountsSummary();
 		await testSummaryFallbackAndRecovery();
 		await testActiveSummaryRefreshAndInvalidation();
 		await testSummaryFastRecoveryUsesSuccessfulReplies();
