@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Keep summary categories available when firewall rule names are long (#1412).
+
 ## [v0.1.57] — 2026-12-02
 
 ### Fixed

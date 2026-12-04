@@ -750,6 +750,10 @@ function runSummaryRuleHintParity() {
 			{
 				msg: '[14.8] drop wan inbound: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
 				hint: 'drop wan inbound'
+			},
+			{
+				msg: `${'a'.repeat(64)} IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`,
+				hint: 'a'.repeat(64)
 			}
 		];
 		for (let i = 0; i < extra.length; i++) {
@@ -776,21 +780,32 @@ function runSummaryRuleHintParity() {
 				assert.ok(found[hint] > 0,
 					'top_rules must list JS rule_hint ' + JSON.stringify(hint));
 		}
-		const longToken = 'a'.repeat(64);
+		const longToken = 'a'.repeat(384);
 		const longHints = [longToken + 'X', longToken + 'Y', longToken + ' multiword'];
 		const longRows = longHints.map((hint, i) => ({
 			msg: `[14.8] ${hint}${i === 1 ? ': DROP' : ''} IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`
 		}));
 		assert.deepEqual(longRows.map((row) => core.parseRuleHint(row.msg)), longHints);
+		const sample = [longRows[0], longRows[1], longRows[2], longRows[0], longRows[2], longRows[2]];
 		const long = shSpawn(null, {
 			argvFile: FILTER_SH,
-			input: JSON.stringify({ log: longRows }),
+			input: JSON.stringify({ log: sample }),
 			encoding: 'utf8',
 			env: jf.env
 		});
 		assert.equal(long.status, 0, long.stderr || long.stdout);
-		assert.deepEqual(JSON.parse(long.stdout).summary.top_rules,
-			longHints.slice().sort().map((value) => ({ value, count: 1 })));
+		const longReply = JSON.parse(long.stdout);
+		assert.deepEqual(longReply.log, sample, 'shortening summary labels must preserve event rows');
+		const summary = longReply.summary;
+		assert.equal(summary.truncated, undefined, 'long rule names must not discard the summary');
+		assert.ok(Buffer.byteLength(JSON.stringify(summary), 'utf8') <= 1024);
+		assert.deepEqual(summary.top_talkers, [{ value: '203.0.113.1', count: 6 }]);
+		assert.deepEqual(summary.top_drops, [{ value: 'drop', count: 1 }]);
+		assert.deepEqual(summary.top_rules, [
+			{ value: 'a'.repeat(30) + '...' + 'a'.repeat(21) + ' multiword', count: 3 },
+			{ value: 'a'.repeat(30) + '...' + 'a'.repeat(30) + 'X', count: 2 },
+			{ value: 'a'.repeat(30) + '...' + 'a'.repeat(30) + 'Y', count: 1 }
+		], 'rule labels stay within 64 bytes and full keys determine counts and ranking');
 		const untaggedMultiword = extra[3].msg;
 		assert.equal(core.isFirewallEvent({ msg: untaggedMultiword }), true,
 			'packet classification remains based on the existing packet fields');
