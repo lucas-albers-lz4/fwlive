@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Explain how to recover when an older WAN logging backup blocks Enable.
+
 ## [v0.1.58] — 2026-12-03
 
 ### Changed
