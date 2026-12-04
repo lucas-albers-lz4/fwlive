@@ -1,5 +1,16 @@
 # Security review state
 
+**2026-12-03 #1412 summary rule label bounds.** The generated filter ranks
+rules by their complete keys. In the C locale it shortens ASCII rule labels
+to 64 bytes at serialization, keeping both ends with an ellipsis. Values
+pass through the existing JSON escaper and 1 KiB reply guard, and the view
+renders the summary with `textContent`.
+
+Host and BusyBox filter fixtures cover the exact label boundary, distinct
+counts for shared long prefixes, and preservation of event rows, talkers
+and drops within the summary budget. This is a scoped review of the
+generated summary output.
+
 **2026-12-02 #1402 zone-bound WAN log baseline.** A versioned, atomically
 written mode-0600 marker at `/etc/fwlive/wan-log-baseline-v2` records the
 original log value, effective zone name, configured network and device
