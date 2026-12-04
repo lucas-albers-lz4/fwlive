@@ -223,8 +223,9 @@ An older package ignores the versioned marker after a downgrade, so it remains
 available for manual recovery or for a later version that can read it.
 Uninstall and Disable preserve legacy markers for manual recovery. A legacy
 marker blocks automatic restoration and an Enable that would change UCI, even
-when a versioned record also exists. After saving and reviewing the legacy
-marker, you can move it aside for manual recovery.
+when a versioned record also exists. LuCI identifies the legacy file when it
+blocks Enable. Review the saved value and the zone it belonged to, then move
+the file to a safe location for manual recovery before retrying Enable.
 
 The baseline file stays and a `fwlive` syslog notice is logged if restore cannot
 complete or be confirmed. This can happen when there is no WAN zone, the initial

@@ -182,6 +182,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'legacy_baseline_present' },
+		'Review the old WAN logging backup at /etc/fwlive/wan-log-baseline and move it to a safe location before enabling logging.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'baseline_snapshot_failed' },
 		'Could not snapshot the current logging state.',
 		false

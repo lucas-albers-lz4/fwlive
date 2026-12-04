@@ -1,5 +1,20 @@
 # Security review state
 
+**2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
+reports `legacy_baseline_present` when the snapshot guard detects the old
+unbound marker under the logging lock. LuCI uses a translated, fixed-path
+message in the existing text-node notice. The helper refuses to infer
+historical zone ownership from the current selection. Enable preserves both
+marker paths and returns before staging UCI changes. Already-on Enable
+keeps its best-effort snapshot, and other snapshot failures retain their
+generic error.
+
+Host proof: the zone-baseline fixture exercises legacy-only and coexisting
+markers, checks that Enable stages and commits no changes on refusal, and
+covers already-on success and generic identity mismatch. The view toggle
+fixture exercises the recovery notice and the generic notice. This scoped
+delta covers the guarded toggle and notice paths.
+
 **2026-12-03 #1412 summary rule label bounds.** The generated filter ranks
 rules by their complete keys. In the C locale it shortens ASCII rule labels
 to 64 bytes at serialization, keeping both ends with an ellipsis. Values

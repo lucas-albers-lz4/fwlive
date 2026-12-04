@@ -409,6 +409,13 @@ fi
 [ "${ZONE_LOG[wan]}" = 1 ] || die "legacy restore changed UCI"
 [ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 2 ] || die "legacy restore discarded its marker"
 ok "unbound legacy marker remains without an automatic UCI write"
+enable_wan_logging >"$WORK/toggle-result"
+case "$(cat "$WORK/toggle-result")" in
+	*'"ok":true'*'"changed":false'*) ;;
+	*) die "legacy marker must allow already-on Enable" ;;
+esac
+[ "$COMMIT_COUNT" = 0 ] || die "already-on Enable committed with a legacy marker"
+[ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "already-on Enable created a bound baseline beside a legacy marker"
 disable_wan_logging >"$WORK/toggle-result"
 case "$(cat "$WORK/toggle-result")" in
 	*'"ok":true'*'"changed":true'*) ;;
@@ -418,10 +425,12 @@ esac
 ok "explicit Disable changes logging and keeps the unbound legacy marker"
 enable_wan_logging >"$WORK/toggle-result"
 case "$(cat "$WORK/toggle-result")" in
-	*'"ok":false'*'"error":"baseline_snapshot_failed"'*) ;;
-	*) die "mutating Enable must refuse an unbound legacy marker" ;;
+	*'"ok":false'*'"error":"legacy_baseline_present"'*) ;;
+	*) die "mutating Enable must report an unbound legacy marker" ;;
 esac
 [ -z "${ZONE_LOG[wan]}" ] || die "Enable changed UCI without a bound baseline"
+[ "$COMMIT_COUNT" = 1 ] || die "Enable committed with a legacy marker"
+[ "$STAGED" = 0 ] || die "Enable staged a change with a legacy marker"
 [ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 2 ] || die "Enable discarded an unbound legacy marker"
 [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "Enable created a bound record beside a legacy marker"
 ok "mutating Enable refuses an unbound legacy marker"
@@ -439,6 +448,15 @@ fi
 disable_wan_logging >"$WORK/toggle-result"
 [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "Disable lost the versioned marker"
 [ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 4 ] || die "Disable lost the legacy marker"
+enable_wan_logging >"$WORK/toggle-result"
+case "$(cat "$WORK/toggle-result")" in
+	*'"ok":false'*'"error":"legacy_baseline_present"'*) ;;
+	*) die "mutating Enable must report an unbound legacy marker beside a versioned marker" ;;
+esac
+[ "$COMMIT_COUNT" = 1 ] || die "Enable committed with both markers present"
+[ "$STAGED" = 0 ] || die "Enable staged a change with both markers present"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "Enable changed the versioned marker"
+[ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 4 ] || die "Enable changed the legacy marker"
 ok "new records use a separate path and both markers survive a downgrade conflict"
 
 reset_anonymous 'wan lan'
