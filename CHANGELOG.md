@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
 
 ## [v0.1.59] — 2026-12-03
 
