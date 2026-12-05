@@ -98,22 +98,23 @@ An in-tree snapshot with a clear “fwlive wins” rule fits LuCI practice bette
 ## Luci-shaped copy + POT
 
 Paths below assume the fwlive monorepo and an `openwrt/luci` checkout as
-siblings (adjust if yours differ):
+siblings (adjust if yours differ). The copy starts only after the cut
+succeeds. A failed cut leaves the LuCI checkout untouched, even if an
+older export is present.
 
 ```sh
 FWLIVE=/path/to/fwlive
 LUCI=/path/to/luci
 
-"$FWLIVE/scripts/upstream-cut.sh"
-rm -rf "$LUCI/applications/luci-app-fwlive"
-mkdir -p "$LUCI/applications/luci-app-fwlive"
-cp -a "$FWLIVE/out/upstream/luci-app-fwlive/." \
-  "$LUCI/applications/luci-app-fwlive/"
-
-cd "$LUCI"
-./build/i18n-scan.pl applications/luci-app-fwlive > /tmp/luci-app-fwlive.pot
-diff /tmp/luci-app-fwlive.pot \
-  applications/luci-app-fwlive/po/templates/luci-app-fwlive.pot
+"$FWLIVE/scripts/upstream-cut.sh" &&
+  rm -rf "$LUCI/applications/luci-app-fwlive" &&
+  mkdir -p "$LUCI/applications/luci-app-fwlive" &&
+  cp -a "$FWLIVE/out/upstream/luci-app-fwlive/." \
+    "$LUCI/applications/luci-app-fwlive/" &&
+  cd "$LUCI" &&
+  ./build/i18n-scan.pl applications/luci-app-fwlive > /tmp/luci-app-fwlive.pot &&
+  diff /tmp/luci-app-fwlive.pot \
+    applications/luci-app-fwlive/po/templates/luci-app-fwlive.pot
 ```
 
 The scan is a **parity check**, not a rewrite: `upstream-cut.sh` already ships
