@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
+
 ## [v0.1.59] — 2026-12-03
 
 ### Fixed

@@ -89,7 +89,8 @@ metacharacters before `nslookup` runs. Its selftest asserts rejection of a liter
 
 `poll_lines_from_input` rejects non-numeric input and clamps to
 `POLL_LINES_MAX`. Never interpolate a caller value into the JSON passed to
-`ubus -t 5 call log read` without both steps.
+`ubus -t 5 call log read` without both steps. The legacy file worker
+also validates the limit before reading.
 
 ### 5. All JSON string content passes through `json_escape`
 
@@ -98,9 +99,27 @@ Escapes `\`, `"`, tab, CR, LF, and remaining C0 controls per RFC 8259.
 ### 6. The fwlive ACL never grants `ubus log.read`
 
 The app ACL grants `fwlive.*` only. Before polling, rpcd requires the same
-authenticated session to have both `fwlive.poll` and a separate `log.read`
-grant. The plugin reads and filters the shared log as root only after both
-checks pass. The filter classifies messages heuristically.
+authenticated session to have `fwlive.poll` and a separate authorization for
+the log source. The normal path, including OpenWrt 25.12 and the LuCI cut,
+requires `ubus log.read`. The filter classifies messages heuristically.
+
+Only the fwlive 23.05 and 24.10 feed artifacts add stock System Log command
+authorization after a confirmed denial of the raw log grant. An unavailable
+authorization service ends the poll. The legacy path checks the same session's
+CGI exec and exact command permissions. The 23.05 check includes the view's
+stat-based selection. The 24.10 check binds the approved stock wrapper to the
+active source and recognizes the packaged ubox logread provider. A custom
+wrapper or unrecognized provider leaves delegated polling denied. A failed
+wrapper verification command causes a retryable error. Packaged system executables are part of the privileged router substrate.
+
+For a configured 24.10 log file, the reader uses UCI and verifies the selected
+regular file's identity again on the opened descriptor. It reads a bounded
+suffix and parses only the requested complete records. A supervised child
+bounds an open or read that stalls. Source changes and read failures discard
+the sample. File offsets distinguish identical rows during append and
+rename-based rotation. The text source has the precision of the recorded
+timestamps, and indistinguishable in-place truncation and regrowth can reuse
+an identity.
 
 ### 7. Read and write methods stay in separate ACL scopes
 

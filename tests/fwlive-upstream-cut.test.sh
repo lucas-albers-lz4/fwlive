@@ -936,6 +936,11 @@ grep -q '^include ../../luci.mk' "$CUT_WORK/cut/Makefile" \
 	|| die "SOURCE_DATE_EPOCH block remains in luci-shaped Makefile"
 ! grep -q 'docker-sdk' "$CUT_WORK/cut/Makefile" \
 	|| die "docker-sdk reference remains in luci-shaped Makefile"
+[ ! -e "$CUT_WORK/cut/legacy" ] || die "legacy feed sources leaked into cut"
+! grep -Fq './legacy/prepare.mk' "$CUT_WORK/cut/Makefile" \
+	|| die "legacy feed prepare hook remains in cut Makefile"
+grep -qxF 'LEGACY_POLL_SERIES=' "$CUT_WORK/cut/root/usr/libexec/rpcd/fwlive" \
+	|| die "cut enables legacy polling"
 ok "cut Makefile is luci-shaped (include, no SOURCE_DATE_EPOCH, no docker-sdk)"
 
 if git -C "$ROOT" ls-files --error-unmatch \
