@@ -1251,3 +1251,6 @@ msgstr "Для просмотра в реальном времени требу�
 
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "Не удалось проверить разрешения для просмотра в реальном времени — повторная попытка…"
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."

@@ -1167,3 +1167,6 @@ msgstr "实时轮询需要读取系统日志的权限。"
 
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "无法验证实时轮询权限，正在重试…"
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "配置的系统日志文件超过字节限制。仅读取了其最新的字节。"

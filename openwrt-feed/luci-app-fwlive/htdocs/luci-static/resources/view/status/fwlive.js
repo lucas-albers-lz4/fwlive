@@ -1596,13 +1596,25 @@ return view.extend({
 			parts.push(
 				_('Polling slowed: the router is responding slowly, so polls run less often.')
 			);
+		if (this.serverFileByteLimited)
+			parts.push(
+				_(
+					'Configured System Log file exceeded the byte limit. Only its most recent bytes were read.'
+				)
+			);
 		if (this.serverShed && this.serverShed.limit)
 			parts.push(
 				_(
 					'Server limited fetch: the router is under load; at most %d log lines per poll.'
 				).format(this.serverShed.limit)
 			);
-		else if (this.serverTruncated)
+		else if (
+			this.serverTruncated &&
+			(!this.serverFileByteLimited ||
+				(this.lastPollEffectiveLimit !== null &&
+					this.lastPollRequestedLines !== null &&
+					this.lastPollEffectiveLimit < this.lastPollRequestedLines))
+		)
 			parts.push(
 				_('Server limited fetch: this poll returned fewer lines to protect the router.')
 			);

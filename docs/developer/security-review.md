@@ -15,7 +15,9 @@ is deferred because this delta does not alter a trust boundary.
 can report a successful partial sample. The supervisor rechecks the selected
 source before passing that status through. Direct logd and failed reads retain
 their error paths. The reply adds numeric source metadata on successful
-byte-limited samples, and the view reuses its existing limited-fetch text.
+byte-limited samples. The view keeps the general status text and gives the
+byte cap a separate translated diagnostic; independently indicated adaptive
+limits retain their notice. Both banner messages reach the DOM via textContent.
 Host tests cover short files, complete windows, cap-limited windows,
 read refusal and the adaptive-on and adaptive-off reply paths. This is a scoped
 polling and UI delta.
