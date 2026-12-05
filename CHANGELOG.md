@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
 

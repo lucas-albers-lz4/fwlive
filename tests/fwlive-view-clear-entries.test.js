@@ -28,14 +28,14 @@ function logLine(id, ip) {
 	};
 }
 
-function applyPoll(view, logs, rtt = 20, summary = undefined) {
+function applyPoll(view, logs, rtt = 20, summary = undefined, resumeMerge = false) {
 	view.applyPollReply(
 		{
 			rtt: rtt,
 			reply: { log: logs, adaptive: 1, summary: summary }
 		},
 		{
-			resumeMerge: false,
+			resumeMerge: resumeMerge,
 			pausedAtStart: false,
 			fetchLines: 200,
 			beforeLength: view.entries.length
@@ -239,6 +239,36 @@ function testReusedIdsStayDistinctAcrossPausedBatches() {
 	console.log('fwlive-view clear: reused IDs dedupe by event identity across pause polls OK');
 }
 
+function testFileOffsetsSurvivePauseResumeAndClear() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const base = logLine(1, '203.0.113.7');
+	const first = { ...base, id: 'file:8:1:1024:0' };
+	const second = { ...base, id: 'file:8:1:1024:73' };
+	const rotated = { ...base, id: 'file:8:1:1025:0' };
+	v.tablePaused = true;
+
+	applyPoll(v, [first, second]);
+	applyPoll(v, [first, second]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:0', 'log:file:8:1:1024:73'
+	], 'same-time repeated messages at different offsets stay distinct and ordered');
+	assert.strictEqual(v.lastBatchNewIdCount, 0);
+
+	v.tablePaused = false;
+	applyPoll(v, [second, rotated], 20, undefined, true);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:0', 'log:file:8:1:1024:73', 'log:file:8:1:1025:0'
+	], 'resume retains distinct file events through rotation');
+
+	v.onClearEntriesClick();
+	applyPoll(v, [second, rotated]);
+	assert.strictEqual(v.entries.length, 0);
+	applyPoll(v, [{ ...rotated, id: 'file:8:1:1025:73' }]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:file:8:1:1025:73']);
+	console.log('fwlive-view clear: file offsets distinguish identical records across pause and resume OK');
+}
+
 function testClearIdentityStaysOutOfQuickSearch() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -344,6 +374,7 @@ async function main() {
 	testClearSurvivesWiderLookbacksAndRepeatedClear();
 	testClearAdmitsReusedIdsAndTimePrecision();
 	testReusedIdsStayDistinctAcrossPausedBatches();
+	testFileOffsetsSurvivePauseResumeAndClear();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
 	testClearDoesNotRepublishServerSummary();

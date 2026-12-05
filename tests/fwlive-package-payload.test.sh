@@ -182,4 +182,26 @@ done < <(
 		LC_ALL=C sort
 )
 
+# The SDK matrix supplies the release independently of the extracted payload.
+# Source-shaped fixtures and APKs use the strict polling path.
+release=${FWLIVE_PAYLOAD_RELEASE:-}
+if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.ipk" ]; then
+	expected_series=
+	case "$release" in
+		23.05|23.05.*) expected_series=23.05 ;;
+		24.10|24.10.*) expected_series=24.10 ;;
+	esac
+	grep -qxF "LEGACY_POLL_SERIES=$expected_series" "$EXTRACT/usr/libexec/rpcd/fwlive" \
+		|| { echo "incorrect legacy poll series in payload for $release" >&2; exit 1; }
+	if [ -n "$expected_series" ]; then
+		cmp "$PKG_DIR/legacy/fwlive-poll-legacy.uc" "$EXTRACT/usr/libexec/fwlive-poll-legacy.uc"
+	else
+		test ! -e "$EXTRACT/usr/libexec/fwlive-poll-legacy.uc"
+	fi
+	if [ "$expected_series" = 24.10 ]; then
+		cmp "$PKG_DIR/legacy/fwlive-log-file.uc" "$EXTRACT/usr/libexec/fwlive-log-file.uc"
+	else
+		test ! -e "$EXTRACT/usr/libexec/fwlive-log-file.uc"
+	fi
+fi
 echo "fwlive $FORMAT package payload test passed ($module_count modules)"
