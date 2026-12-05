@@ -31,6 +31,8 @@ COMMIT_COUNT=0
 RELOAD_COUNT=0
 REPLACE_MARKER_ON_RELOAD=0
 REORDER_AFTER_STAGE=0
+FAIL_GET_OPTION=''
+FAIL_SECTION_SHOW=0
 
 . "$HELPER"
 
@@ -135,6 +137,7 @@ fixture_stage_log() {
 	local value="$2"
 	local logical
 	logical=$(fixture_resolve_section "$section") || return 1
+	[ -z "${ACTION_FILE:-}" ] || : >"$ACTION_FILE"
 	STAGED_ZONE="$logical"
 	STAGED_SECTION="$section"
 	STAGED_LOG="$value"
@@ -186,9 +189,14 @@ uci() {
 			return 0
 			;;
 		'-q show firewall.'*)
+			[ "$FAIL_SECTION_SHOW" = 0 ] || return 1
 			section="${3#firewall.}"
 			logical=$(fixture_resolve_section "$section") || return 1
+			if [ "$ANONYMOUS" = 1 ]; then section=cfg123abc; fi
 			printf 'firewall.%s=zone\n' "$section"
+			[ -z "${ZONE_NAME[$logical]}" ] || printf "firewall.%s.name='%s'\n" "$section" "${ZONE_NAME[$logical]}"
+			[ -z "${ZONE_NETWORK[$logical]}" ] || printf "firewall.%s.network='%s'\n" "$section" "${ZONE_NETWORK[$logical]}"
+			[ -z "${ZONE_DEVICE[$logical]}" ] || printf "firewall.%s.device='%s'\n" "$section" "${ZONE_DEVICE[$logical]}"
 			return 0
 			;;
 		'-q get firewall.'*)
@@ -200,6 +208,7 @@ uci() {
 				section="$path"
 				option=__type
 			fi
+			[ "$option" != "$FAIL_GET_OPTION" ] || return 1
 			fixture_get_option "$section" "$option"
 			return $?
 			;;
@@ -260,6 +269,8 @@ reset_anonymous() {
 	RELOAD_COUNT=0
 	REPLACE_MARKER_ON_RELOAD=0
 	REORDER_AFTER_STAGE=0
+	FAIL_GET_OPTION=''
+	FAIL_SECTION_SHOW=0
 	rm -f "$REORDER_TRIGGER"
 }
 
@@ -305,16 +316,167 @@ fi
 ok "restore refuses a different WAN zone and retains the marker"
 
 COMMIT_COUNT=0
+saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
 enable_wan_logging >"$WORK/enable.out"
 out=$(cat "$WORK/enable.out")
 case "$out" in
-	*'"error":"baseline_snapshot_failed"'*) ;;
+	*'"error":"baseline_identity_mismatch"'*) ;;
 	*) die "Enable with a mismatched V2 marker should fail before UCI mutation: $out" ;;
 esac
 [ "${ZONE_LOG[lan]}" = 6 ] || die "Enable changed replacement WAN despite marker mismatch"
 [ "$COMMIT_COUNT" -eq 0 ] || die "Enable committed with a mismatched V2 marker"
 [ "$STAGED" = 0 ] || die "Enable left UCI staging with a mismatched V2 marker"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "Enable changed the mismatched V2 marker"
 ok "Enable refuses a mismatched versioned marker before UCI mutation"
+
+# A valid saved record alone is not proof of a mismatch if the current
+# identity cannot be captured. Keep the generic error and do not stage UCI.
+ZONE_NAME[wan]=wan
+ZONE_LOG[wan]=6
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"error":"baseline_snapshot_failed"'*) ;;
+	*) die "unavailable identity must retain the generic snapshot error" ;;
+esac
+ZONE_NAME[wan]=internet
+ZONE_LOG[wan]=1
+[ "$COMMIT_COUNT" -eq 0 ] && [ "$STAGED" = 0 ] || die "unavailable identity changed UCI"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "unavailable identity discarded marker"
+ok "unavailable identity retains the generic snapshot error"
+
+# On hosts where chmod can deny this user access, exercise the actual open
+# failure as well; privileged runners exercise it in the lifecycle fixture.
+chmod 000 "$WAN_LOG_BASELINE_FILE"
+if ! cat "$WAN_LOG_BASELINE_FILE" >/dev/null 2>&1; then
+	enable_wan_logging >"$WORK/enable.out" 2>/dev/null
+	case "$(cat "$WORK/enable.out")" in
+		*'"error":"baseline_snapshot_failed"'*) ;;
+		*) die "unreadable marker must retain the generic snapshot error" ;;
+	esac
+	[ "$COMMIT_COUNT" -eq 0 ] && [ "$STAGED" = 0 ] || die "unreadable marker changed UCI"
+	ok "unreadable marker retains the generic snapshot error"
+else
+	echo "zone-baseline test SKIP: current user can read chmod 000 marker" >&2
+fi
+chmod 600 "$WAN_LOG_BASELINE_FILE"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "unreadable marker changed"
+
+# Already-on Enable continues to ignore snapshot failures, including mismatch.
+ZONE_LOG[lan]=7
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"ok":true'*'"changed":false'*) ;;
+	*) die "already-on Enable must remain a no-op with mismatched marker" ;;
+esac
+[ "$COMMIT_COUNT" -eq 0 ] && [ "$STAGED" = 0 ] || die "already-on Enable changed UCI"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "already-on Enable changed marker"
+ZONE_LOG[lan]=6
+ok "already-on Enable preserves the mismatched marker"
+
+# A malformed record is not a confirmed identity mismatch either.
+printf 'malformed\n' >"$WAN_LOG_BASELINE_FILE"
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"error":"baseline_snapshot_failed"'*) ;;
+	*) die "malformed marker must retain the generic snapshot error" ;;
+esac
+[ "$COMMIT_COUNT" -eq 0 ] && [ "$STAGED" = 0 ] || die "malformed marker changed UCI"
+[ "$(cat "$WAN_LOG_BASELINE_FILE")" = malformed ] || die "malformed marker changed"
+ok "malformed marker retains the generic snapshot error"
+
+# Optional UCI gets may fail even when the option is configured. A failure
+# is not evidence that the saved zone differs; section show confirms absence.
+for mode in anonymous named; do
+	for failed_option in name network device; do
+		reset_anonymous 'wan lan'
+		if [ "$mode" = named ]; then ANONYMOUS=0; fi
+		# Named fallback differs from the recorded explicit name.
+		if [ "$failed_option" = name ] && [ "$mode" = named ]; then
+			ZONE_NAME[wan]=internet
+		fi
+		seed_baseline
+		ZONE_LOG[wan]=0
+		FAIL_GET_OPTION="$failed_option"
+		ACTION_FILE="$WORK/action"
+		rm -f "$ACTION_FILE"
+		selector=$(fixture_selector wan)
+		(
+			wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
+			enable_wan_logging
+		) >"$WORK/failed-option.out"
+		case "$(cat "$WORK/failed-option.out")" in
+			*'"error":"baseline_snapshot_failed"'*) ;;
+			*) die "$mode $failed_option read failure must remain generic" ;;
+		esac
+		[ ! -e "$ACTION_FILE" ] || die "$mode $failed_option failure staged a UCI change"
+		[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$mode $failed_option failure discarded marker"
+	done
+done
+ok "configured optional read failures stay generic for named and anonymous zones"
+
+for mode in anonymous named; do
+	reset_anonymous 'wan lan'
+	if [ "$mode" = named ]; then ANONYMOUS=0; fi
+	seed_baseline
+	ZONE_LOG[wan]=0
+	ZONE_DEVICE[wan]=''
+	ACTION_FILE="$WORK/action"
+	rm -f "$ACTION_FILE"
+	selector=$(fixture_selector wan)
+	(
+		wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
+		enable_wan_logging
+	) >"$WORK/absent-option.out"
+	case "$(cat "$WORK/absent-option.out")" in
+		*'"error":"baseline_identity_mismatch"'*) ;;
+		*) die "$mode genuine absent device must report mismatch" ;;
+	esac
+	[ ! -e "$ACTION_FILE" ] || die "$mode absent device staged a UCI change"
+	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$mode absent device discarded marker"
+	FAIL_SECTION_SHOW=1
+	(
+		wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
+		enable_wan_logging
+	) >"$WORK/failed-show.out"
+	case "$(cat "$WORK/failed-show.out")" in
+		*'"error":"baseline_snapshot_failed"'*) ;;
+		*) die "$mode failed section show must remain generic" ;;
+	esac
+done
+ok "genuinely absent fields report mismatch only after successful section show"
+
+for absent_option in name network; do
+	reset_anonymous 'wan lan'
+	ANONYMOUS=0
+	if [ "$absent_option" = name ]; then ZONE_NAME[wan]=internet; fi
+	seed_baseline
+	ZONE_LOG[wan]=0
+	if [ "$absent_option" = name ]; then ZONE_NAME[wan]=''; else ZONE_NETWORK[wan]=''; fi
+	ACTION_FILE="$WORK/action"
+	rm -f "$ACTION_FILE"
+	(
+		wan_log_toggle_preamble() { zone=wan; zone_json='"wan"'; return 0; }
+		enable_wan_logging
+	) >"$WORK/absent-option.out"
+	case "$(cat "$WORK/absent-option.out")" in
+		*'"error":"baseline_identity_mismatch"'*) ;;
+		*) die "genuinely absent $absent_option must report mismatch" ;;
+	esac
+	[ ! -e "$ACTION_FILE" ] || die "absent $absent_option staged a UCI change"
+done
+ok "absent named-zone name and network are confirmed before mismatch"
+ACTION_FILE=''
+
+# Restore the valid marker for the subsequent disable test.
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_NAME[wan]=internet
+ZONE_NETWORK[wan]=lan
+ZONE_DEVICE[wan]=br-oldwan
+ZONE_NAME[lan]=wan
+ZONE_NETWORK[lan]=wan
+ZONE_DEVICE[lan]=eth1
+ZONE_LOG[lan]=6
 
 ZONE_LOG[lan]=7
 disable_wan_logging >"$WORK/disable.out"
