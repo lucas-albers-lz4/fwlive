@@ -292,6 +292,83 @@ assert_no_wrong_zone_mutation() {
 	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$2: marker was discarded"
 }
 
+# A direct UCI edit committed after the first read must be reflected by the
+# fresh snapshot read, both when creating and when reusing a matching marker.
+original_read_function=$(declare -f wan_zone_log_value)
+for marker_state in absent present; do
+	reset_anonymous 'wan lan'
+	if [ "$marker_state" = present ]; then seed_baseline; fi
+	printf '0\n' >"$WORK/log-read-count"
+	wan_zone_log_value() {
+		read_count=$(cat "$WORK/log-read-count")
+		printf '%s\n' "$((read_count + 1))" >"$WORK/log-read-count"
+		if [ "$read_count" = 0 ]; then printf '0'; else uci -q get "firewall.$1.log" || true; fi
+	}
+	enable_wan_logging >"$WORK/enable.out"
+	case "$(cat "$WORK/enable.out")" in
+		*'"ok":true,"changed":true'*) ;;
+		*) die "fresh snapshot read failed ($marker_state): $(cat "$WORK/enable.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = 3 ] || die "fresh committed log=2 lost on enable ($marker_state)"
+	wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "fresh baseline unreadable"
+	[ "$WAN_LOG_BASELINE_VALUE" = 2 ] || die "fresh baseline did not preserve log=2 ($marker_state)"
+	eval "$original_read_function"
+done
+ok "enable preserves direct committed mask changes at snapshot read"
+
+# A successful disable must report a failed marker unlink and preserve recovery.
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=3
+FAIL_BASELINE_UNLINK=1
+rm() {
+	if [ "$FAIL_BASELINE_UNLINK" = 1 ] && [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then
+		return 1
+	fi
+	command rm "$@"
+}
+disable_wan_logging >"$WORK/disable.out"
+case "$(cat "$WORK/disable.out")" in
+	*'"ok":false,"changed":true'*'"error":"baseline_cleanup_failed"'*) ;;
+	*) die "disable did not report applied change and failed marker cleanup" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 2 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "disable did not retain marker after unlink failure"
+# A retry with unchanged value reloads and retires the marker.
+FAIL_BASELINE_UNLINK=0
+before_reload=$RELOAD_COUNT
+disable_wan_logging >"$WORK/disable.out"
+[ "$RELOAD_COUNT" -gt "$before_reload" ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equal-value disable retry failed"
+unset -f rm
+ok "disable reports unlink failure and equal-value retry reloads"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=0
+saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"error":"baseline_value_mismatch"'*) ;;
+	*) die "enable reused stale off-mask baseline" ;;
+esac
+[ "$COMMIT_COUNT" = 0 ] && [ "${ZONE_LOG[wan]}" = 0 ] || die "stale baseline refusal wrote UCI"
+if restore_wan_log_baseline; then die "uninstall restored a stale off-mask baseline"; fi
+[ "${ZONE_LOG[wan]}" = 0 ] && [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "stale restore changed state"
+ok "stale off-mask blocks enable and uninstall without writes"
+
+reset_anonymous 'wan lan'
+seed_baseline
+rm() {
+	if [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then return 1; fi
+	command rm "$@"
+}
+if restore_wan_log_baseline; then die "restore hid a failed marker unlink"; fi
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed restore unlink lost marker"
+unset -f rm
+before_reload=$RELOAD_COUNT
+restore_wan_log_baseline || die "equal baseline restore retry failed"
+[ "$RELOAD_COUNT" -gt "$before_reload" ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equal baseline did not reload and retire marker"
+ok "equal baseline uninstall retries reload"
+
 reset_anonymous 'wan lan'
 seed_baseline
 ZONE_LOG[wan]=1

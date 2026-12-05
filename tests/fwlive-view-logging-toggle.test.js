@@ -192,6 +192,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'baseline_value_mismatch' },
+		'The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'baseline_snapshot_failed' },
 		'Could not snapshot the current logging state.',
 		false
@@ -331,6 +336,10 @@ async function testDisableVariants() {
 	await testDisableReply(
 		{ ok: false, error: 'firewall_commit_raced' },
 		'Another change overwrote WAN logging after it was saved; check the current state.'
+	);
+	await testDisableReply(
+		{ ok: false, changed: true, error: 'baseline_cleanup_failed' },
+		'WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed.'
 	);
 	await testDisableReply({ ok: false, error: 'other' }, 'Could not disable logging.');
 	await testDisableReply({ ok: true, changed: true }, 'WAN drop/reject logging is off.');

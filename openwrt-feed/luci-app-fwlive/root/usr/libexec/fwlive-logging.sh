@@ -940,7 +940,7 @@ wan_log_baseline_marker_matches_expected() {
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
 # Return 2 for an unbound legacy marker, 3 for a confirmed identity
-# mismatch and 1 for read, identity capture or other failures.
+# mismatch, 4 for a stale value on mutating Enable, and 1 for other failures.
 # Disable does not snapshot: a pre-existing/foreign log bit is an operator
 # request to turn logging off; uninstall must not put that bit back.
 maybe_snapshot_wan_log_baseline() {
@@ -957,6 +957,12 @@ maybe_snapshot_wan_log_baseline() {
 		if ! wan_log_baseline_identity_matches_capture; then
 			wan_log_identity_failed_fields_absent || return 1
 			return 3
+		fi
+		# A mutating Enable cannot reuse a baseline from an earlier disable
+		# after the operator changed the already-off mask.
+		if [ "$#" -eq 1 ]; then
+			current=$(wan_zone_log_value "$zone")
+			[ "$WAN_LOG_BASELINE_VALUE" = "$current" ] || return 4
 		fi
 		return 0
 	fi
@@ -1074,6 +1080,13 @@ restore_wan_log_baseline() {
 		fi
 		return 0
 	fi
+	# A different already-off mask is an operator change, not our enabled
+	# value. Never restore a stale baseline over it.
+	if ! wan_filter_log_enabled "$current"; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore skipped: disabled value differs from baseline" 2>/dev/null || true
+		return 1
+	fi
 	_commit_rc=0
 	commit_wan_log_change "$zone" "$zone_json" "$baseline" \
 		"$write_zone" baseline_identity || _commit_rc=$?
@@ -1150,7 +1163,11 @@ restore_wan_log_after_reload() {
 		logger -t fwlive "WAN log baseline restore: marker became a symlink" 2>/dev/null || true
 		return 1
 	}
-	rm -f "$path"
+	if ! rm -f "$path"; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore: marker removal failed" 2>/dev/null || true
+		return 1
+	fi
 	release_wan_log_lock
 	return 0
 }
@@ -1678,8 +1695,9 @@ reload_and_report_wan_log() {
 		wan_log_error_json "$zone_json" firewall_reload_failed
 		return 0
 	fi
-	if [ "$_drop_baseline" -eq 1 ]; then
-		drop_wan_log_baseline_after_disable "$zone" "$committed_generation"
+	if [ "$_drop_baseline" -eq 1 ] && ! drop_wan_log_baseline_after_disable "$zone" "$committed_generation"; then
+		printf '{"ok":false,"changed":true,"wan_zone":%s,"error":"baseline_cleanup_failed"}' "$zone_json"
+		return 0
 	fi
 	logger -t fwlive "$success_msg" 2>/dev/null || true
 	printf '{"ok":true,"changed":true,"wan_zone":%s}' "$zone_json"
@@ -1729,8 +1747,13 @@ drop_wan_log_baseline_after_disable() {
 		logger -t fwlive "WAN log baseline retained: Disable zone identity does not match marker" 2>/dev/null || true
 		return 0
 	fi
-	rm -f "$_drop_path" 2>/dev/null || true
+	if ! rm -f "$_drop_path" 2>/dev/null; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline retained: marker removal failed" 2>/dev/null || true
+		return 1
+	fi
 	release_wan_log_lock
+	return 0
 }
 
 # $1=enable checks nf_log before the lock. Success leaves the lock held
@@ -1797,6 +1820,7 @@ enable_wan_logging() {
 		case "$_snapshot_rc" in
 			2) wan_log_error_json "$zone_json" legacy_baseline_present ;;
 			3) wan_log_error_json "$zone_json" baseline_identity_mismatch ;;
+			4) wan_log_error_json "$zone_json" baseline_value_mismatch ;;
 			*) wan_log_error_json "$zone_json" baseline_snapshot_failed ;;
 		esac
 		return 0
@@ -1850,7 +1874,10 @@ disable_wan_logging() {
 				wan_log_error_json "$zone_json" firewall_reload_failed
 				return 0
 			fi
-			drop_wan_log_baseline_after_disable "$zone" "$_disable_generation"
+			if ! drop_wan_log_baseline_after_disable "$zone" "$_disable_generation"; then
+				wan_log_error_json "$zone_json" baseline_cleanup_failed
+				return 0
+			fi
 		fi
 		printf '{"ok":true,"changed":false,"wan_zone":%s}' "$zone_json"
 		return 0
