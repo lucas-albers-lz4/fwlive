@@ -37,4 +37,27 @@ grep -Fq -- '-32002' "$SCRIPT" \
 grep -Fq 'cleanup_guest' "$SCRIPT" \
 	|| { echo "helper must restore the guest rpcd config" >&2; exit 1; }
 
+# Pin the stock-role matrix and the actual poll assertions. These are source
+# contracts for the opt-in guest run, not evidence of HTTP enforcement.
+for pin in \
+	"uci add_list rpcd.\$section.read='luci-mod-status-logs'" \
+	'add_login "${GRANT_USER}-stock" stock-both' \
+	'add_login "${GRANT_USER}-stock-logs" stock-logs' \
+	'add_login "${GRANT_USER}-partial-file" partial-file' \
+	'add_login "${GRANT_USER}-partial-cgi" partial-cgi' \
+	'POLL_DENIAL="$(call_fwlive "$GRANT_SID" poll)"' \
+	"fwlive-only session must receive an empty poll denial" \
+	'assert_denied "stock logs only: fwlive.poll" "$(call_fwlive "$STOCK_LOG_SID" poll)"' \
+	'for partial_sid in "$PARTIAL_FILE_SID" "$PARTIAL_CGI_SID"; do' \
+	'partial_poll="$(call_fwlive "$partial_sid" poll)"' \
+	'partial stock capability must not authorize polling' \
+	'error:"poll_access_denied"' \
+	'result="$(call_fwlive "$STOCK_SID" poll)"' \
+	'stock poll did not return authorized marker' \
+	'stock poll returned unauthorized source marker' \
+	'check_stock_poll "$LIVE_MARK"' \
+	'check_stock_poll "$FILE_MARK" "$LIVE_MARK"'; do
+	grep -Fq "$pin" "$SCRIPT" || { echo "helper missing stock-role contract: $pin" >&2; exit 1; }
+done
+
 echo "qemu ACL session helper source-contract checks passed"
