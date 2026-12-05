@@ -166,6 +166,9 @@ uci() {
 				else
 					printf "firewall.%s.log='%s'\n" "$STAGED_SECTION" "$STAGED_LOG"
 				fi
+				if [ "${AMBIGUOUS_STAGE:-0}" = 1 ]; then
+					printf "firewall.%s.log='9'\n" "$STAGED_SECTION"
+				fi
 			fi
 			return 0
 			;;
@@ -220,12 +223,12 @@ uci() {
 			fixture_get_option "$section" "$option"
 			return $?
 			;;
-		set\ firewall.*.log=*)
-			path="${2#firewall.}"
+		set\ firewall.*.log=*|'-q set firewall.'*.log=*)
+			if [ "$1" = -q ]; then path="${3#firewall.}"; else path="${2#firewall.}"; fi
 			fixture_stage_log "${path%%.*}" "${path#*=}"
 			;;
-		delete\ firewall.*.log)
-			path="${2#firewall.}"
+		delete\ firewall.*.log|'-q delete firewall.'*.log)
+			if [ "$1" = -q ]; then path="${3#firewall.}"; else path="${2#firewall.}"; fi
 			fixture_stage_log "${path%%.*}" __unset__
 			;;
 		'-q revert firewall.'*.log)
@@ -294,6 +297,145 @@ assert_no_wrong_zone_mutation() {
 	[ "${ZONE_LOG[lan]}" = "$1" ] || die "$2: replacement-zone log changed to ${ZONE_LOG[lan]}"
 	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$2: marker was discarded"
 }
+
+# Exercise production toggles across the unlocked reload interval. LAN's log
+# equals the committed target, so a value-only ordinal check would rewrite it.
+original_reload_function=$(declare -f reload_firewall)
+original_logger_function=$(declare -f logger)
+for toggle in enable disable; do
+	for reorder in 0 1; do
+		reset_anonymous 'lan wan'
+		if [ "$toggle" = enable ]; then
+			ZONE_LOG[wan]=2
+			ZONE_LOG[lan]=3
+		else
+			ZONE_LOG[wan]=3
+			ZONE_LOG[lan]=2
+		fi
+		: >"$WORK/rollback.log"
+		logger() { printf '%s\n' "$*" >>"$WORK/rollback.log"; }
+		reload_firewall() {
+			[ "$reorder" = 0 ] || printf 'wan lan\n' >"$ORDER_FILE"
+			return 1
+		}
+		if [ "$toggle" = enable ]; then
+			enable_wan_logging >"$WORK/rollback.out"
+		else
+			disable_wan_logging >"$WORK/rollback.out"
+		fi
+		case "$(cat "$WORK/rollback.out")" in
+			*'"error":"firewall_reload_failed"'*) ;;
+			*) die "$toggle reorder=$reorder did not report failed reload" ;;
+		esac
+		if [ "$toggle" = enable ]; then
+			[ "${ZONE_LOG[lan]}" = 3 ] || die "enable rollback changed LAN"
+			if [ "$reorder" = 0 ]; then expected=2; else expected=3; fi
+		else
+			[ "${ZONE_LOG[lan]}" = 2 ] || die "disable rollback changed LAN"
+			if [ "$reorder" = 0 ]; then expected=3; else expected=2; fi
+		fi
+		[ "${ZONE_LOG[wan]}" = "$expected" ] || die "$toggle reorder=$reorder wrong WAN value: ${ZONE_LOG[wan]}, $(cat "$WORK/rollback.log")"
+		if [ "$reorder" = 0 ]; then
+			grep -q 'reverted UCI WAN log' "$WORK/rollback.log" || die "successful rollback missing log"
+		else
+			if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "skipped rollback claimed success"; fi
+		fi
+	done
+done
+# A known identity mismatch at the final pre-stage read must abort before
+# either staging or committing the forward mutation.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+ZONE_LOG[lan]=3
+original_read_before_stage=$(declare -f wan_zone_log_value)
+printf '0\n' >"$WORK/pre-stage-read-count"
+wan_zone_log_value() {
+	_read_number=$(cat "$WORK/pre-stage-read-count")
+	printf '%s\n' "$((_read_number + 1))" >"$WORK/pre-stage-read-count"
+	[ "$_read_number" != 2 ] || printf 'lan wan\n' >"$ORDER_FILE"
+	uci -q get "firewall.$1.log" 2>/dev/null || true
+}
+enable_wan_logging >"$WORK/rollback.out"
+eval "$original_read_before_stage"
+case "$(cat "$WORK/rollback.out")" in
+	*'"error":"wan_zone_identity_changed"'*) ;;
+	*) die "pre-stage identity race did not abort" ;;
+esac
+[ "$STAGED" = 0 ] && [ "$COMMIT_COUNT" = 0 ] || die "pre-stage identity race wrote UCI"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 3 ] || die "pre-stage identity race changed a zone"
+
+# A known identity mismatch after staging must not commit even when the
+# ordinary staged-option guard would otherwise accept its exact delta.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+ZONE_LOG[lan]=3
+REORDER_AFTER_STAGE=1
+: >"$WORK/rollback.log"
+logger() { printf '%s\n' "$*" >>"$WORK/rollback.log"; }
+reload_firewall() { printf 'wan lan\n' >"$ORDER_FILE"; return 1; }
+enable_wan_logging >"$WORK/rollback.out"
+case "$(cat "$WORK/rollback.out")" in
+	*'"error":"wan_zone_identity_changed"'*) ;;
+	*) die "post-stage identity race did not abort" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 3 ] || die "forward identity race changed a zone"
+[ "$COMMIT_COUNT" = 0 ] || die "post-stage identity race must not commit"
+[ "$STAGED" = 0 ] || die "post-stage identity race did not clean its exact staged delta"
+if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "forward identity race claimed rollback"; fi
+
+# An ambiguous competing same-option delta must survive the identity abort.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+ZONE_LOG[lan]=3
+REORDER_AFTER_STAGE=1
+AMBIGUOUS_STAGE=1
+enable_wan_logging >"$WORK/rollback.out"
+unset AMBIGUOUS_STAGE
+case "$(cat "$WORK/rollback.out")" in
+	*'"error":"wan_zone_identity_changed"'*) ;;
+	*) die "ambiguous post-stage identity race did not abort" ;;
+esac
+[ "$COMMIT_COUNT" = 0 ] && [ "$STAGED" = 1 ] || die "ambiguous stage was committed or discarded"
+
+# Disable does not own an uninstall marker. An unrelated stale marker must
+# never supply or override the identity used for rollback.
+reset_anonymous 'lan wan'
+ZONE_LOG[wan]=3
+ZONE_LOG[lan]=2
+printf '%s\nother\nother\neth9\n-\n6\n' "$WAN_LOG_BASELINE_FORMAT" >"$WAN_LOG_BASELINE_FILE"
+: >"$WORK/rollback.log"
+logger() { printf '%s\n' "$*" >>"$WORK/rollback.log"; }
+reload_firewall() { printf 'wan lan\n' >"$ORDER_FILE"; return 1; }
+disable_wan_logging >"$WORK/rollback.out"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 2 ] || die "stale marker authorized wrong rollback"
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "stale marker was removed"
+if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "stale marker rollback claimed success"; fi
+
+# A Disable with an unreadable configured identity may still apply its
+# forward request, but it cannot authorize recovery from a failed reload.
+reset_anonymous 'lan wan'
+ZONE_LOG[wan]=3
+ZONE_LOG[lan]=7
+FAIL_GET_OPTION=device
+: >"$WORK/rollback.log"
+reload_firewall() { return 1; }
+disable_wan_logging >"$WORK/rollback.out"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 7 ] || die "unavailable operation identity changed forward semantics"
+if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "unavailable identity claimed rollback"; fi
+
+# A configured identity field that becomes unreadable is not an absent field.
+reset_anonymous 'lan wan'
+ZONE_LOG[wan]=2
+ZONE_LOG[lan]=7
+: >"$WORK/rollback.log"
+reload_firewall() { FAIL_GET_OPTION=device; return 1; }
+enable_wan_logging >"$WORK/rollback.out"
+[ "${ZONE_LOG[wan]}" = 3 ] && [ "${ZONE_LOG[lan]}" = 7 ] || die "unreadable identity allowed rollback"
+if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "unreadable identity claimed success"; fi
+
+eval "$original_reload_function"
+eval "$original_logger_function"
+ok "toggle rollback refuses displaced same-value LAN and keeps no-reorder controls"
 
 # A direct UCI edit committed after the first read must be reflected by the
 # fresh snapshot read, both when creating and when reusing a matching marker.
