@@ -341,6 +341,43 @@ disable_wan_logging >"$WORK/disable.out"
 unset -f rm
 ok "disable reports unlink failure and equal-value retry reloads"
 
+# Unset and zero are the same mask even though the recovery record keeps its
+# original raw spelling for the later uninstall restore.
+reset_anonymous 'wan lan' wan lan wan lan ppp+ br-lan 0
+seed_baseline
+ZONE_LOG[wan]=1
+rm() {
+	if [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then return 1; fi
+	command rm "$@"
+}
+disable_wan_logging >"$WORK/disable.out"
+unset -f rm
+case "$(cat "$WORK/disable.out")" in
+	*'"error":"baseline_cleanup_failed"'*) ;;
+	*) die "zero baseline disable did not report unlink failure" ;;
+esac
+[ -z "${ZONE_LOG[wan]}" ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "disable did not leave unset mask and marker"
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"ok":true,"changed":true'*) ;;
+	*) die "enable rejected equivalent unset and zero masks" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 1 ] || die "equivalent zero mask enabled wrong value"
+restore_wan_log_baseline || die "equivalent zero baseline did not restore"
+[ "${ZONE_LOG[wan]}" = 0 ] || die "uninstall did not restore raw zero baseline"
+ok "equivalent unset and zero masks permit enable and preserve raw baseline"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=002
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"ok":true,"changed":true'*) ;;
+	*) die "enable rejected equivalent decimal mask spelling" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 3 ] || die "decimal equivalent enabled wrong mask"
+ok "equivalent decimal masks permit enable"
+
 reset_anonymous 'wan lan'
 seed_baseline
 ZONE_LOG[wan]=0

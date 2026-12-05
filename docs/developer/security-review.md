@@ -26,14 +26,18 @@ is deferred because this delta does not alter a trust boundary.
 **2026-12-05 #1433 retained WAN baseline.** When Disable commits and reloads
 but marker removal fails, the reply reports the applied change and cleanup
 failure; an already-off retry reports no change. A mutating Enable refuses a
-matching-identity marker whose saved value differs from the current off mask.
+matching-identity marker whose saved mask differs from the current off mask.
+Unset and numeric zero compare as the same mask, while the marker retains its
+raw value for restore.
 Uninstall likewise preserves an already-off differing mask and marker; an equal
 value still retries reload. Mutating Enable rereads the mask after identity
 capture, including when reusing a marker, so the snapshot guard uses that
 fresher value. The existing identity, pending-change, generation
 and post-reload checks remain in place. Static notices use the existing text
-sink. Host zone and view fixtures cover the failure, retry and intervening committed
-mask edit. A scratch native-libuci fixture with stubbed reload passed under
+sink. Host zone and view fixtures cover the failure, retry, equivalent masks and
+intervening committed mask edit. The rollback replay fixture now models the
+identity reads needed for marker retirement; all 57 observed traces and three
+mutation rejections passed TLC. A scratch native-libuci fixture with stubbed reload passed under
 dash and BusyBox ash. No installed-router proof was
 run. This is a scoped helper and notice review; full surface pass is deferred,
 and independent final-head review remains required.

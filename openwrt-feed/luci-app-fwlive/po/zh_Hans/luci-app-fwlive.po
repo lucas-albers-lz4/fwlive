@@ -1173,7 +1173,7 @@ msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwl
 msgstr "保存的 WAN 日志备份属于另一个区域。启用日志记录前，请检查 /etc/fwlive/wan-log-baseline-v2 并将其移至安全位置。"
 
 msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
-msgstr ""
+msgstr "保存的 WAN 日志备份与当前关闭的设置不同。启用日志前，请检查 /etc/fwlive/wan-log-baseline-v2 并将其移至安全位置。"
 
 msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
-msgstr ""
+msgstr "WAN 日志已关闭。无法删除保存在 /etc/fwlive/wan-log-baseline-v2 的备份。"
