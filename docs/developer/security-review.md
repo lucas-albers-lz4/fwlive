@@ -1,5 +1,17 @@
 # Security review state
 
+**2026-12-05 #1434 generated classifier scan.** The AWK classifier skips a
+whole nonempty uppercase `KEY=value` span at once. It retains the preceding
+separator byte, uses the existing ASCII word boundary and whitespace rules,
+and keeps empty values and embedded key names. The generated program continues to
+receive log text through standard input and serialize the same event and
+summary fields.
+
+Host proof compares 33,330 field-boundary cases and 2,034 packet corpus rows
+with summaries enabled and disabled under host awk, pinned BusyBox awk and
+the native OpenWrt 24.10.8 BusyBox. This scoped shell-helper review covers
+field removal before verdict detection. The full surface review is deferred.
+
 **2026-12-05 #1418 summary label collisions.** The generated filter still
 ranks complete rule keys and escapes serialized labels. When displayed rule
 labels collide, windows expose their earliest differing material within 64
