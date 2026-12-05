@@ -806,6 +806,42 @@ function runSummaryRuleHintParity() {
 			{ value: 'a'.repeat(30) + '...' + 'a'.repeat(30) + 'X', count: 2 },
 			{ value: 'a'.repeat(30) + '...' + 'a'.repeat(30) + 'Y', count: 1 }
 		], 'rule labels stay within 64 bytes and full keys determine counts and ranking');
+		// Full keys can differ only in the omitted middle, or a short key can
+		// exactly match another key's shortened label.
+		const prefix = 'p'.repeat(30);
+		const suffix = 's'.repeat(31);
+		const keys = ['A', 'B', 'C'].map((middle) => prefix + middle.repeat(12) + suffix);
+		const short = prefix + '...' + suffix;
+		function collisionSummary(ruleKeys) {
+			const rows = ruleKeys.flatMap((key, i) => Array.from({ length: 3 - i }, () => ({
+				msg: `[14.8] ${key}: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`
+			})));
+			const run = (log) => {
+				const result = shSpawn(null, { argvFile: FILTER_SH, input: JSON.stringify({ log }), env: jf.env });
+				assert.equal(result.status, 0, result.stderr || result.stdout);
+				const summary = JSON.parse(result.stdout).summary;
+				assert.equal(summary.truncated, undefined);
+				assert.ok(Buffer.byteLength(JSON.stringify(summary), 'utf8') <= 1024);
+				assert.deepEqual(summary.top_rules.map((item) => item.count), [3, 2, 1]);
+				assert.equal(new Set(summary.top_rules.map((item) => item.value)).size, 3);
+				assert.ok(summary.top_rules.every((item) => Buffer.byteLength(item.value, 'utf8') <= 64));
+				return summary.top_rules;
+			};
+			assert.deepEqual(run(rows), run(rows.slice().reverse()), 'labels do not depend on input order');
+			return run(rows);
+		}
+		const distinct = collisionSummary(keys);
+		assert.deepEqual(distinct.map((item) => item.value.match(/[ABC]+/)[0]), ['AAAAAAAAAAAA', 'BBBBBBBBBBBB', 'CCCCCCCCCCCC'],
+			'collision windows expose the differing material');
+		collisionSummary([short, keys[0], keys[1]]);
+		assert.deepEqual(collisionSummary(keys.slice().reverse()).map((item) => item.value).reverse(),
+			distinct.map((item) => item.value), 'window labels follow their keys when counts reorder');
+		const fallbackKeys = [prefix + 'A' + 'x'.repeat(100) + 'A' + suffix,
+			prefix + 'B' + 'x'.repeat(100) + 'A' + suffix,
+			prefix + 'A' + 'x'.repeat(100) + 'C' + suffix];
+		const fallback = collisionSummary(fallbackKeys);
+		assert.deepEqual(fallback.map((item) => item.value.slice(-4)), [' [1]', ' [2]', ' [3]'],
+			'remaining window collisions use distinct rank suffixes');
 		const untaggedMultiword = extra[3].msg;
 		assert.equal(core.isFirewallEvent({ msg: untaggedMultiword }), true,
 			'packet classification remains based on the existing packet fields');
