@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Copyright 2026 Lucas Albers <lucas.b.albers@gmail.com> */
 
-import { stdin, stat, popen, realpath } from "fs";
+import { stdin, stat, popen, readfile, realpath } from "fs";
 import { cursor } from "uci";
 
 const wrapper = "/usr/libexec/syslog-wrapper";
 const logreadPaths = ["/sbin/logread", "/usr/sbin/logread"];
+const logdPackage = "/usr/lib/opkg/info/logd";
 
 // Pinned luci-mod-status syslog-wrapper from the stock 24.10 feed.
 const stockWrapperDigest = "771aa3945463b07993e30762a2ee39376b710816e4ee317a101005b98b8e57a6";
@@ -40,11 +41,46 @@ function matchesStockWrapper() {
 	return checksum === stockWrapperDigest + " ";
 }
 
+function packageVersion(packagePath) {
+	const control = readfile(packagePath + ".control", 4096);
+	if (control == null)
+		return null;
+
+	const fields = split(control, "\n");
+	if (!("Package: logd" in fields) ||
+		!("Source: feeds/base/system/ubox" in fields || "Source: package/system/ubox" in fields))
+		return null;
+	for (let field in fields)
+		if (index(field, "Version: ") == 0)
+			return substr(field, 9);
+	return null;
+}
+
+function installedLogdProvider(series, provider) {
+	const version = packageVersion(logdPackage);
+	const prefix = series == "23.05" ? "2022-08-13-4c7b720b-" : "2024.04.26~85f10530-r";
+	const files = readfile(logdPackage + ".list", 4096);
+	if (!version || index(version, prefix) != 0 || !files || !(provider in split(files, "\n")))
+		return false;
+
+	// Stock installations trust the root-managed package and its
+	// executable. A matching firmware copy provides additional proof.
+	const firmwarePath = "/rom" + provider;
+	if (stat(firmwarePath)?.type == "file" && packageVersion("/rom" + logdPackage) == version) {
+		const result = system(["/bin/busybox", "cmp", "-s", firmwarePath, provider], 500);
+		if (result === 1)
+			return false;
+		if (result !== 0)
+			exit(1);
+	}
+	return true;
+}
+
 function logdSource(series, path) {
 	const resolved = realpath(path);
 	const provider = series == "23.05" ? "/sbin/logread" : "/usr/libexec/logread-ubox";
 	const status = stat(provider);
-	if (resolved != provider || !packagedExecutable(status))
+	if (resolved != provider || !packagedExecutable(status) || !installedLogdProvider(series, provider))
 		return null;
 	return { kind: "logd", path, dev: status.dev, inode: status.inode };
 }

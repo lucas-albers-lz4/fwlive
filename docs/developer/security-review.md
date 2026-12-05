@@ -6,7 +6,10 @@ WAN write methods retain their separate scopes. The normal polling path
 still requires `fwlive.poll` and `ubus log.read`. The compatibility path
 checks stock command permissions for the same session after an explicit
 raw-log denial. Unrecognized providers and modified wrappers are refused.
-The selected file identity is checked on the opened descriptor, and only a
+The selector checks stock logd package ownership and version and compares
+against a matching firmware copy when available. Writable installations
+without that copy trust their installed root-managed package. The selected
+file identity is checked on the opened descriptor, and only a
 bounded suffix of complete records is sent through the shared filter. The
 file child has a native execution deadline. A changed source or read
 failure discards the sample.
