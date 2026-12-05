@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Keep rule targets aligned with labels when rule names differ only by case (#1432).
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 
 ## [v0.1.59] — 2026-12-03
