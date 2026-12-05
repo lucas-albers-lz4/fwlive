@@ -1445,6 +1445,7 @@ function testDuplicateRuleTargets() {
 		['Invalid', 'DROP'], ['Invalid', 'bad target'],
 		['CaseRule', 'DROP'], ['CaseRule', 'ACCEPT'],
 		['CASERULE', 'REJECT'],
+		['AliasOwner', 'ACCEPT'], ['aliasowner', 'DROP'], ['aliasowner', 'REJECT'],
 		['Single', 'ACCEPT']
 	];
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-dupe-targets-'));
@@ -1467,6 +1468,9 @@ function testDuplicateRuleTargets() {
 				assert.equal(res.targets[alias], undefined, `[${shell}] ambiguous alias ${alias} omitted`);
 			assert.equal(res.rules.caserule, 'CaseRule', `[${shell}] alias keeps first label`);
 			assert.equal(res.targets.CASERULE, 'REJECT', `[${shell}] separate exact name remains eligible`);
+			assert.equal(res.rules.aliasowner, 'AliasOwner', `[${shell}] first label alias remains`);
+			assert.equal(res.targets.AliasOwner, 'ACCEPT', `[${shell}] unambiguous exact owner remains`);
+			assert.equal(res.targets.aliasowner, undefined, `[${shell}] ambiguous exact name blocks earlier alias`);
 			assert.equal(res.targets.Same_Rule, 'REJECT', `[${shell}] identical duplicates retained`);
 			assert.equal(res.targets['same-rule'], 'REJECT');
 			assert.equal(res.targets.Single, 'ACCEPT');
@@ -1474,7 +1478,7 @@ function testDuplicateRuleTargets() {
 			const view = createFwliveView().view;
 			view.rulesMap = res.rules;
 			view.ruleTargets = res.targets;
-			for (const hint of ['Guest', 'guest', 'CaseRule', 'caserule', 'CaSeRuLe']) {
+			for (const hint of ['Guest', 'guest', 'CaseRule', 'caserule', 'CaSeRuLe', 'aliasowner', 'AlIaSoWnEr']) {
 				assert.equal(view.resolveRuleTarget(hint), '', `[${shell}] no ambiguous fallback for ${hint}`);
 			}
 			assert.equal(view.resolveRuleLabel('Guest'), 'Guest');
