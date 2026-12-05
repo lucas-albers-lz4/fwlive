@@ -444,6 +444,56 @@ inspect_apk_package() {
 	echo "fwlive-package-lifecycle artifact OK: APK adbdump pre-deinstall executed the lifecycle matrix"
 }
 
+# Exercise the actual prerm and shipped helper when a regular baseline passes
+# the type checks but its open fails. Root must drop privileges for chmod 000
+# to have the same effect as it does for an ordinary user.
+test_unreadable_baseline_prerm() {
+	local fixture="$WORK/unreadable" real_hook="$WORK/prerm-real" shell_name
+	local -a run_as=() shell_cmd=()
+	mkdir -p "$fixture/state"
+	chmod 755 "$WORK" "$fixture"
+	chmod 777 "$fixture/state"
+	printf 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth0\nwan\n2\n' >"$fixture/state/baseline"
+	chmod 000 "$fixture/state/baseline"
+	if [ "$(id -u)" -eq 0 ]; then
+		command -v setpriv >/dev/null 2>&1 || fail 'setpriv required for root unreadable-baseline test'
+		run_as=(setpriv --reuid 65534 --regid 65534 --clear-groups)
+	fi
+	if "${run_as[@]}" cat "$fixture/state/baseline" >/dev/null 2>&1; then
+		fail 'unreadable-baseline fixture can be opened'
+	fi
+	cp "$ROOT/openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh" "$fixture/helper"
+	cat >>"$fixture/helper" <<'EOF'
+logger() {
+	printf '%s\n' "$*" >>"$FWLIVE_TEST_LOG"
+}
+EOF
+	sed "s|^\. /usr/libexec/fwlive-logging\.sh$|. $fixture/helper|" "$HOOK_RAW" >"$real_hook"
+	for shell_name in dash busybox; do
+		if ! command -v "$shell_name" >/dev/null 2>&1; then
+			echo "fwlive-package-lifecycle test SKIP: $shell_name unavailable" >&2
+			continue
+		fi
+		if [ "$shell_name" = busybox ]; then shell_cmd=(busybox ash); else shell_cmd=(dash); fi
+		rm -f "$fixture/state/log" "$fixture/state/lock"
+		if ! "${run_as[@]}" env IPKG_INSTROOT=/ \
+			FWLIVE_TEST_LOG="$fixture/state/log" \
+			FWLIVE_WAN_LOG_BASELINE_FILE="$fixture/state/baseline" \
+			FWLIVE_WAN_LOG_LOCK_FILE="$fixture/state/lock" \
+			"${shell_cmd[@]}" "$real_hook" remove 2>"$fixture/stderr"; then
+			fail "$shell_name: unreadable baseline must not abort prerm"
+		fi
+		grep -Fq 'baseline read or format failed' "$fixture/state/log" || fail "$shell_name: missing read-failure diagnostic"
+		grep -Fq 'restore failed during uninstall' "$fixture/state/log" || fail "$shell_name: prerm did not continue after restore failure"
+		[ -f "$fixture/state/baseline" ] || fail "$shell_name: baseline was removed"
+		flock -n "$fixture/state/lock" true || fail "$shell_name: lock was not released"
+		ok "$shell_name: actual prerm handles unreadable baseline and releases lock"
+	done
+	chmod 600 "$fixture/state/baseline"
+}
+
+test_unreadable_baseline_prerm
+
 run_lifecycle_matrix makefile
 run_wrapper_hop "$HOOK"
 
