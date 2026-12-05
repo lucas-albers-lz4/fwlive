@@ -781,7 +781,12 @@ fetch_firewall_logs() {
 	start_cs=$(fwlive_adaptive_clock_cs)
 	# Bound the log.read invocation with ubus's native client timeout. This
 	# begins after object lookup and does not cancel the remote logd method.
-	if ! raw=$(read_poll_source "$poll_source" "$input" "$lines"); then
+	_read_status=0
+	raw=$(read_poll_source "$poll_source" "$input" "$lines") || _read_status=$?
+	_file_byte_limited=0
+	if [ "$poll_source:$_read_status" = legacy:3 ]; then
+		_file_byte_limited=1
+	elif [ "$_read_status" -ne 0 ]; then
 		# Do not record ~0 ms as cold: failure is not healthy fast processing
 		# and must not clear an existing hot/shed cap.
 		out='{"log":[],"error":"log_read_failed"}'
@@ -848,7 +853,7 @@ fetch_firewall_logs() {
 	_trunc=0
 	[ "$shed_flag" = 1 ] && _trunc=1
 	[ "$lines" -lt "$requested" ] && _trunc=1
-	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok"
+	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok" "$_file_byte_limited"
 }
 
 poll_logs() {
