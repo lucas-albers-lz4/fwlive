@@ -1094,14 +1094,15 @@ drive_toggle() {
 				;;
 			'-q get firewall.@zone[0].log')
 				if [ "$mode" = verify_mismatch ]; then
-					# Decision read (1st) returns the real current value so the
-					# toggle computes a change; the post-commit verify read
-					# (2nd+) returns a mismatching value to drive the warning.
+					# Enable reads again during snapshot; only the later
+					# post-commit read should simulate a conflicting writer.
 					_rc=0
 					[ -f "$READ_FILE" ] && _rc=$(cat "$READ_FILE" 2>/dev/null || printf '0')
 					_rc=$((_rc + 1))
 					printf '%s\n' "$_rc" > "$READ_FILE"
-					if [ "$_rc" -ge 2 ]; then
+					_mismatch_at=2
+					[ "$op" = enable ] && _mismatch_at=3
+					if [ "$_rc" -ge "$_mismatch_at" ]; then
 						printf '9\n'
 					else
 						printf '%s\n' "$FWLIVE_CURRENT_LOG"
@@ -1413,6 +1414,7 @@ case "$OUT" in
 esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "zero cleanup sentinel must not retire baseline"
 ok "baseline retirement requires the explicit sentinel value 1"
+rm -f "$WAN_LOG_BASELINE_FILE"
 
 FWLIVE_CURRENT_LOG=''
 drive_toggle enable late_foreign
@@ -1526,7 +1528,7 @@ esac
 ok "#1221 same-option del_list delta is preserved"
 
 seed_toggle_baseline
-FWLIVE_CURRENT_LOG=''
+FWLIVE_CURRENT_LOG='2'
 drive_toggle enable verify_mismatch
 case "$OUT" in
 	*'"ok":false'*'"changed":false'*'"error":"firewall_commit_raced"'*) ;;
@@ -1534,7 +1536,7 @@ case "$OUT" in
 esac
 [ "$UCI_COMMITS" -eq 1 ] || die "#191 enable/verify-mismatch: expected exactly one commit, got $UCI_COMMITS"
 [ "$RELOADS" -eq 1 ] || die "#191 enable/verify-mismatch: raced commit must still reload, got $RELOADS"
-[ "$STAGED_LOG" = '1' ] || die "#191 enable/verify-mismatch: expected log=1 staged, got '$STAGED_LOG'"
+[ "$STAGED_LOG" = '3' ] || die "#191 enable/verify-mismatch: expected log=3 staged, got '$STAGED_LOG'"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "#191 enable/verify-mismatch: raced commit must preserve baseline"
 wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "#191 enable/verify-mismatch: marker malformed"
 [ "$WAN_LOG_BASELINE_VALUE" = 2 ] || die "#191 enable/verify-mismatch: raced commit changed baseline"
@@ -1840,7 +1842,10 @@ baseline_record=$(cat "$WAN_LOG_BASELINE_FILE")
 [ "$WAN_LOG_BASELINE_DEVICE" = 'ppp+' ] || die "baseline must preserve wildcard device binding"
 
 WAN_ZONE_LOG='2'
-maybe_snapshot_wan_log_baseline '@zone[0]' || die "second snapshot call failed"
+_snapshot_test_rc=0
+maybe_snapshot_wan_log_baseline '@zone[0]' || _snapshot_test_rc=$?
+[ "$_snapshot_test_rc" = 4 ] || die "changed off-mask must reject a stale baseline"
+maybe_snapshot_wan_log_baseline '@zone[0]' 2 || die "explicit already-on snapshot call failed"
 [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$baseline_record" ] \
 	|| die "baseline must not be overwritten by a second snapshot"
 
