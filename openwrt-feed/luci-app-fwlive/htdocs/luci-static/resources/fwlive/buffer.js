@@ -40,7 +40,8 @@ function compareOffsets(a, b) {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/* Retain observation order when duplicate rows are replaced by a later poll. */
+/* A row can sort earlier by wall clock while arriving later. Retain its ingest
+ * order across merges so capacity eviction does not lose the new event. */
 const ingestOrder = new WeakMap();
 let nextIngestOrder = 0;
 
@@ -49,10 +50,19 @@ function orderOf(row) {
 	return ingestOrder.get(row);
 }
 
-function mergeById(entries, normalized, cap) {
+function newestByIngest(rows, cap) {
+	return rows.slice().sort(function (a, b) {
+		return orderOf(a) - orderOf(b);
+	}).slice(-cap);
+}
+
+function mergeById(entries, normalized, cap, ignoreEvicted) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
-		return entries.slice(-cap);
+		/* Establish order before sorting, including for previously untracked rows. */
+		entries.forEach(orderOf);
+		const retained = new Set(newestByIngest(entries, cap));
+		return entries.filter(function (row) { return retained.has(row); });
 	}
 
 	const byId = new Map();
@@ -63,27 +73,52 @@ function mergeById(entries, normalized, cap) {
 			byId.set(eventKey(entries[i]), entries[i]);
 		}
 	}
+	const ordered = newestByIngest(Array.from(byId.values()), Number.MAX_SAFE_INTEGER);
+	const indexByKey = new Map();
+	ordered.forEach(function (row, index) { indexByKey.set(eventKey(row), index); });
+	let reorderedFile = false;
 	for (i = 0; i < normalized.length; i++) {
 		const row = normalized[i];
-		const key = eventKey(row);
-		const previous = byId.get(key);
-		if (previous) ingestOrder.set(row, orderOf(previous));
-		else orderOf(row);
-		byId.set(key, row);
+		const previous = byId.get(eventKey(row));
+		/* A repeated poll must not reinsert an event evicted after Clear. */
+		if (!previous && ignoreEvicted && row._sessionNew === false) continue;
+		if (previous) {
+			ingestOrder.set(row, orderOf(previous));
+			ordered[indexByKey.get(eventKey(row))] = row;
+		} else {
+			const position = filePosition(row);
+			let insert = ordered.length;
+			const lastPosition = ordered.length ? filePosition(ordered[ordered.length - 1]) : null;
+			if (position && !(lastPosition && lastPosition.generation === position.generation &&
+				compareOffsets(lastPosition.offset, position.offset) < 0)) {
+				for (let j = 0; j < ordered.length; j++) {
+					const prior = filePosition(ordered[j]);
+					if (prior && prior.generation === position.generation) {
+						insert = j + 1;
+						if (compareOffsets(position.offset, prior.offset) < 0) {
+							insert = j;
+							break;
+						}
+					}
+				}
+			}
+			if (insert !== ordered.length) reorderedFile = true;
+			orderOf(row);
+			ordered.splice(insert, 0, row);
+			for (let j = insert; j < ordered.length; j++) indexByKey.set(eventKey(ordered[j]), j);
+		}
+		byId.set(eventKey(row), row);
 	}
+	/* Carry the merged ingest order onto replacement row objects. */
+	if (reorderedFile)
+		ordered.forEach(function (row) { ingestOrder.set(row, nextIngestOrder++); });
 
-	const groupOrder = new Map();
-	for (const row of byId.values()) {
+	const groups = new Map();
+	const merged = ordered.slice(-cap).map(function (row) {
 		const position = filePosition(row);
 		const group = position ? 'file:' + position.generation : 'logd';
-		const sequence = orderOf(row);
-		if (!groupOrder.has(group) || sequence < groupOrder.get(group))
-			groupOrder.set(group, sequence);
-	}
-	const merged = Array.from(byId.values(), function (row) {
-		const position = filePosition(row);
-		const group = position ? 'file:' + position.generation : 'logd';
-		return { row: row, position: position, group: groupOrder.get(group) };
+		if (!groups.has(group)) groups.set(group, groups.size);
+		return { row: row, position: position, group: groups.get(group) };
 	});
 	merged.sort(function (a, b) {
 		const ta = a.row._pollTimeMs ?? (a.row.timestamp || 0) * 1000;
@@ -93,7 +128,7 @@ function mergeById(entries, normalized, cap) {
 		if (a.position) return compareOffsets(a.position.offset, b.position.offset);
 		return (a.row.log_id || 0) - (b.row.log_id || 0);
 	});
-	return merged.slice(-cap).map(function (entry) {
+	return merged.map(function (entry) {
 		return entry.row;
 	});
 }
@@ -115,7 +150,7 @@ function applyFetchedEntries(entries, normalized, opts) {
 	const merge = paused || resumeMerge;
 
 	let next;
-	if (merge) next = mergeById(entries, normalized, cap);
+	if (merge) next = mergeById(entries, normalized, cap, !!(opts && opts.ignoreEvicted));
 	else if (!normalized || !normalized.length)
 		next = entries && entries.length ? entries.slice(-cap) : [];
 	else next = normalized.slice(-cap);

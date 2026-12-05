@@ -398,6 +398,38 @@ function testOrdinaryPaintRefreshesReusedIds() {
 	console.log('fwlive-view clear: ordinary paints refresh reused IDs before and after Clear OK');
 }
 
+function testEarlierArrivalsAfterClearAtCapacity() {
+	const h = loadFwliveView();
+	const v = h.view;
+	v.rowLimit = 3;
+	v.onClearEntriesClick();
+	const body = h.document.getElementById('fwlive-table').querySelector('tbody');
+	const batch = [logLine(10, '203.0.113.10'), logLine(20, '203.0.113.20'),
+		logLine(30, '203.0.113.30')];
+	applyPoll(v, batch);
+	v.renderRows(true);
+	const unchangedHead = body.childNodes[0];
+	const middle = { ...logLine(25, '198.51.100.25') };
+	batch.push(middle);
+	applyPoll(v, batch);
+	v.renderRows(false);
+	assert.strictEqual(body.childNodes[0], unchangedHead, 'newest row remains the head');
+	assert.ok(body.childNodes.some(row => row._fwliveRowKey.includes('198.51.100.25')),
+		'an interior replacement is painted without forcing');
+	const older = { ...logLine(5, '198.51.100.5') };
+	batch.push(older);
+	applyPoll(v, batch);
+	v.renderRows(false);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30']);
+	assert.ok(body.childNodes.some(row => row._fwliveRowKey.includes('198.51.100.5')),
+		'a newly received older timestamp survives the cap and is painted');
+	applyPoll(v, batch);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30'],
+		'repeated polls do not reinsert evicted events');
+	applyPoll(v, []);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30']);
+}
+
 function testClearDoesNotRepublishServerSummary() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -455,6 +487,7 @@ async function main() {
 	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
+	testEarlierArrivalsAfterClearAtCapacity();
 	testClearDoesNotRepublishServerSummary();
 	await testClearDuringInflightPoll();
 	console.log('fwlive-view clear-entries tests passed');
