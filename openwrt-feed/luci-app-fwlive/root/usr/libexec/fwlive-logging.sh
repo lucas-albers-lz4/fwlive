@@ -665,19 +665,22 @@ wan_log_baseline_read() {
 	_read_path="$1"
 	wan_log_legacy_baseline_exists && return 1
 	[ -f "$_read_path" ] && [ ! -L "$_read_path" ] || return 1
-	exec 8<"$_read_path" || return 1
-	IFS= read -r _read_format <&8 || { exec 8<&-; return 1; }
-	IFS= read -r _read_name <&8 || { exec 8<&-; return 1; }
-	IFS= read -r _read_network <&8 || { exec 8<&-; return 1; }
-	IFS= read -r _read_device <&8 || { exec 8<&-; return 1; }
-	IFS= read -r _read_section <&8 || { exec 8<&-; return 1; }
-	IFS= read -r _read_value <&8 || { exec 8<&-; return 1; }
-	if IFS= read -r _read_extra <&8; then
-		_read_extra_rc=0
-	else
-		_read_extra_rc=$?
-	fi
-	exec 8<&-
+	# A failed redirection on the special builtin exec can exit the shell,
+	# bypassing prerm's best-effort error handling. Keep the reads in this
+	# shell while letting a compound command report an open failure normally.
+	{
+		IFS= read -r _read_format <&8 || return 1
+		IFS= read -r _read_name <&8 || return 1
+		IFS= read -r _read_network <&8 || return 1
+		IFS= read -r _read_device <&8 || return 1
+		IFS= read -r _read_section <&8 || return 1
+		IFS= read -r _read_value <&8 || return 1
+		if IFS= read -r _read_extra <&8; then
+			_read_extra_rc=0
+		else
+			_read_extra_rc=$?
+		fi
+	} 8<"$_read_path" || return 1
 	if [ "$_read_extra_rc" -eq 0 ] || [ -n "$_read_extra" ]; then
 		return 1
 	fi
