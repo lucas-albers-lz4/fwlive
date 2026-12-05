@@ -648,6 +648,53 @@ fi
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "named section rename discarded marker"
 ok "renamed named UCI section fails closed"
 
+# Restore selection skips formatting in both the snapshot and fallback
+# lookups. Appends through subshells still reach this marker.
+for scan_mode in snapshot fallback; do
+	(
+		reset_anonymous 'lan wan'
+		if [ "$scan_mode" = fallback ]; then
+			# The fixture's UCI show quoting for this name rejects the scanner.
+			ZONE_NAME[lan]="l'an"
+		fi
+		seed_baseline
+		ZONE_LOG[wan]=3
+		WAN_ZONE_DIAGNOSTIC_JSON='"stale"'
+		json_escape() {
+			# Restore still prepares the selected zone's own error context.
+			payload=$(cat)
+			if [ "$payload" != '@zone[1]' ]; then
+				printf x >>"$WORK/restore-escapes-$scan_mode"
+			fi
+			printf '%s' "$payload"
+		}
+		restore_wan_log_baseline || die "$scan_mode restore did not complete"
+		[ "${ZONE_LOG[wan]}" = 2 ] || die "$scan_mode restore did not recover the log value"
+		[ ! -e "$WORK/restore-escapes-$scan_mode" ] || die "$scan_mode restore formatted diagnostics"
+		[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || die "$scan_mode restore kept stale diagnostics"
+	)
+done
+ok "restore skips per-zone diagnostic formatting on snapshot and fallback"
+
+# Status and no-WAN callers still receive an escaped, ordered list after a
+# selection-only caller used the same shell.
+(
+	reset_anonymous 'lan wan'
+	ZONE_NAME[lan]='l"an'
+	ZONE_NAME[wan]=outside
+	ZONE_NETWORK[wan]=outside
+	find_wan_zone_section_state
+	[ -z "$WAN_ZONE_FOUND" ] || die "missing WAN was selected"
+	[ "$(wan_zone_diagnostic_json)" = '["l\"an","outside"]' ] || die "default diagnostics lost escaping"
+	find_wan_zone_section_state selection_only
+	[ -z "$WAN_ZONE_FOUND" ] || die "selection-only lookup selected a missing WAN"
+	[ "$(wan_zone_diagnostic_json)" = '[]' ] || die "selection-only lookup kept stale diagnostics"
+	find_wan_zone_section_state
+	[ "$(no_wan_zone_error_json)" = '{"ok":false,"changed":false,"wan_zone":null,"error":"no_wan_zone","wan_zone_candidates":["l\"an","outside"]}' ] \
+		|| die "default lookup after selection-only lost the no-WAN candidate list"
+)
+ok "default lookup still produces ordered, escaped failure diagnostics"
+
 # A large ordinary configuration must not launch UCI for every zone when
 # selecting WAN and checking name uniqueness. The counter is file-backed since
 # the helper invokes UCI inside command substitutions.
@@ -705,8 +752,9 @@ uci() {
 		*) return 1 ;;
 	esac
 }
-find_wan_zone_section_state
+find_wan_zone_section_state selection_only
 [ "$WAN_ZONE_FOUND" = '@zone[1]' ] || die "stale selector returned after zone reorder: $WAN_ZONE_FOUND"
-ok "selection re-enumerates after candidate identity changes"
+[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || die "stale-snapshot fallback formatted diagnostics"
+ok "selection-only lookup re-enumerates after candidate identity changes"
 
 echo 'fwlive-logging zone-baseline tests passed'
