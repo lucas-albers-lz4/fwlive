@@ -173,6 +173,10 @@ return view.extend({
 	rpcPreferencesResolved: false,
 	entries: [],
 	filteredRowsCache: null,
+	bufferRowsCache: null,
+	/* A paint and a later poll may refer to different immutable entry arrays. */
+	lastPaintedEntries: null,
+	pausedEntries: null,
 	sessionSeen: null,
 	/* Recent identities follow poll recency, independently of session-new counts.
 	 * Clear snapshots them so counter-cache eviction cannot resurrect rows. */
@@ -1170,17 +1174,29 @@ return view.extend({
 
 	refreshBufferedRuleLabels() {
 		let changed = false;
-		for (let i = 0; i < this.entries.length; i++) {
-			const row = this.entries[i];
-			const label = this.resolveRuleLabel(row.rule_hint);
-			const target = this.resolveRuleTarget(row.rule_hint);
-			if (row.rule_label !== label) {
-				row.rule_label = label;
-				changed = true;
-			}
-			if (row.rule_target !== target) {
-				row.rule_target = target;
-				changed = true;
+		const populations = [this.entries];
+		if (this.lastPaintedEntries && this.lastPaintedEntries !== this.entries)
+			populations.push(this.lastPaintedEntries);
+		if (
+			this.pausedEntries &&
+			this.pausedEntries !== this.entries &&
+			this.pausedEntries !== this.lastPaintedEntries
+		)
+			populations.push(this.pausedEntries);
+		for (let p = 0; p < populations.length; p++) {
+			const entries = populations[p];
+			for (let i = 0; i < entries.length; i++) {
+				const row = entries[i];
+				const label = this.resolveRuleLabel(row.rule_hint);
+				const target = this.resolveRuleTarget(row.rule_hint);
+				if (row.rule_label !== label) {
+					row.rule_label = label;
+					changed = true;
+				}
+				if (row.rule_target !== target) {
+					row.rule_target = target;
+					changed = true;
+				}
 			}
 		}
 
@@ -1544,6 +1560,9 @@ return view.extend({
 
 	disposeView() {
 		this.viewDisposed = true;
+		this.lastPaintedEntries = null;
+		this.pausedEntries = null;
+		this.invalidateFilteredRows();
 		if (this.pollCoordinator) this.pollCoordinator.dispose();
 		if (this.renderScheduler) this.renderScheduler.dispose();
 		this.resolveGeneration = (this.resolveGeneration || 0) + 1;
@@ -1775,18 +1794,23 @@ return view.extend({
 	invalidateFilteredRows() {
 		/* Use after in-place edits: free-text query matching reads every row field. */
 		this.filteredRowsCache = null;
+		this.bufferRowsCache = null;
 	},
 
 	/* Internal shared result: consumers must treat the state and rows as read-only.
 	 * filteredRows() provides an array copy for callers that need to mutate it. */
-	filteredRowsState() {
+	filteredRowsState(bufferOnly) {
 		/* Poll ingest and limit trimming replace the array, even at equal length.
 		 * Rule-label edits invalidate explicitly because query matches all fields. */
 		const filters = this.readFilters();
 		const filterKey = JSON.stringify(filters);
 		const rowCap = this.displayRowCap();
-		const entries = this.entries;
-		const cached = this.filteredRowsCache;
+		const entries =
+			!bufferOnly && this.tablePaused && this.pausedEntries !== null
+				? this.pausedEntries
+				: this.entries;
+		const useBufferCache = !!bufferOnly && entries !== this.pausedEntries;
+		const cached = useBufferCache ? this.bufferRowsCache : this.filteredRowsCache;
 
 		if (
 			cached &&
@@ -1808,7 +1832,8 @@ return view.extend({
 			matchCount: matching.length,
 			rows: matching.slice(-rowCap).reverse()
 		};
-		this.filteredRowsCache = state;
+		if (useBufferCache) this.bufferRowsCache = state;
+		else this.filteredRowsCache = state;
 		return state;
 	},
 
@@ -1852,7 +1877,9 @@ return view.extend({
 		 * paused status can report matches beyond the display cap without rescanning. */
 		const state =
 			filtered && Array.isArray(filtered.rows) ? filtered : this.filteredRowsState();
-		const shown = this.tablePaused ? state.matchCount : state.rows.length;
+		const shown = this.tablePaused
+			? (this.pausedEntries !== null ? this.filteredRowsState(true) : state).matchCount
+			: state.rows.length;
 
 		if (this.pauseBufferLoading && stored === 0) return _('loading…') + suffix;
 
@@ -1993,6 +2020,9 @@ return view.extend({
 		this.updateStreamControlsUi();
 
 		if (!wasPaused && this.tablePaused) {
+			/* Freeze the population actually used by the last paint, not a poll
+			 * that may have completed while its animation frame was still queued. */
+			this.pausedEntries = this.lastPaintedEntries || [];
 			this.pauseBufferLoading = true;
 			this.updateStatus();
 			this.requestPoll()
@@ -2008,6 +2038,8 @@ return view.extend({
 		}
 
 		if (wasPaused && !this.tablePaused) {
+			this.pausedEntries = null;
+			this.bufferRowsCache = null;
 			this.pauseBufferLoading = false;
 			this.fillingBuffer = false;
 			this.followLive = true;
@@ -2037,6 +2069,8 @@ return view.extend({
 			if (key) this.clearedEntryKeys.add(key);
 		}
 		this.entries = [];
+		this.lastPaintedEntries = this.entries;
+		if (this.tablePaused) this.pausedEntries = this.entries;
 		this.expandedRowId = null;
 		this.lastBatchNewIdCount = 0;
 		this.fillingBuffer = false;
@@ -2443,6 +2477,7 @@ return view.extend({
 		}
 
 		this.ensureRenderScheduler().markRendered(rows);
+		if (!this.tablePaused) this.lastPaintedEntries = filtered.entries;
 
 		if (rows.length && this.rowTintEnabled() && !this.tintProbeDone) {
 			const runProbe = () => {
