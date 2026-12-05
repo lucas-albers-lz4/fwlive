@@ -314,7 +314,10 @@ map_uci_rule_targets() {
 		targets_add "$name" "$target"
 		[ -n "$_targets_overflow" ] && break
 		if [ -n "$slug" ] && [ "$slug" != "$name" ]; then
-			targets_add "$slug" "$target"
+			# Only attach an alias when the label map assigned it to this rule.
+			case "$OUT" in
+				*"\"$slug\":\"$name\""*) targets_add "$slug" "$target" ;;
+			esac
 		fi
 	done <<EOF
 $_uci_names
