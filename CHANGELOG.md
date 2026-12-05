@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Distinguish colliding shortened rule names in the sample summary (#1418).
+
 ## [v0.1.59] — 2026-12-03
 
 ### Fixed

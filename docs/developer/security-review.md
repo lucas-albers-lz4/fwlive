@@ -1,5 +1,16 @@
 # Security review state
 
+**2026-12-05 #1418 summary label collisions.** The generated filter still
+ranks complete rule keys and escapes serialized labels. When displayed rule
+labels collide, windows expose their earliest differing material within 64
+bytes. If windows still collide, all winners receive distinct rank suffixes;
+the suffix denotes the current ranking, not a persistent rule identifier.
+The 1 KiB summary guard and `textContent` rendering remain in place. This
+scoped shell-helper delta introduces no command interpretation or ACL change.
+Host proof: filter fixtures cover three colliding long keys, a short lookalike,
+counts, input-order independence and the summary bound. Full surface re-pass
+is deferred because this delta does not alter a trust boundary.
+
 **2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
 reports `legacy_baseline_present` when the snapshot guard detects the old
 unbound marker under the logging lock. LuCI uses a translated, fixed-path
