@@ -11,6 +11,19 @@ Host proof: filter fixtures cover three colliding long keys, a short lookalike,
 counts, input-order independence and the summary bound. Full surface re-pass
 is deferred because this delta does not alter a trust boundary.
 
+**2026-12-05 #1426 restore diagnostics.** The restore resolver asks for zone
+selection without formatting a candidate list. Both the snapshot and per-option
+lookups still run the same selection and freshness checks. Canonical validation,
+identity, commit, reload and marker checks remain. Status and no-WAN replies
+still use the existing JSON escaping and candidate order. Host tests cover
+both restore lookups, stale-snapshot fallback, and escaped diagnostics after
+selection-only calls. A 24.10.8 userspace fixture with a single capped x86 CPU
+exercised real UCI and flock with firewall reload stubbed. On the 25-zone
+fixture the median longest restore lock hold fell from 1.63 s to 0.57 s.
+An Enable contending with restore succeeded and preserved its fresh baseline
+in all three matched runs. Router timing remains unmeasured. This is a scoped
+shell-helper review.
+
 **2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
 reports a distinct mismatch only after a valid v2 marker is read and a unique
 current identity is captured. Failed optional name, network, or device reads
