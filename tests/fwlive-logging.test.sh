@@ -780,7 +780,7 @@ ok "find_wan_zone_section renamed zone with scalar/list WAN networks"
 uci() {
 	case "$*" in
 		'-q show firewall')
-			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='WAN'\n"
+			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='WAN'\nfirewall.@zone[0].network='wan'\n"
 			;;
 		'-q get firewall.@zone[0].name') printf 'WAN\n' ;;
 		'-q get firewall.@zone[0]') printf 'zone\n' ;;
@@ -855,7 +855,7 @@ ok "find_wan_zone_section defaults omitted name and network to section id"
 uci() {
 	case "$*" in
 		'-q show firewall')
-			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='first'\nfirewall.@zone[1]=zone\nfirewall.@zone[1].name='second'\n"
+			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='first'\nfirewall.@zone[0].network='wan'\nfirewall.@zone[1]=zone\nfirewall.@zone[1].name='second'\nfirewall.@zone[1].network='wan'\n"
 			;;
 		'-q get firewall.@zone[0].name') printf 'first\n' ;;
 		'-q get firewall.@zone[1].name') printf 'second\n' ;;

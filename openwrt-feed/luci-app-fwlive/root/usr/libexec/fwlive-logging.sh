@@ -281,6 +281,57 @@ wan_log_tracking_failed_json() {
 	wan_log_error_json "$_zone_json" rollback_tracking_failed
 }
 
+# Decode only the unambiguous subset of `uci show` used by ordinary
+# firewall configs. Anything else takes the original per-option UCI path:
+# in particular, never interpret shell quoting or line-spanning values.
+# Each output record is section|name|network; those fields cannot contain |.
+wan_log_scan_firewall() {
+	WAN_LOG_SCAN=$(printf '%s\n' "$1" | awk -v q="'" '
+		function value_decode(s,    p, part, out, sep) {
+			out = ""; sep = ""
+			while (length(s)) {
+				if (substr(s, 1, 1) != q) { bad = 1; return "" }
+				s = substr(s, 2); p = index(s, q)
+				if (!p) { bad = 1; return "" }
+				part = substr(s, 1, p - 1)
+				out = out sep part; sep = " "
+				s = substr(s, p + 1)
+				if (length(s)) {
+					if (substr(s, 1, 1) != " ") { bad = 1; return "" }
+					s = substr(s, 2)
+				}
+			}
+			return out
+		}
+		{
+			p = index($0, "=")
+			if (!p) { bad = 1; next }
+			key = substr($0, 1, p - 1); raw = substr($0, p + 1)
+			n = split(key, a, "[.]")
+			if ((n != 2 && n != 3) || a[1] != "firewall" ||
+			    (a[2] !~ /^[A-Za-z0-9_]+$/ && a[2] !~ /^@[A-Za-z0-9_]+\[[0-9]+\]$/) ||
+			    (n == 3 && a[3] !~ /^[A-Za-z0-9_]+$/)) { bad = 1; next }
+			if (n == 2) {
+				if (raw !~ /^[A-Za-z0-9_]+$/ || seen[a[2]]++) { bad = 1; next }
+				if (raw == "zone") { zones[++count] = a[2]; iszone[a[2]] = 1 }
+				next
+			}
+			if (option_seen[key]++) { bad = 1; next }
+			v = value_decode(raw)
+			if (!length(raw) || (a[3] == "name" || a[3] == "network") && v ~ /[|\t\r]/) { bad = 1; next }
+			if (a[3] == "name") names[a[2]] = v
+			if (a[3] == "network") networks[a[2]] = v
+		}
+		END {
+			if (bad) exit 2
+			for (i = 1; i <= count; i++) {
+				z = zones[i]
+				print z "|" names[z] "|" networks[z]
+			}
+		}' ) || return 1
+	return 0
+}
+
 find_wan_zone_section_state() {
 	# Match the first zone whose name is 'wan' or whose effective network list
 	# contains 'wan'/'wan6'. UCI defaults an omitted network option to the
@@ -293,6 +344,46 @@ find_wan_zone_section_state() {
 	WAN_ZONE_DIAGNOSTIC_JSON=''
 	WAN_ZONE_FOUND=''
 	_firewall_show=$(uci -q show firewall 2>/dev/null || true)
+	if wan_log_scan_firewall "$_firewall_show"; then
+		_scan_stale=0
+		while IFS='|' read -r zone _name _network || [ -n "$zone" ]; do
+			[ -n "$zone" ] || continue
+			_scan_name="$_name"
+			_scan_network="$_network"
+			[ -n "$_name" ] || _name="$zone"
+			_esc=$(printf '%s' "$_name" | json_escape)
+			[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON},"
+			WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON}\"${_esc}\""
+			[ -n "$_network" ] || _network="$_name"
+			_is_wan=0
+			[ "$_name" = wan ] && _is_wan=1
+			case " ${_network} " in
+				*' wan '*|*' wan6 '*) _is_wan=1 ;;
+			esac
+			if [ "$_is_wan" = 1 ]; then
+				_type=$(uci -q get "firewall.${zone}" 2>/dev/null || true)
+				if [ "$_type" != zone ]; then
+					_scan_stale=1
+					break
+				fi
+				_fresh_name=$(uci -q get "firewall.${zone}.name" 2>/dev/null || true)
+				_fresh_network=$(uci -q get "firewall.${zone}.network" 2>/dev/null || true)
+				if [ "$_fresh_name" != "$_scan_name" ] || [ "$_fresh_network" != "$_scan_network" ]; then
+					_scan_stale=1
+					break
+				fi
+				WAN_ZONE_FOUND="$zone"
+				return 0
+			fi
+		done <<EOF
+$WAN_LOG_SCAN
+EOF
+		[ "$_scan_stale" = 1 ] || return 0
+		# The ordinal or its bindings changed since the snapshot. Start the
+		# original per-option lookup from a fresh enumeration.
+		WAN_ZONE_DIAGNOSTIC_JSON=''
+		_firewall_show=$(uci -q show firewall 2>/dev/null || true)
+	fi
 	_zones=$(printf '%s\n' "$_firewall_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
 	# Line-wise here-doc (not an unquoted for-loop): @zone[N] is a glob
@@ -677,6 +768,23 @@ EOF
 wan_log_zone_name_unique() {
 	_unique_name="$1"
 	_unique_show=$(uci -q show firewall 2>/dev/null) || return 1
+	if wan_log_scan_firewall "$_unique_show"; then
+		_unique_count=0
+		while IFS='|' read -r _unique_zone _unique_candidate _unique_network || [ -n "$_unique_zone" ]; do
+			[ -n "$_unique_zone" ] || continue
+			if [ -z "$_unique_candidate" ]; then
+				case "$_unique_zone" in
+					@zone\[*\]) continue ;;
+					*) _unique_candidate="$_unique_zone" ;;
+				esac
+			fi
+			[ "$_unique_candidate" != "$_unique_name" ] || _unique_count=$((_unique_count + 1))
+		done <<EOF
+$WAN_LOG_SCAN
+EOF
+		[ "$_unique_count" -eq 1 ]
+		return $?
+	fi
 	_unique_zones=$(printf '%s\n' "$_unique_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
 	_unique_count=0
