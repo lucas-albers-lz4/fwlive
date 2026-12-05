@@ -962,7 +962,9 @@ maybe_snapshot_wan_log_baseline() {
 		# after the operator changed the already-off mask.
 		if [ "$#" -eq 1 ]; then
 			current=$(wan_zone_log_value "$zone")
-			[ "$WAN_LOG_BASELINE_VALUE" = "$current" ] || return 4
+			_baseline_mask=$(wan_filter_log_decimal "${WAN_LOG_BASELINE_VALUE:-0}") || return 4
+			_current_mask=$(wan_filter_log_decimal "${current:-0}") || return 4
+			[ "$_baseline_mask" = "$_current_mask" ] || return 4
 		fi
 		return 0
 	fi
