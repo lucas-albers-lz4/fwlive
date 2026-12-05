@@ -1,5 +1,14 @@
 # Security review state
 
+**2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
+can report a successful partial sample. The supervisor rechecks the selected
+source before passing that status through. Direct logd and failed reads retain
+their error paths. The reply adds numeric source metadata on successful
+byte-limited samples, and the view reuses its existing limited-fetch text.
+Host tests cover short files, complete windows, cap-limited windows,
+read refusal and the adaptive-on and adaptive-off reply paths. This is a scoped
+polling and UI delta.
+
 **2026-12-05 #1424 legacy delegated polling.** Feed preparation enables
 the legacy source selector in 23.05 and 24.10 packages. The app ACL and
 WAN write methods retain their separate scopes. The normal polling path
