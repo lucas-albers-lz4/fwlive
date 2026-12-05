@@ -165,11 +165,27 @@ guard against expanding timeout scope over the critical section. The QEMU
 security smoke instead checks the production behavior: a held lock returns
 `lock_failed` within the RPC's host-side safety bound.
 
+## Zone identity during compensation (#1444)
+
+`WanLogRollbackZoneIdentity.tla` complements the single-zone rollback-outcome
+model. It begins after a toggle has committed, with two zones carrying the same
+mask and both directions represented by the initial mask. A committed reorder
+can move the saved selector to the other zone while the generation stays valid.
+The guarded compensation writes only when the selector still identifies the
+original WAN zone and identity verification succeeds. When the guard cannot
+prove that binding, compensation leaves both masks intact.
+
+The `WanLogRollbackZoneIdentityValueOnly.cfg` negative control removes the
+identity guard. TLC must find a trace that violates `OtherZoneUnchanged`. The
+model treats identity verification and the compensation write as one action.
+The dash and BusyBox runtime fixtures cover actual UCI identity and command
+behavior. An external write between UCI calls is outside the model's scope.
+
 ## Repeatable TLC run
 
 `scripts/formal-tlc.sh` downloads the official TLA+ v1.7.4 tools jar and checks
 its pinned SHA-256 before running TLC with one worker. It runs the production
-models as passing checks and asserts that ten counterfactual configs still
+models as passing checks and asserts that eleven counterfactual configs still
 report their violations: ungated hostname disposal (`NoLateWrite`),
 whole-critical-section kill (`NoOrphanStaging`), value-only rollback ABA
 (`NoOverwriteForeignIntent`), rollback effectiveness with the fairness
@@ -177,8 +193,9 @@ conjunct removed (`RestoreLandsWithoutForeignCommit`, which TLC reports as an
 unnamed temporal-property violation), value-only rollback despite later intent
 (`NoRestoreAfterNewerIntent`) and incorrect restore values
 (`RestoreValueIsPrevious`) for both enable and disable primary directions,
+value-only rollback to a displaced zone selector (`OtherZoneUnchanged`),
 adaptive-cap unfair liveness (`Converges`), and the 500 cs clocked adaptive-cap
-arm (`Converges`, the #1241 flap). The ten configurations comprise seven
+arm (`Converges`, the #1241 flap). The eleven configurations comprise eight
 invariant counterexamples and three temporal-property counterexamples. No
 TLA+ tooling is included in the OpenWrt package. The unnamed temporal-failure
 check intentionally requires a simple

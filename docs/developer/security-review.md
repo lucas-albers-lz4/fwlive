@@ -202,9 +202,12 @@ fixtures, modeled shell helpers, hostname/poll sources and tests, tool pins,
 and the workflow gate. `scripts/formal-tlc.sh` and
 `scripts/formal-rollback-trace-replay.sh` are separate CI invocations; the
 default runner does not set `FWLIVE_TLC_REPLAY_CASES`. TLC uses one worker and
-the job has a 30-minute timeout. The exact current suite has 20 configs: ten
-passing models and ten expected counterexamples (seven invariant and three
-temporal-property violations), correcting older three-counterexample notes.
+the job has a 30-minute timeout. The suite runs eleven passing configurations
+and eleven expected counterexamples (eight invariants and three temporal
+properties). #1444 models the identity check across a committed zone reorder
+with two zones sharing a mask. Its negative control violates zone isolation
+when recovery checks only the value. This finite check abstracts the UCI write
+as a single action.
 The TLA+ v1.7.4 jar remains SHA-256 pinned. Host proof:
 `tests/formal-ci-paths.test.sh`, `tests/formal-tlc-tooling.test.sh`, and
 `tests/formal-rollback-trace-pilot.test.sh`; actual TLC 2.19 run passed all 20
