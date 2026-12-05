@@ -36,6 +36,17 @@ An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
 
+**2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
+can report a successful partial sample. The supervisor rechecks the selected
+source before passing that status through. Direct logd and failed reads retain
+their error paths. Successful byte-limited replies carry optional source
+metadata; older clients ignore it. The view keeps the general status text and
+gives the byte cap a separate translated diagnostic. A failed poll clears both
+truncation flags so the UI cannot describe a stale file cap as an adaptive
+limit. Host tests cover short files, complete windows, cap-limited windows,
+read refusal, adaptive-on/off replies and a capped sample followed by
+`log_read_failed`. This is scoped polling and UI proof.
+
 **2026-12-05 #1424 legacy delegated polling.** Feed preparation enables
 the legacy source selector in 23.05 and 24.10 packages. The app ACL and
 WAN write methods retain their separate scopes. The normal polling path

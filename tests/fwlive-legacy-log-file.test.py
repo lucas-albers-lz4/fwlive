@@ -37,10 +37,10 @@ export { cursor };
             base += ['-L', UCODE_LIB]
         base += ['-S', str(ADAPTER)]
 
-        def run(args, success=True, timeout=3):
+        def run(args, success=True, timeout=3, status=0):
             p = subprocess.run(base + args, env=env, capture_output=True, timeout=timeout)
             if success:
-                assert p.returncode == 0, (p.returncode, p.stderr)
+                assert p.returncode == status, (p.returncode, p.stderr)
                 return json.loads(p.stdout)
             assert p.returncode != 0 and not p.stdout, (p.returncode, p.stdout, p.stderr)
 
@@ -77,8 +77,15 @@ export { cursor };
         log.write_text('valid UTF-8: café ☀\n')
         assert run(['10'] + ident(log))['log'][0]['msg'] == 'valid UTF-8: café ☀'
         log.write_text('x' * 524288 + '\n' + entry)
-        bounded = run(['10'] + ident(log))['log']
+        bounded = run(['10'] + ident(log), status=3)['log']
         assert len(bounded) == 1 and bounded[0]['msg'] == 'DROP IN=wan SRC=1'
+
+        long_entry = entry.rstrip('\n') + ' PAD=' + 'x' * 700 + '\n'
+        log.write_text(long_entry * 2500)
+        signature = ident(log)
+        byte_limited = run(['2000'] + signature, status=3)['log']
+        assert 50 < len(byte_limited) < 2000
+        assert run(['50'] + signature)['log'] == byte_limited[-50:]
         # Do not allocate one object per newline in an attacker-controlled
         # suffix; only the requested last records are materialized.
         log.write_bytes(b'\n' * 524288)

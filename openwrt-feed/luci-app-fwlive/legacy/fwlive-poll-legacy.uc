@@ -167,9 +167,12 @@ function readAuthorized(series, lines, source) {
 
 	// The shell retains the result only on success. If the configured
 	// source changed during the read, discard the sample and retry.
-	if (result !== 0 || sprintf("%J", resolveAgain(series, source)) != expected)
+	if (result !== 0 && (source.kind != "file" || result !== 3))
 		exit(1);
-	exit(0);
+	if (sprintf("%J", resolveAgain(series, source)) != expected)
+		exit(1);
+	// A verified file worker can return 3 with a valid byte-limited sample.
+	exit(result);
 }
 
 if (ARGV[0] == "read")
