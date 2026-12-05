@@ -13,11 +13,16 @@ is deferred because this delta does not alter a trust boundary.
 
 **2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
 reports a distinct mismatch only after a valid v2 marker is read and a unique
-current identity is captured. Invalid or unreadable records and unavailable
-identities keep the generic error; legacy and already-on paths remain unchanged.
+current identity is captured. Failed optional name, network, or device reads
+require a successful section listing that confirms those options are absent;
+configured fields with failed reads and unsuccessful or ambiguous listings keep
+the generic error. This confirmation runs only on the mismatch path, not during
+restore. Invalid or unreadable records and unavailable identities also keep
+the generic error; legacy and already-on paths remain unchanged.
 The notice is translated static text through the existing text-node sink. Host
 zone-baseline and view tests cover refusal, marker preservation, generic and
-legacy errors, and the notice; no installed-router UI proof was run.
+legacy errors, and the notice; named and anonymous fixtures cover failed
+optional reads and genuinely absent fields. No installed-router UI proof was run.
 
 **2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
 reports `legacy_baseline_present` when the snapshot guard detects the old
