@@ -33,6 +33,17 @@ STUB
 cat >"$BIN/ping" <<'STUB'
 #!/bin/sh
 printf 'PING 198.51.100.2 (198.51.100.2): 56 data bytes\n'
+if [ "${FWLIVE_SLO_TEST_PING_WAIT:-0}" = 1 ]; then
+	sleep_pid=''
+	stop_ping() {
+		[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null || true
+		[ -z "$sleep_pid" ] || wait "$sleep_pid" 2>/dev/null || true
+		printf stopped >"$FWLIVE_SLO_TEST_PING_STOP_FILE"
+		exit 0
+	}
+	trap stop_ping TERM
+	while :; do /bin/sleep 30 & sleep_pid=$!; wait "$sleep_pid"; sleep_pid=''; done
+fi
 loss=${FWLIVE_SLO_TEST_PING_LOSS:-0}
 received=4
 [ "$loss" = 0 ] || received=3
@@ -62,6 +73,18 @@ if [ "${1:-}" = -s ]; then
 	exit 0
 fi
 printf '%s\n' "$*" >"$FWLIVE_SLO_TEST_ARGS_FILE"
+if [ "${FWLIVE_SLO_TEST_CLIENT_WAIT:-0}" = 1 ]; then
+	printf '%s\n' "$$" >"$FWLIVE_SLO_TEST_CLIENT_PID_FILE"
+	sleep_pid=''
+	stop_client() {
+		[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null || true
+		[ -z "$sleep_pid" ] || wait "$sleep_pid" 2>/dev/null || true
+		printf stopped >"$FWLIVE_SLO_TEST_CLIENT_STOP_FILE"
+		exit 143
+	}
+	trap stop_client TERM
+	while :; do /bin/sleep 30 & sleep_pid=$!; wait "$sleep_pid"; sleep_pid=''; done
+fi
 if [ "${FWLIVE_SLO_TEST_CLIENT_FAIL:-0}" = 1 ]; then
 	echo 'iperf3 client stub: connection failed' >&2
 	exit 1
@@ -97,6 +120,10 @@ else
 fi
 STUB
 cat >"$BIN/sleep" <<'STUB'
+if [ "${FWLIVE_SLO_TEST_STARTUP_WAIT:-0}" = 1 ] && [ "${1:-}" = 1 ]; then
+	printf started >"$FWLIVE_SLO_TEST_STARTUP_FILE"
+	exec /bin/sleep 30
+fi
 exit 0
 STUB
 chmod +x "$BIN"/*
@@ -133,6 +160,16 @@ grep -q -- '-P 4 -b 20000000000' "$WORK/iperf-args" || {
 }
 grep -q '^SLO_ARTIFACT name=iperf-client.json data_b64=' <<<"$output" || {
 	echo 'raw iperf client output was not retained' >&2
+	exit 1
+}
+grep -Eq 'generator_cpu_pct=[0-9]+([.][0-9]+)?' <<<"$output" || {
+	echo 'client timing wait did not produce a numeric generator CPU metric' >&2
+	exit 1
+}
+timing_b64=$(sed -n 's/^SLO_ARTIFACT name=iperf-time.txt data_b64=//p' <<<"$output")
+timing_text=$(printf '%s' "$timing_b64" | base64 -d)
+grep -Eq '^SLO_TIME user_s=[0-9.]+ sys_s=[0-9.]+ real_s=[0-9.]+' <<<"$timing_text" || {
+	echo 'client timing wait did not retain the SLO_TIME artifact' >&2
 	exit 1
 }
 
@@ -220,5 +257,137 @@ if env "${common_env[@]}" FWLIVE_SLO_TEST_PING_LOSS=25 \
 	echo 'standalone traffic helper returned success for an invalid sample' >&2
 	exit 1
 fi
+
+run_cancellation() {
+	local mode=$1 prefix="$WORK/cancel-$1" cancel_tmp cancel_start cancel_stop
+	local cancel_client_stopped cancel_server_stopped cancel_ping_stopped cancel_client_pid
+	local cancel_output cancel_stderr cancel_pid cancel_status cancel_started_ns cancel_elapsed_ms
+	cancel_tmp="$prefix-tmp"
+	mkdir -m 700 "$cancel_tmp"
+	cancel_start="$prefix-start"
+	cancel_stop="$prefix-stop"
+	cancel_client_stopped="$prefix-client-stopped"
+	cancel_server_stopped="$prefix-server-stopped"
+	cancel_ping_stopped="$prefix-ping-stopped"
+	cancel_client_pid="$prefix-client-pid"
+	cancel_output="$prefix-output"
+	cancel_stderr="$prefix-stderr"
+	setsid env "${common_env[@]}" TMPDIR="$cancel_tmp" \
+		FWLIVE_SLO_TEST_SERVER_WAIT=1 FWLIVE_SLO_TEST_SERVER_STOP_FILE="$cancel_server_stopped" \
+		FWLIVE_SLO_TEST_PING_WAIT=1 FWLIVE_SLO_TEST_PING_STOP_FILE="$cancel_ping_stopped" \
+		FWLIVE_SLO_TEST_CLIENT_WAIT=1 FWLIVE_SLO_TEST_CLIENT_PID_FILE="$cancel_client_pid" \
+		FWLIVE_SLO_TEST_CLIENT_STOP_FILE="$cancel_client_stopped" \
+		FWLIVE_SLO_TRAFFIC_START_FILE="$cancel_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$cancel_stop" \
+		"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
+		--label cancelled --duration 10 --ping-count 4 >"$cancel_output" 2>"$cancel_stderr" &
+	cancel_pid=$!
+	for _ in $(seq 1 100); do
+		[[ -s "$cancel_client_pid" ]] && break
+		sleep 0.05
+	done
+	[[ -s "$cancel_client_pid" ]] || {
+		cat "$cancel_stderr" >&2
+		echo "$mode cancellation fixture did not reach the client" >&2
+		return 1
+	}
+	cancel_started_ns=$(date +%s%N)
+	if [[ "$mode" = process-group ]]; then
+		kill -TERM -- "-$cancel_pid"
+	else
+		kill -TERM "$cancel_pid"
+	fi
+	set +e
+	wait "$cancel_pid"
+	cancel_status=$?
+	set -e
+	cancel_elapsed_ms=$(( ($(date +%s%N) - cancel_started_ns) / 1000000 ))
+	[[ "$cancel_status" = 143 ]] || {
+		cat "$cancel_stderr" >&2
+		echo "$mode cancellation status=$cancel_status want 143" >&2
+		return 1
+	}
+	(( cancel_elapsed_ms <= 3000 )) || {
+		echo "$mode cancellation was not prompt (${cancel_elapsed_ms}ms)" >&2
+		return 1
+	}
+	[[ -e "$cancel_start" && -e "$cancel_stop" ]] || {
+		echo "$mode cancellation did not complete the start/stop marker handshake" >&2
+		return 1
+	}
+	for stopped in "$cancel_client_stopped" "$cancel_server_stopped" "$cancel_ping_stopped"; do
+		[[ -s "$stopped" ]] || {
+			echo "$mode cancellation left an owned process running: $stopped" >&2
+			return 1
+		}
+	done
+	if grep -Eq '^(SLO_SAMPLE|SLO_ARTIFACT) ' "$cancel_output"; then
+		echo "$mode cancellation emitted a partial sample or artifact" >&2
+		return 1
+	fi
+	if grep -Eq 'wait:|No such file|unbound variable' "$cancel_stderr"; then
+		cat "$cancel_stderr" >&2
+		echo "$mode cancellation continued into sample processing after cleanup" >&2
+		return 1
+	fi
+	leftover_cancel_work=$(find "$cancel_tmp" -mindepth 1 -maxdepth 1 -type d -name 'fwlive-slo-traffic.*' -print -quit)
+	[[ -z "$leftover_cancel_work" ]] || {
+		echo "$mode cancellation left temporary work behind: $leftover_cancel_work" >&2
+		return 1
+	}
+}
+run_cancellation process-group
+run_cancellation helper-pid
+
+pre_tmp="$WORK/cancel-prestart-tmp"
+mkdir -m 700 "$pre_tmp"
+pre_start="$WORK/cancel-prestart-start"
+pre_stop="$WORK/cancel-prestart-stop"
+pre_started="$WORK/cancel-prestart-waiting"
+pre_server_stopped="$WORK/cancel-prestart-server-stopped"
+pre_output="$WORK/cancel-prestart-output"
+pre_stderr="$WORK/cancel-prestart-stderr"
+setsid env "${common_env[@]}" TMPDIR="$pre_tmp" \
+	FWLIVE_SLO_TEST_STARTUP_WAIT=1 FWLIVE_SLO_TEST_STARTUP_FILE="$pre_started" \
+	FWLIVE_SLO_TEST_SERVER_WAIT=1 FWLIVE_SLO_TEST_SERVER_STOP_FILE="$pre_server_stopped" \
+	FWLIVE_SLO_TRAFFIC_START_FILE="$pre_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$pre_stop" \
+	"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
+	--label prestart-cancelled --duration 10 --ping-count 4 >"$pre_output" 2>"$pre_stderr" &
+pre_pid=$!
+for _ in $(seq 1 100); do
+	[[ -s "$pre_started" ]] && break
+	sleep 0.05
+done
+[[ -s "$pre_started" ]] || {
+	cat "$pre_stderr" >&2
+	echo 'pre-start cancellation fixture did not reach its startup wait' >&2
+	exit 1
+}
+kill -TERM -- "-$pre_pid"
+set +e
+wait "$pre_pid"
+pre_status=$?
+set -e
+[[ "$pre_status" = 143 ]] || {
+	cat "$pre_stderr" >&2
+	echo "pre-start cancellation status=$pre_status want 143" >&2
+	exit 1
+}
+[[ ! -e "$pre_start" && ! -e "$pre_stop" ]] || {
+	echo 'pre-start cancellation created a sample marker before the sample started' >&2
+	exit 1
+}
+[[ -s "$pre_server_stopped" ]] || {
+	echo 'pre-start cancellation left the owned server running' >&2
+	exit 1
+}
+if grep -Eq '^(SLO_SAMPLE|SLO_ARTIFACT) ' "$pre_output"; then
+	echo 'pre-start cancellation emitted a sample or artifact' >&2
+	exit 1
+fi
+leftover_pre_work=$(find "$pre_tmp" -mindepth 1 -maxdepth 1 -type d -name 'fwlive-slo-traffic.*' -print -quit)
+[[ -z "$leftover_pre_work" ]] || {
+	echo "pre-start cancellation left temporary work behind: $leftover_pre_work" >&2
+	exit 1
+}
 
 echo 'qemu forwarding SLO traffic tests passed'
