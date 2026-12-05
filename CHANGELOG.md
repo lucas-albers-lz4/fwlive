@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
+- Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
 
 ### Changed
 - Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).

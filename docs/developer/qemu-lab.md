@@ -835,6 +835,13 @@ FWLIVE_SLO_REPORT_FILE=/tmp/fwlive-slo-adaptive-off.json \
   ./scripts/qemu-forwarding-slo-run.sh --adaptive off
 ```
 
+The traffic helper handles HUP, INT, and TERM by stopping the active sample,
+terminating its tracked iperf client, and cleaning up the owned server, ping,
+and temporary work. A TERM sent only to the helper also interrupts its wait for
+the client. The paired runner supplies its stop marker if helper setup fails
+before the sample starts; the helper does not create a stop marker for a
+sample that never started.
+
 Failed paired runs preserve their mode-700 temporary work directory and print
 its path on stderr, retaining completed samples and partial snapshots for
 diagnosis; copy the needed evidence, then remove that owned directory yourself.
