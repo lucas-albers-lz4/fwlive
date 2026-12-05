@@ -23,6 +23,23 @@ Host proof: filter fixtures cover three colliding long keys, a short lookalike,
 counts, input-order independence and the summary bound. Full surface re-pass
 is deferred because this delta does not alter a trust boundary.
 
+**2026-12-05 #1444 toggle rollback identity.** Mutating WAN toggles capture
+an operation-specific zone identity independently of the uninstall marker.
+They check it around forward staging and after commit; a detected pre-stage
+race aborts before writing, and a detected post-stage race aborts before commit
+using the existing uniquely-owned cleanup guard. Post-commit races prevent
+compensation. On reload failure, rollback requires the original
+selector still to match, pins and rechecks its canonical section, and verifies
+the restored value before logging success. Unavailable identity leaves the
+forward operation unchanged and makes rollback ineligible. The generation,
+pending-change and option-scoped staging guards remain. Host zone and native
+libuci scratch cases with stubbed reload cover Enable and Disable, same-value
+LAN displacement, and ordinary rollback; the lock and replay tests cover
+existing generation and staging behavior. This is a scoped shell-helper delta;
+no installed-router proof was run. Separate UCI commands still leave a narrow
+race with non-cooperating privileged writers; a full surface pass is deferred.
+Independent final-head review remains required.
+
 **2026-12-05 #1433 off-mask equivalence.** A valid current off mask and saved
 baseline with the same numeric value retry reload without rewriting UCI, even
 when their raw forms differ. The marker remains bound to its original raw
@@ -1351,6 +1368,7 @@ change. This scoped smoke review is not a full security audit.
 | Lab firewall helper — ping-rule family identity | 2026-10-17 | Scoped source + host fixture | #1312 tightens the IPv4 add guard to `log prefix "fwlive-ping "`, preserving exact family identity. The stubbed helper regression checks a v6-only chain still inserts IPv4; no live-router nft run. No shipped app/ACL change. |
 | Developer tooling — AST-grep gate | 2026-10-01 | Full source + scoped fresh proof | Pinned CLI/version, rules, invocation and generated/source paths inspected; configured baseline gate passed. Dynamic identifier/call children also require source/harness review. |
 | Shell helpers — **file modes and lock ownership** | 2026-10-01 | Full source + scoped fresh proof | Fresh host mode/directory/symlink checks and installed 0600 unprivileged denial. #1066 now rejects existing non-regular paths before append/open; dash and BusyBox host fixtures preserve missing/regular lock behavior. Privileged replacement races still rely on the protected directory; adaptive nonregular lock rejection is safe but setup skip remains silent (#1068). |
+| WAN toggle reload rollback identity | 2026-12-05 | Scoped source + host and native libuci proof | #1444 binds compensation to the operation identity, requires the original selector and pinned canonical ID to remain consistent, and retains generation and staged-delta guards. Failure and reorder are exercised with stubbed reload; non-cooperating UCI writes between checks remain a residual. No installed-router proof; full pass deferred. |
 | WAN logging lock wait and reload rollback | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1373: `restore_wan_zone_log` no longer forks `uci` for an unread `committed` value (which also clobbered the caller's global). Host: `tests/fwlive-logging.test.sh` restore stubs. Rollback remains option-scoped; lock/generation contract unchanged. The 2026-10-01 fault/race suites, TLC configurations, and artifact-only 24.10 held-lock proof remain the baseline. No installed ABA or scheduling-bound proof. |
 | Shell helpers — **uninstall baseline restore (`prerm`)** | 2026-10-01 | Full source + scoped fresh proof | Current hook/metadata matrix and fresh actual IPK/APK uninstall restoration on 24.10/25.12 passed; APK same-version reinstall preserves marker. PR #1114 preserves installed helpers through the manager transition; repaired same-version opkg reinstall passed twice on a disposable 24.10.8 guest with payload hashes, version and RPC checks. New APK transition proof remains unexecuted. |
 | Shell helpers — unreadable baseline in uninstall (`prerm`) | 2026-12-05 | Scoped delta + host proof | #1416: the extracted prerm and shipped helper under dash and BusyBox ash retain an unreadable regular marker, log the failure, release the lock, and exit successfully; the logger is captured by a test stub. Strict v2 parsing remains covered by host logging tests. No installed-router read-open failure was tested. Full surface pass deferred: this is a narrow open-failure handling change without evidence of a broader class gap. |
