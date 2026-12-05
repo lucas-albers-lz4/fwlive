@@ -1,5 +1,13 @@
 # Security review state
 
+**2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
+reports a distinct mismatch only after a valid v2 marker is read and a unique
+current identity is captured. Invalid or unreadable records and unavailable
+identities keep the generic error; legacy and already-on paths remain unchanged.
+The notice is translated static text through the existing text-node sink. Host
+zone-baseline and view tests cover refusal, marker preservation, generic and
+legacy errors, and the notice; no installed-router UI proof was run.
+
 **2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
 reports `legacy_baseline_present` when the snapshot guard detects the old
 unbound marker under the logging lock. LuCI uses a translated, fixed-path
@@ -11,7 +19,8 @@ generic error.
 
 Host proof: the zone-baseline fixture exercises legacy-only and coexisting
 markers, checks that Enable stages and commits no changes on refusal, and
-covers already-on success and generic identity mismatch. The view toggle
+covers already-on success and the then-generic identity mismatch (now distinct
+as of #1419). The view toggle
 fixture exercises the recovery notice and the generic notice. This scoped
 delta covers the guarded toggle and notice paths.
 
@@ -1251,6 +1260,7 @@ change. This scoped smoke review is not a full security audit.
 | QEMU validation — uninstall-smoke artifact identity | 2026-10-17 | Scoped source + host fixture | #1311 pins every reinstall to the caller artifact or one unambiguous architecture/version-cell artifact. A stale same-cell fixture is rejected, ambiguous discovery fails closed, and the test proves real `out/` artifacts remain unchanged. No live QEMU guest run. |
 | Frontend rendering sinks (`E()` string children) | 2026-12-03 | Scoped delta (full source pass 2026-10-01) | #1129: action label is static translated text; filter values remain array children. Recording harness and mocked Chromium role/name keyboard smoke passed; no installed guest or assistive-technology proof. #1414: the legacy baseline diagnostic uses a static translated path through the existing logging text notice. Host view toggle fixture passed. |
 | Shell helpers — legacy WAN baseline diagnostic | 2026-12-03 | Scoped source + host tests | #1414: mutating Enable distinguishes the unbound legacy marker under the existing lock and refuses before UCI staging. Host zone-baseline fixture covers legacy alone, both markers, already-on Enable and generic mismatch. |
+| Shell helpers and frontend — versioned baseline mismatch diagnostic | 2026-12-05 | Scoped delta + host proof | #1419: valid v2 record and captured unique identity mismatch produce the distinct notice before UCI staging; malformed/unreadable records and ambiguous identity remain generic, and legacy/already-on behavior remains. Static translated notice uses the existing text-node sink. Host zone-baseline and view tests; no installed-router UI proof. Full surface pass deferred: diagnostic-only delta with no new trust boundary or broader class evidence. |
 | Untrusted-input trace (log fields, PTR, URL hash, UCI) | 2026-10-01 | Full source + scoped fresh proof | Full source-to-sink trace across parser, view, chips, links, labels, caches and summaries. Host hostile-input checks passed; no new injection mechanism confirmed. Backend reply-size dependence remains an explicit limit. |
 | rpcd plugin + ACL scope | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1372: display-only UCI target overflow omits remaining suffixes and does not set `truncated`; that flag remains a rule-label cap. Host: `tests/fwlive-rules-map.test.js` `testRulesReplyByteBoundWithTargets`. No method, ACL, or session `log.read` change. The 2026-10-01 full input/output/method/tempfile/control review remains the baseline (matched real jshn on all three supported pins; #1059 resolver fixtures; 24.10 grant/all-six-deny/read-only and 25.12 read-only/all-six-deny; #1054 native `ubus -t 5`; #1053 GNU-timeout removal). Direct-helper residual retained. |
 | Shell helpers — injection and quoting | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1371: a hot sample never holds a previous warm/hot limit above `FWLIVE_ADAPTIVE_HOT_FLOOR`. Host: `tests/fwlive-adaptive-cap.test.sh` characterization including `hot-hold-warm-then-hot` and `hot-p0-warm-prior-above`. Log/PTR/UCI values remain data; no new interpolation. The 2026-10-01 quoting/injection proof remains the baseline (guest jsonfilter fixtures, installed nft pipeline on 24.10/25.12, native `ubus -t 5` on `poll`). |
