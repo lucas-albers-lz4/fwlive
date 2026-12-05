@@ -41,7 +41,8 @@ function renderCost(opts) {
 
 	/* Identities include event incarnation; forced paints handle other content edits. */
 	if (!count && !lastRenderedRowCount) return 0;
-	if (count === lastRenderedRowCount && headId === lastRenderedHeadId && !opts.visibleRowsChanged) return 0;
+	if (count === lastRenderedRowCount && headId === lastRenderedHeadId && !opts.visibleRowsChanged)
+		return 0;
 
 	/* Count changes must stay cheap so Limit/filter/trim updates remain paintable. */
 	if (count !== lastRenderedRowCount) return 1;
