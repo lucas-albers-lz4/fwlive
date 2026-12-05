@@ -925,12 +925,12 @@ echo "== 4/5 verify =="
 fail=0
 
 src_count=$(git ls-tree -r --name-only "HEAD:$PKG" | wc -l)
-# Count committed locale files under po/ excluding po/templates/, not a fixed
-# language-name list. An extra locale file raises src_count; subtracting only
-# three slots would still match while that directory remains in $OUT.
+# Count the committed files beneath the directories removed from the cut.
+# Include feed-only helpers and all locales outside po/templates.
 drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk '
 	BEGIN { n = 0 }
 	/^po\// && $0 !~ /^po\/templates\// { n++ }
+	/^legacy\// { n++ }
 	END { print n }
 ')
 if [ "$DROP_CSS" -eq 1 ]; then

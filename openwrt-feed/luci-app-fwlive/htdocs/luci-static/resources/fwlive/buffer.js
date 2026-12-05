@@ -26,6 +26,20 @@ function eventKey(row) {
 	return row && row.id != null ? String(row.id) : '';
 }
 
+// Legacy file IDs carry an observed file generation and byte offset. Inode
+// numbers are not chronological, so generation order comes from poll history.
+function filePosition(row) {
+	const m =
+		typeof row.id === 'string' &&
+		/^log:file:([0-9]+):([0-9]+):([0-9]+):(0|[1-9][0-9]*)$/.exec(row.id);
+	return m ? { generation: m[1] + ':' + m[2] + ':' + m[3], offset: m[4] } : null;
+}
+
+function compareOffsets(a, b) {
+	if (a.length !== b.length) return a.length - b.length;
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function mergeById(entries, normalized, cap) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
@@ -39,14 +53,24 @@ function mergeById(entries, normalized, cap) {
 	}
 	for (i = 0; i < normalized.length; i++) byId.set(eventKey(normalized[i]), normalized[i]);
 
-	const merged = Array.from(byId.values());
-	merged.sort(function (a, b) {
-		const ta = a._pollTimeMs ?? (a.timestamp || 0) * 1000;
-		const tb = b._pollTimeMs ?? (b.timestamp || 0) * 1000;
-		if (ta !== tb) return ta - tb;
-		return (a.log_id || 0) - (b.log_id || 0);
+	const groups = new Map();
+	const merged = Array.from(byId.values(), function (row) {
+		const position = filePosition(row);
+		const group = position ? 'file:' + position.generation : 'logd';
+		if (!groups.has(group)) groups.set(group, groups.size);
+		return { row: row, position: position, group: groups.get(group) };
 	});
-	return merged.slice(-cap);
+	merged.sort(function (a, b) {
+		const ta = a.row._pollTimeMs ?? (a.row.timestamp || 0) * 1000;
+		const tb = b.row._pollTimeMs ?? (b.row.timestamp || 0) * 1000;
+		if (ta !== tb) return ta - tb;
+		if (a.group !== b.group) return a.group - b.group;
+		if (a.position) return compareOffsets(a.position.offset, b.position.offset);
+		return (a.row.log_id || 0) - (b.row.log_id || 0);
+	});
+	return merged.slice(-cap).map(function (entry) {
+		return entry.row;
+	});
 }
 
 /**

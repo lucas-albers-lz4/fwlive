@@ -109,8 +109,14 @@ authorization service ends the poll. The legacy path checks the same session's
 CGI exec and exact command permissions. The 23.05 check includes the view's
 stat-based selection. The 24.10 check binds the approved stock wrapper to the
 active source and recognizes the packaged ubox logread provider. A custom
-wrapper or unrecognized provider leaves delegated polling denied. A failed
-wrapper verification command causes a retryable error. Packaged system executables are part of the privileged router substrate.
+wrapper or unrecognized provider leaves delegated polling denied. Failed
+verification commands cause a retryable error. The legacy check verifies
+package ownership, the known ubox release, and the selected executable.
+Where the same package version is present in the firmware's immutable
+`/rom` tree, it also compares the two executables. On a writable installation
+without that reference, the system executable and package records are trusted
+as root-managed inputs. The package records establish ownership. Verifying
+the executable bytes requires an immutable or signed reference.
 
 For a configured 24.10 log file, the reader uses UCI and verifies the selected
 regular file's identity again on the opened descriptor. It reads a bounded
