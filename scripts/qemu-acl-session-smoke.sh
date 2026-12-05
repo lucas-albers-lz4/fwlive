@@ -42,6 +42,12 @@ BACKUP_SHA256=""
 ORIGINAL_WAN_LOG=""
 TEST_LOG_ACL=/usr/share/rpcd/acl.d/fwlive-acl-test-log.json
 TEST_LOG_ACL_CREATED=0
+STOCK_ROLES="${FWLIVE_ACL_STOCK_ROLES:-0}"
+STOCK_EXPECT="${FWLIVE_ACL_STOCK_EXPECT:-allow}"
+SYSTEM_BACKUP=''
+SYSTEM_BACKUP_SHA256=''
+STOCK_LOG_FILE=''
+WORK_CGI=''
 
 die() {
 	echo "acl-session smoke FAIL: $*" >&2
@@ -77,6 +83,8 @@ Environment:
   OPENWRT_SSH_PORT   guest SSH port (default: 2222)
   OWRT_HOSTFWD_HTTP  guest LuCI HTTP port (default: 8080)
   FWLIVE_ACL_*       temporary usernames/password override (lab only)
+  FWLIVE_ACL_STOCK_ROLES=1  also test the stock System Log role and CGI
+  FWLIVE_ACL_STOCK_EXPECT=deny  reproduce the older pre-fix polling denial
 EOF
 }
 
@@ -107,6 +115,29 @@ cleanup_guest() {
 	local cleanup_failed=0
 	local restored_sha256=""
 	set +e
+	if [[ -n "$WORK_CGI" ]]; then
+		rm -f "$WORK_CGI" || cleanup_failed=1
+	fi
+	if [[ -n "$SYSTEM_BACKUP" ]]; then
+		ssh_guest 'uci revert system' >/dev/null 2>&1 || cleanup_failed=1
+		if ! ssh_guest "cp '$SYSTEM_BACKUP' /etc/config/system" >/dev/null 2>&1; then
+			cleanup_failed=1
+		elif [[ "$(guest_sha256 /etc/config/system)" != "$SYSTEM_BACKUP_SHA256" ]]; then
+			echo "acl-session smoke cleanup FAIL: restored system hash mismatch" >&2
+			cleanup_failed=1
+		fi
+		if [[ "$cleanup_failed" -eq 0 ]]; then
+			if [[ -n "$STOCK_LOG_FILE" ]]; then
+				ssh_guest "rm -f '$STOCK_LOG_FILE' '$STOCK_LOG_FILE.old'" >/dev/null 2>&1 || cleanup_failed=1
+			fi
+			if [[ "$cleanup_failed" -eq 0 ]]; then
+				ssh_guest "rm -f '$SYSTEM_BACKUP'" >/dev/null 2>&1 || cleanup_failed=1
+			fi
+			[[ "$cleanup_failed" -ne 0 ]] || ok 'guest system backup restored and hash verified'
+		else
+			echo "acl-session smoke cleanup FAIL: system backup retained at $SYSTEM_BACKUP" >&2
+		fi
+	fi
 	if [[ "$TEST_LOG_ACL_CREATED" -eq 1 ]]; then
 		ssh_guest "rm -f '$TEST_LOG_ACL'" >/dev/null 2>&1 || cleanup_failed=1
 	fi
@@ -189,7 +220,7 @@ add_login() {
 		*) die "unexpected rpcd login section: $section" ;;
 	esac
 	ssh_guest "uci set rpcd.$section.username='$username'; uci set rpcd.$section.password='$PASSWORD_HASH'"
-	if [[ "$role" == app || "$role" == both ]]; then
+	if [[ "$role" == app || "$role" == both || "$role" == stock-both || "$role" == partial-file || "$role" == partial-cgi ]]; then
 		ssh_guest "uci add_list rpcd.$section.read='luci-app-fwlive'"
 	else
 		# luci-base only: enough to prove the session is authenticated, while
@@ -202,16 +233,33 @@ add_login() {
 	if [[ "$role" == logs || "$role" == both ]]; then
 		ssh_guest "uci add_list rpcd.$section.read='fwlive-acl-test-log'"
 	fi
+	if [[ "$role" == stock-both ]]; then
+		ssh_guest "uci add_list rpcd.$section.read='luci-base'"
+	fi
+	if [[ "$role" == stock-logs || "$role" == stock-both ]]; then
+		ssh_guest "uci add_list rpcd.$section.read='luci-mod-status-logs'"
+	fi
+	if [[ "$role" == partial-file || "$role" == partial-cgi ]]; then
+		ssh_guest "uci add_list rpcd.$section.read='fwlive-acl-test-$role'"
+	fi
 }
 
 ssh_guest "set -C; cat > '$TEST_LOG_ACL'" <<'JSON'
-{"fwlive-acl-test-log":{"description":"Temporary fwlive smoke log grant","read":{"ubus":{"log":["read"]}}}}
+{"fwlive-acl-test-log":{"description":"Temporary fwlive smoke log grant","read":{"ubus":{"log":["read"]}}},"fwlive-acl-test-partial-file":{"description":"Temporary fwlive smoke command without CGI","read":{"file":{"/sbin/logread":["stat"],"/sbin/logread -e ^":["exec"],"/usr/sbin/logread":["stat"],"/usr/sbin/logread -e ^":["exec"],"/usr/libexec/syslog-wrapper":["exec"]},"ubus":{"file":["stat"]}}},"fwlive-acl-test-partial-cgi":{"description":"Temporary fwlive smoke CGI without command","read":{"cgi-io":["exec"]}}}
 JSON
 TEST_LOG_ACL_CREATED=1
 add_login "$GRANT_USER" app
 add_login "$DENY_USER" neither
 add_login "${GRANT_USER}-both" both
 add_login "${GRANT_USER}-logs" logs
+if [[ "$STOCK_ROLES" == 1 ]]; then
+	[[ "$STOCK_EXPECT" == allow || "$STOCK_EXPECT" == deny ]] || die "invalid FWLIVE_ACL_STOCK_EXPECT"
+	ssh_guest 'test -r /usr/share/rpcd/acl.d/luci-mod-status.json && test -x /www/cgi-bin/cgi-exec' || die 'stock System Log ACL and CGI are required'
+	add_login "${GRANT_USER}-stock" stock-both
+	add_login "${GRANT_USER}-stock-logs" stock-logs
+	add_login "${GRANT_USER}-partial-file" partial-file
+	add_login "${GRANT_USER}-partial-cgi" partial-cgi
+fi
 ssh_guest 'uci commit rpcd && /etc/init.d/rpcd restart'
 
 ubus_http_call() {
@@ -318,5 +366,103 @@ assert_denied "${GRANT_USER}-both: fwlive.enable_wan_logging" "$(call_fwlive "$B
 LOG_SID="$(login_session "${GRANT_USER}-logs")"
 assert_allowed "${GRANT_USER}-logs: log.read" "$(call_object "$LOG_SID" log read '{"lines":1,"stream":false}')"
 assert_denied "${GRANT_USER}-logs: fwlive.poll" "$(call_fwlive "$LOG_SID" poll)"
+
+# These sessions use the stock LuCI roles, not the synthetic raw-log ACL.
+# CGI is exercised as LuCI's fs.exec_direct does, including the session id and
+# exact command string; a role name or session.access check alone is weaker.
+if [[ "$STOCK_ROLES" == 1 ]]; then
+	STOCK_SID="$(login_session "${GRANT_USER}-stock")"
+	STOCK_LOG_SID="$(login_session "${GRANT_USER}-stock-logs")"
+	PARTIAL_FILE_SID="$(login_session "${GRANT_USER}-partial-file")"
+	PARTIAL_CGI_SID="$(login_session "${GRANT_USER}-partial-cgi")"
+	for partial_sid in "$PARTIAL_FILE_SID" "$PARTIAL_CGI_SID"; do
+		partial_poll="$(call_fwlive "$partial_sid" poll)"
+		jq -e '.result[0] == 0 and .result[1] == {log:[],error:"poll_access_denied"}' <<<"$partial_poll" >/dev/null || die 'partial stock capability must not authorize polling'
+	done
+	assert_denied "stock logs only: fwlive.poll" "$(call_fwlive "$STOCK_LOG_SID" poll)"
+	assert_denied "stock read roles: fwlive.enable_wan_logging" "$(call_fwlive "$STOCK_SID" enable_wan_logging)"
+	case "$RELEASE" in
+		23.05.*|24.10.*)
+			assert_denied "stock System Log role: log.read" "$(call_object "$STOCK_SID" log read '{"lines":1,"stream":false}')"
+			;;
+		25.12.*)
+			assert_allowed "stock System Log role: log.read" "$(call_object "$STOCK_SID" log read '{"lines":1,"stream":false}')"
+			;;
+	esac
+	case "$RELEASE" in
+		23.05.*)
+			if ssh_guest 'test -f /sbin/logread'; then STOCK_COMMAND='/sbin/logread -e ^'; else STOCK_COMMAND='/usr/sbin/logread -e ^'; fi
+			;;
+		24.10.*|25.12.*) STOCK_COMMAND='/usr/libexec/syslog-wrapper' ;;
+		*) die "stock System Log command is not specified for guest release $RELEASE" ;;
+	esac
+	cgi_log() {
+		curl -sS --connect-timeout 10 --max-time 30 -o "$WORK_CGI" -w '%{http_code}' \
+			--data-urlencode "sessionid=$1" --data-urlencode "command=$STOCK_COMMAND" \
+			--data 'stderr=0' "http://${HOST}:${HTTP_PORT}/cgi-bin/cgi-exec"
+	}
+	WORK_CGI="$(mktemp)"
+	LIVE_MARK="FWLIVE_ACL_LIVE_${RANDOM}${RANDOM}"
+	FILE_MARK="FWLIVE_ACL_FILE_${RANDOM}${RANDOM}"
+	ssh_guest "logger -t fwlive-acl-test '$LIVE_MARK: IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP'"
+	check_stock_poll() {
+		local expected="$1" excluded="${2:-}" result repeated first_identity next_identity
+		result="$(call_fwlive "$STOCK_SID" poll)"
+		if [[ "$STOCK_EXPECT" == deny ]]; then
+			jq -e '.result[0] == 0 and .result[1] == {log:[],error:"poll_access_denied"}' <<<"$result" >/dev/null || die 'stock session should reproduce pre-fix poll denial'
+		else
+			jq -e --arg mark "$expected" '.result[0] == 0 and ([.result[1].log[]?.msg | select(contains($mark))] | length > 0)' <<<"$result" >/dev/null || die "stock poll did not return authorized marker $expected: $result"
+			if [[ -n "$excluded" ]]; then
+				jq -e --arg mark "$excluded" '([.result[1].log[]?.msg | select(contains($mark))] | length == 0)' <<<"$result" >/dev/null || die "stock poll returned unauthorized source marker $excluded"
+			fi
+			first_identity="$(jq -cer --arg mark "$expected" '[.result[1].log[] | select(.msg | contains($mark)) | {id,time}] | select(length == 1 and .[0].id != null and .[0].time != null) | .[0]' <<<"$result")" || die 'fixture event lacks one stable id/time pair'
+			repeated="$(call_fwlive "$STOCK_SID" poll)"
+			next_identity="$(jq -cer --arg mark "$expected" '[.result[1].log[] | select(.msg | contains($mark)) | {id,time}] | select(length == 1) | .[0]' <<<"$repeated")" || die 'fixture event missing on repeated poll'
+			[[ "$first_identity" == "$next_identity" ]] || die 'fixture event identity or time changed across repeated polls'
+		fi
+	}
+	# In 24.10, switch only a disposable guest's log_file and restore the
+	# complete config with a verified backup even if a later assertion fails.
+	if [[ "$RELEASE" == 24.10.* ]]; then
+		[[ -z "$(ssh_guest 'uci -q changes system')" ]] || die 'guest has staged system changes'
+		SYSTEM_BACKUP_CANDIDATE="$(ssh_guest 'mktemp /tmp/fwlive-acl-system.XXXXXX')"
+		ssh_guest "cp /etc/config/system '$SYSTEM_BACKUP_CANDIDATE' && test -s '$SYSTEM_BACKUP_CANDIDATE'" || die 'cannot back up guest system config'
+		SYSTEM_BACKUP_SHA256="$(guest_sha256 "$SYSTEM_BACKUP_CANDIDATE")"
+		[[ "$SYSTEM_BACKUP_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || die 'invalid system backup hash'
+		SYSTEM_BACKUP="$SYSTEM_BACKUP_CANDIDATE"
+		STOCK_LOG_FILE="$(ssh_guest 'mktemp /tmp/fwlive-acl-log.XXXXXX')"
+		ssh_guest "test ! -e '$STOCK_LOG_FILE.missing' && test ! -L '$STOCK_LOG_FILE.missing'" || die 'temporary missing-file path already exists'
+		ssh_guest "uci set system.@system[0].log_file='$STOCK_LOG_FILE.missing'; uci commit system"
+	fi
+	[[ "$(cgi_log "$STOCK_SID")" == 200 ]] || die 'stock System Log CGI command failed'
+	grep -Fq "$LIVE_MARK" "$WORK_CGI" || die 'stock System Log did not expose the live marker'
+	[[ "$(cgi_log "$STOCK_LOG_SID")" == 200 ]] || die 'System Log-only session cannot run stock CGI'
+	grep -Fq "$LIVE_MARK" "$WORK_CGI" || die 'System Log-only CGI did not expose the live marker'
+	[[ "$(cgi_log "$GRANT_SID")" != 200 ]] || die 'app-only session unexpectedly ran stock System Log CGI'
+	[[ "$(cgi_log "$PARTIAL_FILE_SID")" != 200 ]] || die 'command-only session unexpectedly ran stock System Log CGI'
+	[[ "$(cgi_log "$PARTIAL_CGI_SID")" != 200 ]] || die 'CGI-only session unexpectedly ran stock System Log CGI'
+	check_stock_poll "$LIVE_MARK"
+	if [[ "$RELEASE" == 24.10.* ]]; then
+		ssh_guest "printf '%s\n' 'Sat Dec  5 00:00:01 2026 kern.warning kernel: $FILE_MARK: IN=wan OUT= SRC=192.0.2.11 DST=198.51.100.11 PROTO=TCP' > '$STOCK_LOG_FILE'; uci set system.@system[0].log_file='$STOCK_LOG_FILE'; uci commit system"
+		[[ "$(cgi_log "$STOCK_SID")" == 200 ]] || die 'stock System Log CGI failed with configured file'
+		grep -Fq "$FILE_MARK" "$WORK_CGI" || die 'configured file marker missing from stock System Log'
+		if grep -Fq "$LIVE_MARK" "$WORK_CGI"; then die 'stock System Log unexpectedly exposed live marker while file configured'; fi
+		check_stock_poll "$FILE_MARK" "$LIVE_MARK"
+		ssh_guest ": > '$STOCK_LOG_FILE'"
+		[[ "$(cgi_log "$STOCK_SID")" == 200 && ! -s "$WORK_CGI" ]] || die 'stock CGI did not honor an empty configured file'
+		EMPTY_POLL="$(call_fwlive "$STOCK_SID" poll)"
+		if [[ "$STOCK_EXPECT" == deny ]]; then
+			jq -e '.result[0] == 0 and .result[1] == {log:[],error:"poll_access_denied"}' <<<"$EMPTY_POLL" >/dev/null || die 'pre-fix empty-file poll should be denied'
+		else
+			jq -e '.result[0] == 0 and .result[1].log == [] and (.result[1] | has("error") | not)' <<<"$EMPTY_POLL" >/dev/null || die "empty configured file must yield an empty poll: $EMPTY_POLL"
+		fi
+		ROTATED_MARK="FWLIVE_ACL_ROTATED_${RANDOM}${RANDOM}"
+		ssh_guest "mv '$STOCK_LOG_FILE' '$STOCK_LOG_FILE.old'; printf '%s\n' 'Sat Dec  5 00:00:02 2026 kern.warning kernel: $ROTATED_MARK: IN=wan OUT= SRC=192.0.2.12 DST=198.51.100.12 PROTO=TCP' > '$STOCK_LOG_FILE'"
+		[[ "$(cgi_log "$STOCK_SID")" == 200 ]] || die 'stock CGI failed after log rotation'
+		grep -Fq "$ROTATED_MARK" "$WORK_CGI" || die 'stock CGI did not read rotated file'
+		check_stock_poll "$ROTATED_MARK" "$LIVE_MARK"
+	fi
+	ok 'stock System Log roles and source-specific polling verified'
+fi
 
 ok "authenticated session ACL boundary verified; cleanup will verify guest state"

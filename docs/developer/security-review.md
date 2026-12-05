@@ -1,5 +1,27 @@
 # Security review state
 
+**2026-12-05 #1424 legacy delegated polling.** Feed preparation enables
+the legacy source selector in 23.05 and 24.10 packages. The app ACL and
+WAN write methods retain their separate scopes. The normal polling path
+still requires `fwlive.poll` and `ubus log.read`. The compatibility path
+checks stock command permissions for the same session after an explicit
+raw-log denial. Unrecognized providers and modified wrappers are refused.
+The selector checks stock logd package ownership and version and compares
+against a matching firmware copy when available. Writable installations
+without that copy trust their installed root-managed package. The selected
+file identity is checked on the opened descriptor, and only a
+bounded suffix of complete records is sent through the shared filter. The
+file child has a native execution deadline. A changed source or read
+failure discards the sample.
+
+Host proof covers file limits, append and truncation during reads, malformed
+UTF-8, FIFO refusal and deadline, stable identities, and the view's
+Pause/Resume and Clear behavior. Stock OpenWrt userspace tests exercise actual
+CGI and HTTP RPC with separate role combinations on the three pinned release
+lines. The 24.10 tests include divergent sources, an empty configured file and
+rotation. This is scoped proof for the polling and payload delta. Full-pass
+gate deferred.
+
 **2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
 reports `legacy_baseline_present` when the snapshot guard detects the old
 unbound marker under the logging lock. LuCI uses a translated, fixed-path
