@@ -138,6 +138,10 @@ assert.strictEqual(core.normalizeEntry(ifaceAccept).action_raw, 'UNKNOWN');
 assert.strictEqual(luci.normalizeEntry(ifaceAccept).action, 'unknown');
 
 const uciRuleVerdictCases = [
+	...['Guest Drop Quiet:', 'Guest Allow Quiet:', 'Guest-Drop Quiet:'].map(prefix => ({
+		msg: `[14.8] ${prefix} IN=wan OUT= SRC=203.0.113.6 DST=192.168.1.1 PROTO=TCP`,
+		action: 'unknown', action_raw: 'UNKNOWN', rule_hint: prefix.slice(0, -1)
+	})),
 	{
 		msg: '[14.8] drop wan in: IN=wan OUT= SRC=203.0.113.6 DST=192.168.1.1 PROTO=TCP',
 		action: 'drop', action_raw: 'DROP', rule_hint: ''
