@@ -51,9 +51,12 @@ function orderOf(row) {
 }
 
 function newestByIngest(rows, cap) {
-	return rows.slice().sort(function (a, b) {
-		return orderOf(a) - orderOf(b);
-	}).slice(-cap);
+	return rows
+		.slice()
+		.sort(function (a, b) {
+			return orderOf(a) - orderOf(b);
+		})
+		.slice(-cap);
 }
 
 function mergeById(entries, normalized, cap, ignoreEvicted) {
@@ -62,7 +65,9 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 		/* Establish order before sorting, including for previously untracked rows. */
 		entries.forEach(orderOf);
 		const retained = new Set(newestByIngest(entries, cap));
-		return entries.filter(function (row) { return retained.has(row); });
+		return entries.filter(function (row) {
+			return retained.has(row);
+		});
 	}
 
 	const byId = new Map();
@@ -73,48 +78,103 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 			byId.set(eventKey(entries[i]), entries[i]);
 		}
 	}
-	const ordered = newestByIngest(Array.from(byId.values()), Number.MAX_SAFE_INTEGER);
+	let ordered = newestByIngest(Array.from(byId.values()), Number.MAX_SAFE_INTEGER);
 	const indexByKey = new Map();
-	ordered.forEach(function (row, index) { indexByKey.set(eventKey(row), index); });
-	let reorderedFile = false;
+	ordered.forEach(function (row, index) {
+		indexByKey.set(eventKey(row), index);
+	});
+	const history = [];
+	const historyKeys = new Set();
+	const anchors = new Set(ordered);
 	for (i = 0; i < normalized.length; i++) {
 		const row = normalized[i];
-		const previous = byId.get(eventKey(row));
-		/* A repeated poll must not reinsert an event evicted after Clear. */
-		if (!previous && ignoreEvicted && row._sessionNew === false) continue;
+		const key = eventKey(row);
+		const previous = byId.get(key);
+		/* Old observations can fill newly available capacity, but cannot
+		 * displace retained rows or events first seen in this poll. */
+		if (!previous && ignoreEvicted && row._previouslyObserved === true) {
+			if (!historyKeys.has(key)) {
+				historyKeys.add(key);
+				history.push(row);
+			}
+			continue;
+		}
 		if (previous) {
 			ingestOrder.set(row, orderOf(previous));
-			ordered[indexByKey.get(eventKey(row))] = row;
+			const index = indexByKey.get(key);
+			ordered[index] = row;
+			if (anchors.delete(previous)) anchors.add(row);
+			/* Rebuild file groups below using replacement row objects. */
 		} else {
-			const position = filePosition(row);
-			let insert = ordered.length;
-			const lastPosition = ordered.length ? filePosition(ordered[ordered.length - 1]) : null;
-			if (position && !(lastPosition && lastPosition.generation === position.generation &&
-				compareOffsets(lastPosition.offset, position.offset) < 0)) {
-				for (let j = 0; j < ordered.length; j++) {
-					const prior = filePosition(ordered[j]);
-					if (prior && prior.generation === position.generation) {
-						insert = j + 1;
-						if (compareOffsets(position.offset, prior.offset) < 0) {
-							insert = j;
-							break;
-						}
-					}
-				}
-			}
-			if (insert !== ordered.length) reorderedFile = true;
 			orderOf(row);
-			ordered.splice(insert, 0, row);
-			for (let j = insert; j < ordered.length; j++) indexByKey.set(eventKey(ordered[j]), j);
+			indexByKey.set(key, ordered.length);
+			ordered.push(row);
 		}
-		byId.set(eventKey(row), row);
+		byId.set(key, row);
 	}
-	/* Carry the merged ingest order onto replacement row objects. */
-	if (reorderedFile)
-		ordered.forEach(function (row) { ingestOrder.set(row, nextIngestOrder++); });
+	const historySlots = Math.max(0, cap - ordered.length);
+	const fill = historySlots ? history.slice(-historySlots) : [];
+	if (fill.length) ordered = fill.concat(ordered);
+	/* Keep the old positions as anchors, plus the first row of each new file
+	 * generation. Sort each generation once, then attach its other rows to
+	 * neighboring anchors. This preserves mixed-source placement without a
+	 * scan and splice for every configured-file row. */
+	const fileGroups = new Map();
+	ordered.forEach(function (row) {
+		const position = filePosition(row);
+		if (!position) return;
+		if (!fileGroups.has(position.generation)) fileGroups.set(position.generation, []);
+		const group = fileGroups.get(position.generation);
+		group.push({ row: row, offset: position.offset });
+	});
+	const before = new Map();
+	const after = new Map();
+	fileGroups.forEach(function (group) {
+		if (
+			!group.some(function (item) {
+				return anchors.has(item.row);
+			})
+		)
+			anchors.add(group[0].row);
+		group.sort(function (a, b) {
+			return compareOffsets(a.offset, b.offset);
+		});
+		let pending = [];
+		let lastAnchor = null;
+		group.forEach(function (item) {
+			if (anchors.has(item.row)) {
+				if (pending.length) before.set(item.row, pending);
+				pending = [];
+				lastAnchor = item.row;
+			} else pending.push(item.row);
+		});
+		if (pending.length) after.set(lastAnchor, pending);
+	});
+	const arranged = [];
+	ordered.forEach(function (row) {
+		if (filePosition(row) && !anchors.has(row)) return;
+		if (before.has(row)) arranged.push.apply(arranged, before.get(row));
+		arranged.push(row);
+		if (after.has(row)) arranged.push.apply(arranged, after.get(row));
+	});
+	if (
+		fill.length ||
+		arranged.some(function (row, index) {
+			return row !== ordered[index];
+		})
+	) {
+		/* Historical fills remain the first candidates for future eviction. */
+		const filled = new Set(fill);
+		fill.forEach(function (row) {
+			ingestOrder.set(row, nextIngestOrder++);
+		});
+		arranged.forEach(function (row) {
+			if (!filled.has(row)) ingestOrder.set(row, nextIngestOrder++);
+		});
+	}
 
 	const groups = new Map();
-	const merged = ordered.slice(-cap).map(function (row) {
+	const merged = arranged.slice(-cap).map(function (row) {
 		const position = filePosition(row);
 		const group = position ? 'file:' + position.generation : 'logd';
 		if (!groups.has(group)) groups.set(group, groups.size);

@@ -77,9 +77,11 @@ function createScheduler(options) {
 		const cost = renderCost({
 			visibleRowCount: rows.length,
 			visibleHeadId: rows.length ? rowIdentity(rows[0]) : '',
-			visibleRowsChanged: rows.length === lastRenderedIds.length && rows.some(function (row, i) {
-				return rowIdentity(row) !== lastRenderedIds[i];
-			}),
+			visibleRowsChanged:
+				rows.length === lastRenderedIds.length &&
+				rows.some(function (row, i) {
+					return rowIdentity(row) !== lastRenderedIds[i];
+				}),
 			lastRenderedRowCount: lastRenderedRowCount,
 			lastRenderedHeadId: lastRenderedIds.length ? lastRenderedIds[0] : '',
 			lastBatchNewIdCount: lastBatchNewIdCount

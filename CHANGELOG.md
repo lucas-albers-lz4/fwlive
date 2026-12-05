@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Keep new events visible after Clear when log timestamps arrive out of order (#1430).
+- Keep configured-file lookback from displacing retained events and distinguish observed truncation from intact-file history (#1438).
 - Show when the configured System Log file reaches the polling byte limit (#1428).
 - Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).

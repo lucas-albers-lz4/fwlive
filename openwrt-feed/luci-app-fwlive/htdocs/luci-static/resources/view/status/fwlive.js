@@ -1196,6 +1196,8 @@ return view.extend({
 	normalizePollBatch(raw) {
 		const normalized = [];
 		const seen = new Set();
+		/* Snapshot before touching keys: this poll must not evict its own overlap. */
+		const previousKeys = this.clearedEntryKeys ? new Set(this.recentEntryKeys || []) : null;
 		let pollNew = 0;
 
 		for (let i = 0; i < raw.length; i++) {
@@ -1217,7 +1219,10 @@ return view.extend({
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			const sessionNew = this.rememberSessionEvent(clearKey);
-			Object.defineProperty(row, '_sessionNew', { value: sessionNew });
+			if (previousKeys)
+				Object.defineProperty(row, '_previouslyObserved', {
+					value: previousKeys.has(clearKey)
+				});
 			if (sessionNew) pollNew++;
 			normalized.push(row);
 		}
