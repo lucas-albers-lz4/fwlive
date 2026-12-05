@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Reduce the CPU time needed to scan packet fields during live polling (#1434).
+
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 
