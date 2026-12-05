@@ -297,8 +297,8 @@ EOF
 	fi
 }
 
-# Reuse the captured UCI records after nft enrichment. Target truncation must
-# neither consume rule-label space nor stop the labeled/unlabeled nft passes.
+# Reuse captured UCI records after nft enrichment, so target byte overflow
+# cannot consume rule-label space or interrupt the labeled/unlabeled passes.
 map_uci_rule_targets() {
 	_targets_overflow=''
 	# A truncated name walk cannot prove that a later rule has the same name.
@@ -332,7 +332,11 @@ map_uci_rule_targets() {
 		END {
 			for (i = 1; i <= count; i++) {
 				name = order[i]
-				if (!invalid[name]) print name "\t" slugs[name] "\t" values[name]
+				if (invalid[name]) continue
+				alias = slugs[name]
+				# A folded key must not mask an ambiguous exact UCI name.
+				if ((alias in invalid) && invalid[alias]) alias = ""
+				print name "\t" alias "\t" values[name]
 			}
 		}
 	'); then
