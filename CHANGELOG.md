@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
 
+### Changed
+- Reduce firewall configuration reads when restoring a WAN logging baseline (#1417).
+
 ## [v0.1.59] — 2026-12-03
 
 ### Fixed

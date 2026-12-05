@@ -105,6 +105,8 @@ fixture_emit_zone_show() {
 		selector=$(fixture_selector "$logical") || return 1
 		printf 'firewall.%s=zone\n' "$selector"
 		printf "firewall.%s.name='%s'\n" "$selector" "${ZONE_NAME[$logical]}"
+		[ -z "${ZONE_NETWORK[$logical]}" ] || printf "firewall.%s.network='%s'\n" "$selector" "${ZONE_NETWORK[$logical]}"
+		[ -z "${ZONE_DEVICE[$logical]}" ] || printf "firewall.%s.device='%s'\n" "$selector" "${ZONE_DEVICE[$logical]}"
 	done
 }
 
@@ -645,5 +647,66 @@ fi
 [ "${ZONE_LOG[wan]}" = 1 ] || die "named section rename changed WAN log"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "named section rename discarded marker"
 ok "renamed named UCI section fails closed"
+
+# A large ordinary configuration must not launch UCI for every zone when
+# selecting WAN and checking name uniqueness. The counter is file-backed since
+# the helper invokes UCI inside command substitutions.
+CALL_FILE="$WORK/calls"
+: >"$CALL_FILE"
+uci() {
+	printf '.\n' >>"$CALL_FILE"
+	case "$*" in
+		'-q show firewall')
+			for ((i = 0; i < 24; i++)); do
+				printf "firewall.@zone[%s]=zone\nfirewall.@zone[%s].name='lan%s'\n" "$i" "$i" "$i"
+			done
+			printf "firewall.@zone[24]=zone\nfirewall.@zone[24].name='internet'\nfirewall.@zone[24].network='wan' 'wan6'\n"
+			;;
+		'-q get firewall.@zone[24]') printf 'zone\n' ;;
+		'-q get firewall.@zone[24].name') printf 'internet\n' ;;
+		'-q get firewall.@zone[24].network') printf 'wan wan6\n' ;;
+		*) return 1 ;;
+	esac
+}
+find_wan_zone_section_state
+[ "$WAN_ZONE_FOUND" = '@zone[24]' ] || die "large scan did not select the WAN zone"
+wan_log_zone_name_unique internet || die "large scan rejected a unique name"
+[ "$(wc -l <"$CALL_FILE")" -eq 5 ] || die "large scan exceeded five UCI calls"
+# Shell-escaped values and line-spanning values must not be decoded by the
+# fast path; the existing per-option UCI path handles them instead.
+if wan_log_scan_firewall "firewall.foo=zone
+firewall.foo.name='a'\\''b'"; then
+	die "scan accepted shell-escaped UCI quoting"
+fi
+if wan_log_scan_firewall "firewall.foo=zone
+firewall.foo.name='a
+firewall.bar=zone
+b'"; then
+	die "scan accepted a line-spanning UCI value"
+fi
+ok "25-zone selection and uniqueness use five UCI calls; unsafe encodings fall back"
+
+# The selector can move to a different zone between enumeration and the
+# fresh candidate reads. A second enumeration must select the new ordinal.
+SCAN_SHOW_FILE="$WORK/scan-show"
+: >"$SCAN_SHOW_FILE"
+uci() {
+	case "$*" in
+		'-q show firewall')
+			if [ ! -s "$SCAN_SHOW_FILE" ]; then
+				printf x >"$SCAN_SHOW_FILE"
+				printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+			else
+				printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='lan'\nfirewall.@zone[0].network='lan'\nfirewall.@zone[1]=zone\nfirewall.@zone[1].name='wan'\nfirewall.@zone[1].network='wan'\n"
+			fi ;;
+		'-q get firewall.@zone[0]'|'-q get firewall.@zone[1]') printf 'zone\n' ;;
+		'-q get firewall.@zone[0].name'|'-q get firewall.@zone[0].network') printf 'lan\n' ;;
+		'-q get firewall.@zone[1].name'|'-q get firewall.@zone[1].network') printf 'wan\n' ;;
+		*) return 1 ;;
+	esac
+}
+find_wan_zone_section_state
+[ "$WAN_ZONE_FOUND" = '@zone[1]' ] || die "stale selector returned after zone reorder: $WAN_ZONE_FOUND"
+ok "selection re-enumerates after candidate identity changes"
 
 echo 'fwlive-logging zone-baseline tests passed'
