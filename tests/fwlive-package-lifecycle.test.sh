@@ -452,7 +452,10 @@ test_unreadable_baseline_prerm() {
 	local -a run_as=() shell_cmd=()
 	mkdir -p "$fixture/state"
 	chmod 755 "$WORK" "$fixture"
-	chmod 777 "$fixture/state"
+	if [ "$(id -u)" -eq 0 ]; then
+		chown 65534:65534 "$fixture/state"
+	fi
+	chmod 700 "$fixture/state"
 	printf 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth0\nwan\n2\n' >"$fixture/state/baseline"
 	chmod 000 "$fixture/state/baseline"
 	if [ "$(id -u)" -eq 0 ]; then
