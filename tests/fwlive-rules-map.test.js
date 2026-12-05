@@ -1391,6 +1391,9 @@ firewall.@rule[4].name='weird-tgt'
 firewall.@rule[4].target='reject with tcp reset'
 firewall.@rule[5].name='bad-semi'
 firewall.@rule[5].target='DROP;id'
+firewall.@rule[6].name='QuietGuest'
+firewall.@rule[7].name='QUIETGUEST'
+firewall.@rule[7].target='DROP'
 firewall.allow-ssh=rule
 firewall.allow-ssh.name='Allow-SSH'
 firewall.allow-ssh.target='ACCEPT'
@@ -1413,6 +1416,9 @@ fi
 			assert.equal(res.rules['Kids-Bedtime'], 'Kids-Bedtime');
 			assert.equal(res.rules['no-target'], 'no-target');
 			assert.equal(res.targets['no-target'], undefined, `[${shell}] missing target omitted`);
+			assert.equal(res.rules.quietguest, 'QuietGuest');
+			assert.equal(res.targets.quietguest, undefined, `[${shell}] alias must not inherit another rule's target`);
+			assert.equal(res.targets.QUIETGUEST, 'DROP');
 			assert.equal(res.targets['empty-tgt'], undefined, `[${shell}] empty target omitted`);
 			assert.equal(res.rules['weird-tgt'], 'weird-tgt');
 			assert.equal(res.targets['weird-tgt'], undefined, `[${shell}] is_uci_style_name rejects spaced target`);
