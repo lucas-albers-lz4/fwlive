@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
 
 ## [v0.1.59] — 2026-12-03
 
