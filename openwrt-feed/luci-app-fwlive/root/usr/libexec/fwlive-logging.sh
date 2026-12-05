@@ -332,13 +332,19 @@ wan_log_scan_firewall() {
 	return 0
 }
 
+wan_log_append_zone_diagnostic() {
+	_wan_diagnostic_name=$(printf '%s' "$1" | json_escape)
+	[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON},"
+	WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON}\"${_wan_diagnostic_name}\""
+}
+
 find_wan_zone_section_state() {
 	# Match the first zone whose name is 'wan' or whose effective network list
 	# contains 'wan'/'wan6'. UCI defaults an omitted network option to the
 	# section name, so a renamed zone such as internet with network=wan is
 	# supported while a fully renamed zone remains an explicit no-WAN result.
 	# The diagnostic list is reset on every lookup and records zone names for
-	# no_wan_zone callers; it is JSON-escaped before it reaches a reply.
+	# no_wan_zone callers. Selection-only lookups skip JSON formatting.
 	# uci missing / no wan zone is empty, not fatal. pipefail + set -e
 	# cannot apply to this pipeline.
 	WAN_ZONE_DIAGNOSTIC_JSON=''
@@ -351,9 +357,9 @@ find_wan_zone_section_state() {
 			_scan_name="$_name"
 			_scan_network="$_network"
 			[ -n "$_name" ] || _name="$zone"
-			_esc=$(printf '%s' "$_name" | json_escape)
-			[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON},"
-			WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON}\"${_esc}\""
+			if [ "${1-}" != selection_only ]; then
+				wan_log_append_zone_diagnostic "$_name"
+			fi
 			[ -n "$_network" ] || _network="$_name"
 			_is_wan=0
 			[ "$_name" = wan ] && _is_wan=1
@@ -407,12 +413,9 @@ EOF
 		# UCI permits a zone section without an explicit name. In that case
 		# the section id is the effective zone name for omitted network lists.
 		[ -n "$_name" ] || _name="$zone"
-		[ -n "$_name" ] && _zone_label="$_name" || _zone_label="$zone"
-		_esc=$(printf '%s' "$_zone_label" | json_escape)
-		if [ -n "$WAN_ZONE_DIAGNOSTIC_JSON" ]; then
-			WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON},"
+		if [ "${1-}" != selection_only ]; then
+			wan_log_append_zone_diagnostic "$_name"
 		fi
-		WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON}\"${_esc}\""
 
 		# uci -q get exits 1 on a missing section. Capture with || true so
 		# set -e cannot abort inside "$(…)" before || continue.
@@ -871,7 +874,7 @@ wan_log_baseline_identity_matches_capture() {
 }
 
 wan_log_resolve_baseline_restore_zone() {
-	find_wan_zone_section_state
+	find_wan_zone_section_state selection_only
 	_baseline_zone="$WAN_ZONE_FOUND"
 	[ -n "$_baseline_zone" ] || return 1
 	wan_log_baseline_identity_matches_zone "$_baseline_zone" || return 1
@@ -885,7 +888,7 @@ wan_log_resolve_baseline_restore_zone() {
 			# selector lookup and `uci -X show`, this catches a cfg id for a
 			# different zone before any read or write can use it.
 			wan_log_baseline_identity_matches_zone "$_baseline_write_id" 1 || return 1
-			find_wan_zone_section_state
+			find_wan_zone_section_state selection_only
 			_baseline_after_zone="$WAN_ZONE_FOUND"
 			[ -n "$_baseline_after_zone" ] || return 1
 			wan_log_baseline_identity_matches_zone "$_baseline_after_zone" || return 1
