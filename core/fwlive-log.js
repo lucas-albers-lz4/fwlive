@@ -173,7 +173,15 @@ function isClassifyActionWord(token) {
 /** Drop parseRuleHint prefix so hyphenated UCI names (Allow-Ping) are not verdicts. */
 function messageForDetectAction(message) {
 	let msg = normalizeNetfilterMessage(message || '').trim();
+	const nativeTimestamp = /^\[\s*[\d.]+\]\s*/.test(msg);
 	msg = msg.replace(/^\[\s*[\d.]+\]\s*/, '');
+
+	/* A native multiword nft prefix is a name unless it starts with a verdict. */
+	if (nativeTimestamp) {
+		const nativePrefix = msg.match(/^([A-Za-z0-9_.-]+)(?:[ \t]+[A-Za-z0-9_.-]+)+(?:[ \t]+|:+[ \t]*)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);
+		if (nativePrefix && !isClassifyActionWord(nativePrefix[1]))
+			return msg.slice(nativePrefix[0].length);
+	}
 
 	if (/^fw4:\s*/i.test(msg))
 		msg = msg.replace(/^fw4:\s*/i, '');

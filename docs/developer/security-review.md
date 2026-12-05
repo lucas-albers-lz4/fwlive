@@ -2784,3 +2784,13 @@ or publication trust boundary was introduced; the focused review checked the
 existing key ignores, pinned workflow actions, and secret wiring. Full
 security-surface re-pass deferred because the change adds only a host test and
 its evidence record. Independent review and CI belong to the PR record.
+
+### Native multiword prefix verdict detection (issue #1431)
+
+For timestamped native nft prefixes, the classifier skips a multiword name
+before scanning for verdict words, unless its first token is itself a verdict.
+The generated AWK classifier follows the same rule. This changes neither input
+admission boundaries nor shell invocation; prefix text remains data. Host
+parser parity and shell summary fixtures cover embedded words and existing fw4
+and verdict-first forms. The full-pass gate is not triggered by this delta;
+independent final-head review remains due.
