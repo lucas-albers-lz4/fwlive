@@ -149,6 +149,7 @@ jobs:
             fi
 
             FWLIVE_REQUIRE_PACKAGE=1 \
+              FWLIVE_PAYLOAD_RELEASE="$version_label" \
               FWLIVE_PACKAGE_FORMAT="$package_format" \
               FWLIVE_PACKAGE="$package" \
               FWLIVE_PAYLOAD_DIR="$payload_dir" \

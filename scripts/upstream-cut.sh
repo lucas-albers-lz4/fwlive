@@ -170,6 +170,10 @@ echo "== 3/5 rewrite monorepo-relative references =="
 sed -i 's|include $(TOPDIR)/feeds/luci/luci.mk|include ../../luci.mk|' \
 	"$OUT/Makefile"
 
+# The older fwlive feed owns the optional legacy package preparation.
+rm -rf "$OUT/legacy"
+sed -i '/^-include \.\/legacy\/prepare\.mk$/d' "$OUT/Makefile"
+
 # Drop the monorepo feed-wiring header comment — it references files that do
 # not exist in the luci tree (openwrt-feed/README.md, feeds.conf.example).
 # Keep the SPDX line; real luci apps start clean from there.
