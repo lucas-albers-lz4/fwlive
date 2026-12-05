@@ -187,6 +187,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'baseline_identity_mismatch' },
+		'The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'baseline_snapshot_failed' },
 		'Could not snapshot the current logging state.',
 		false

@@ -708,8 +708,12 @@ wan_log_baseline_read() {
 
 wan_log_baseline_identity_matches_zone() {
 	_baseline_zone="$1"
-	_ignore_section="${2:-0}"
 	wan_log_zone_identity_capture "$_baseline_zone" || return 1
+	wan_log_baseline_identity_matches_capture "${2:-0}"
+}
+
+wan_log_baseline_identity_matches_capture() {
+	_ignore_section="${1:-0}"
 	[ "$WAN_LOG_ZONE_IDENTITY_NAME" = "$WAN_LOG_BASELINE_NAME" ] \
 		&& [ "$WAN_LOG_ZONE_IDENTITY_NETWORK" = "$WAN_LOG_BASELINE_NETWORK" ] \
 		&& [ "$WAN_LOG_ZONE_IDENTITY_DEVICE" = "$WAN_LOG_BASELINE_DEVICE" ] \
@@ -783,7 +787,8 @@ wan_log_baseline_marker_matches_expected() {
 # Snapshot firewall.<wan>.log once before the first enable changes UCI.
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
-# Return 2 for an unbound legacy marker and 1 for other failures.
+# Return 2 for an unbound legacy marker, 3 for a confirmed identity
+# mismatch and 1 for read, identity capture or other failures.
 # Disable does not snapshot: a pre-existing/foreign log bit is an operator
 # request to turn logging off; uninstall must not put that bit back.
 maybe_snapshot_wan_log_baseline() {
@@ -796,7 +801,8 @@ maybe_snapshot_wan_log_baseline() {
 		# A mutating Enable requires a baseline that belongs to this zone.
 		# Preserve malformed versioned markers for manual recovery.
 		wan_log_baseline_read "$path" || return 1
-		wan_log_baseline_identity_matches_zone "$zone" || return 1
+		wan_log_zone_identity_capture "$zone" || return 1
+		wan_log_baseline_identity_matches_capture || return 3
 		return 0
 	fi
 	_dir=$(dirname "$path")
@@ -1635,6 +1641,7 @@ enable_wan_logging() {
 		release_wan_log_lock
 		case "$_snapshot_rc" in
 			2) wan_log_error_json "$zone_json" legacy_baseline_present ;;
+			3) wan_log_error_json "$zone_json" baseline_identity_mismatch ;;
 			*) wan_log_error_json "$zone_json" baseline_snapshot_failed ;;
 		esac
 		return 0
