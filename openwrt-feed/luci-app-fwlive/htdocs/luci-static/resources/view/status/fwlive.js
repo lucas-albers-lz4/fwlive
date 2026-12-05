@@ -1216,7 +1216,9 @@ return view.extend({
 			});
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
-			if (this.rememberSessionEvent(clearKey)) pollNew++;
+			const sessionNew = this.rememberSessionEvent(clearKey);
+			Object.defineProperty(row, '_sessionNew', { value: sessionNew });
+			if (sessionNew) pollNew++;
 			normalized.push(row);
 		}
 
@@ -1327,6 +1329,7 @@ return view.extend({
 			/* buffer.js retains its public paused option; this is the view's table state. */
 			paused: this.tablePaused,
 			resumeMerge: resumeMerge || context.pausedAtStart || !!this.clearedEntryKeys,
+			ignoreEvicted: !!this.clearedEntryKeys,
 			rowLimit: this.rowLimit,
 			fetchLinesMax: constants.FETCH_LINES_MAX
 		});
