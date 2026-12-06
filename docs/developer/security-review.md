@@ -1,5 +1,16 @@
 # Security review state
 
+**2026-12-06 #1452 native UCI fixture comparison.** An opt-in host test
+compares the replay provider's anonymous and canonical reads, absence versus
+zero, staged changes and failed-reload outcomes with a real UCI CLI in isolated
+configuration directories. A deliberately stale canonical read fails the
+comparison. A separate existing zone fixture and native libuci agree on a
+failed-reload reorder. Both use stubbed reload; only the first `-X show` line
+and normalized section IDs are compared. This test-only evidence does not
+change the replay model, release workflow, or shipped helper, and does not
+claim installed-router coverage. Binary provenance and the optional command
+are recorded in build-and-test.md. Full security-surface re-pass deferred.
+
 **2026-12-05 #1434 generated classifier scan.** The AWK classifier skips a
 whole nonempty uppercase `KEY=value` span at once. It retains the preceding
 separator byte, uses the existing ASCII word boundary and whitespace rules,
