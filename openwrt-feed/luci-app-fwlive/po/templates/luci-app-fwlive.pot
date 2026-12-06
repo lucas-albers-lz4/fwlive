@@ -55,7 +55,7 @@ msgstr ""
 msgid "Accessible (teal/orange)"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:482
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:492
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:38
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3012
 msgid "Action"
@@ -255,7 +255,7 @@ msgstr ""
 msgid "DPort"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:486
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:496
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:46
 msgid "Destination"
 msgstr ""
@@ -264,7 +264,7 @@ msgstr ""
 msgid "Destination IP contains (! to exclude)"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:488
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:498
 msgid "Destination port"
 msgstr ""
 
@@ -451,7 +451,7 @@ msgstr ""
 msgid "Installation is incomplete. Reinstall luci-app-fwlive."
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:483
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:493
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:40
 msgid "Interface"
 msgstr ""
@@ -614,7 +614,7 @@ msgid ""
 "Polling slowed: the router is responding slowly, so polls run less often."
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:484
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:494
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:44
 msgid "Proto"
 msgstr ""
@@ -692,7 +692,7 @@ msgstr ""
 msgid "SPort"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:481
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:491
 msgid "Search"
 msgstr ""
 
@@ -746,7 +746,7 @@ msgstr ""
 msgid "Some rule names may be missing"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:485
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:495
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:45
 msgid "Source"
 msgstr ""
@@ -755,7 +755,7 @@ msgstr ""
 msgid "Source IP contains (! to exclude)"
 msgstr ""
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:487
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:497
 msgid "Source port"
 msgstr ""
 

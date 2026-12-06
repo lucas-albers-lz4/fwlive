@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
+- Avoid treating verdict words inside native multiword rule names as actions (#1431).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
 
 ### Changed
