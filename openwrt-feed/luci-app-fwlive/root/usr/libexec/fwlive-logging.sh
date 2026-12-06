@@ -605,7 +605,10 @@ wan_log_zone_identity_capture() {
 	[ -n "$_identity_zone" ] || return 1
 	_identity_type=$(uci -q get "firewall.${_identity_zone}" 2>/dev/null) || return 1
 	[ "$_identity_type" = zone ] || return 1
-	_identity_name=$(uci -q get "firewall.${_identity_zone}.name" 2>/dev/null || true)
+	_identity_name_failed=0
+	_identity_network_failed=0
+	_identity_device_failed=0
+	_identity_name=$(uci -q get "firewall.${_identity_zone}.name" 2>/dev/null) || _identity_name_failed=1
 	case "$_identity_zone" in
 		@zone\[*\])
 			# An anonymous zone without an explicit name has no stable key.
@@ -619,8 +622,8 @@ wan_log_zone_identity_capture() {
 	[ -n "$_identity_name" ] || return 1
 	wan_log_identity_field_safe "$_identity_name" || return 1
 	wan_log_identity_field_safe "$WAN_LOG_ZONE_IDENTITY_SECTION" || return 1
-	_identity_network=$(uci -q get "firewall.${_identity_zone}.network" 2>/dev/null || true)
-	_identity_device=$(uci -q get "firewall.${_identity_zone}.device" 2>/dev/null || true)
+	_identity_network=$(uci -q get "firewall.${_identity_zone}.network" 2>/dev/null) || _identity_network_failed=1
+	_identity_device=$(uci -q get "firewall.${_identity_zone}.device" 2>/dev/null) || _identity_device_failed=1
 	wan_log_identity_field_safe "$_identity_network" || return 1
 	wan_log_identity_field_safe "$_identity_device" || return 1
 	wan_log_zone_name_unique "$_identity_name" || return 1
@@ -628,6 +631,44 @@ wan_log_zone_identity_capture() {
 	WAN_LOG_ZONE_IDENTITY_NETWORK="$_identity_network"
 	WAN_LOG_ZONE_IDENTITY_DEVICE="$_identity_device"
 	return 0
+}
+
+# Only used when reporting a mismatch: distinguish an absent optional field
+# from a failed read of a configured field. UCI resolves anonymous selectors to
+# a cfg id in section show output; require every record to use that exact id.
+wan_log_identity_failed_fields_absent() {
+	[ "$_identity_name_failed$_identity_network_failed$_identity_device_failed" = 000 ] && return 0
+	[ "$_identity_name_failed" = 0 ] || [ -z "$_identity_name" ] || [ "$_identity_name" = "$_identity_zone" ] || return 1
+	[ "$_identity_network_failed" = 0 ] || [ -z "$_identity_network" ] || return 1
+	[ "$_identity_device_failed" = 0 ] || [ -z "$_identity_device" ] || return 1
+	_identity_show=$(uci -q show "firewall.${_identity_zone}" 2>/dev/null) || return 1
+	_identity_header=''
+	while IFS= read -r _identity_line || [ -n "$_identity_line" ]; do
+		if [ -z "$_identity_header" ]; then
+			case "$_identity_line" in firewall.*=zone) ;; *) return 1 ;; esac
+			_identity_header=${_identity_line#firewall.}
+			_identity_header=${_identity_header%=zone}
+			case "$_identity_zone" in
+				@zone\[*\])
+					case "$_identity_header" in cfg*) ;; *) return 1 ;; esac
+					_identity_cfg_suffix=${_identity_header#cfg}
+					case "$_identity_cfg_suffix" in ''|*[!0-9a-f]*) return 1 ;; esac
+					;;
+				*) [ "$_identity_header" = "$_identity_zone" ] || return 1 ;;
+			esac
+			continue
+		fi
+		case "$_identity_line" in
+			"firewall.${_identity_header}.name="*) [ "$_identity_name_failed" = 0 ] || return 1 ;;
+			"firewall.${_identity_header}.network="*) [ "$_identity_network_failed" = 0 ] || return 1 ;;
+			"firewall.${_identity_header}.device="*) [ "$_identity_device_failed" = 0 ] || return 1 ;;
+			"firewall.${_identity_header}."*=*) ;;
+			*) return 1 ;;
+		esac
+	done <<EOF
+$_identity_show
+EOF
+	[ -n "$_identity_header" ]
 }
 
 # Zone names must be unique across the firewall config for name-based
@@ -708,8 +749,12 @@ wan_log_baseline_read() {
 
 wan_log_baseline_identity_matches_zone() {
 	_baseline_zone="$1"
-	_ignore_section="${2:-0}"
 	wan_log_zone_identity_capture "$_baseline_zone" || return 1
+	wan_log_baseline_identity_matches_capture "${2:-0}"
+}
+
+wan_log_baseline_identity_matches_capture() {
+	_ignore_section="${1:-0}"
 	[ "$WAN_LOG_ZONE_IDENTITY_NAME" = "$WAN_LOG_BASELINE_NAME" ] \
 		&& [ "$WAN_LOG_ZONE_IDENTITY_NETWORK" = "$WAN_LOG_BASELINE_NETWORK" ] \
 		&& [ "$WAN_LOG_ZONE_IDENTITY_DEVICE" = "$WAN_LOG_BASELINE_DEVICE" ] \
@@ -783,7 +828,8 @@ wan_log_baseline_marker_matches_expected() {
 # Snapshot firewall.<wan>.log once before the first enable changes UCI.
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
-# Return 2 for an unbound legacy marker and 1 for other failures.
+# Return 2 for an unbound legacy marker, 3 for a confirmed identity
+# mismatch and 1 for read, identity capture or other failures.
 # Disable does not snapshot: a pre-existing/foreign log bit is an operator
 # request to turn logging off; uninstall must not put that bit back.
 maybe_snapshot_wan_log_baseline() {
@@ -796,7 +842,11 @@ maybe_snapshot_wan_log_baseline() {
 		# A mutating Enable requires a baseline that belongs to this zone.
 		# Preserve malformed versioned markers for manual recovery.
 		wan_log_baseline_read "$path" || return 1
-		wan_log_baseline_identity_matches_zone "$zone" || return 1
+		wan_log_zone_identity_capture "$zone" || return 1
+		if ! wan_log_baseline_identity_matches_capture; then
+			wan_log_identity_failed_fields_absent || return 1
+			return 3
+		fi
 		return 0
 	fi
 	_dir=$(dirname "$path")
@@ -1635,6 +1685,7 @@ enable_wan_logging() {
 		release_wan_log_lock
 		case "$_snapshot_rc" in
 			2) wan_log_error_json "$zone_json" legacy_baseline_present ;;
+			3) wan_log_error_json "$zone_json" baseline_identity_mismatch ;;
 			*) wan_log_error_json "$zone_json" baseline_snapshot_failed ;;
 		esac
 		return 0
