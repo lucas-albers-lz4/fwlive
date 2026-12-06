@@ -328,12 +328,17 @@ map_uci_rule_targets() {
 			}
 		}
 		END {
+			# Any ambiguous exact name makes its folded group unsuitable
+			# for fallback, regardless of which name won the label alias.
+			for (i = 1; i <= count; i++) {
+				name = order[i]
+				if (invalid[name]) ambiguous_slug[slugs[name]] = 1
+			}
 			for (i = 1; i <= count; i++) {
 				name = order[i]
 				if (invalid[name]) continue
 				alias = slugs[name]
-				# A folded key must not mask an ambiguous exact UCI name.
-				if ((alias in invalid) && invalid[alias]) alias = ""
+				if (alias in ambiguous_slug) alias = ""
 				print name "\t" alias "\t" values[name]
 			}
 		}

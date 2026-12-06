@@ -3,7 +3,7 @@
 **2026-12-05 #1445 duplicate UCI rule targets.** The bounded UCI snapshot is
 aggregated by exact rule name in first-seen order before targets are emitted.
 Any conflicting, missing, or invalid target for a duplicate name suppresses
-that name's suffix and any folded alias using its exact name; a truncated UCI
+that name's suffix and every alias sharing its folded key; a truncated UCI
 walk suppresses all target suffixes because later duplicate names cannot be ruled out. First-wins labels,
 alias ownership, payload caps, and the separate target-overflow contract remain
 unchanged. Host proof: rules-map and view fixtures exercise anonymous/named

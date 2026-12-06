@@ -1446,6 +1446,10 @@ function testDuplicateRuleTargets() {
 		['CaseRule', 'DROP'], ['CaseRule', 'ACCEPT'],
 		['CASERULE', 'REJECT'],
 		['AliasOwner', 'ACCEPT'], ['aliasowner', 'DROP'], ['aliasowner', 'REJECT'],
+		['ORDERFIRST', 'REJECT'], ['OrderFirst', 'DROP'], ['OrderFirst', 'ACCEPT'],
+		['FOLD_NET', 'REJECT'], ['Fold-Net', 'DROP'], ['Fold-Net', 'ACCEPT'],
+		['Other-Net', 'DROP'], ['Other-Net', 'ACCEPT'], ['OTHER_NET', 'REJECT'],
+		['Same-Fold', 'REJECT'], ['SAME_FOLD', 'REJECT'],
 		['Single', 'ACCEPT']
 	];
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-dupe-targets-'));
@@ -1474,15 +1478,28 @@ function testDuplicateRuleTargets() {
 			assert.equal(res.targets.Same_Rule, 'REJECT', `[${shell}] identical duplicates retained`);
 			assert.equal(res.targets['same-rule'], 'REJECT');
 			assert.equal(res.targets.Single, 'ACCEPT');
+			for (const [exact, alias, expectedLabel] of [
+				['ORDERFIRST', 'orderfirst', 'ORDERFIRST'],
+				['FOLD_NET', 'fold-net', 'FOLD_NET'],
+				['OTHER_NET', 'other-net', 'Other-Net']
+			]) {
+				assert.equal(res.rules[alias], expectedLabel, `[${shell}] folded label keeps first winner`);
+				assert.equal(res.targets[exact], 'REJECT', `[${shell}] unique exact target survives`);
+				assert.equal(res.targets[alias], undefined, `[${shell}] ambiguous folded group has no target`);
+			}
+			assert.equal(res.targets['Same-Fold'], 'REJECT');
+			assert.equal(res.targets['same-fold'], 'REJECT', `[${shell}] consistent folded alias retained`);
 			assert.equal(res.truncated, false);
 			const view = createFwliveView().view;
 			view.rulesMap = res.rules;
 			view.ruleTargets = res.targets;
-			for (const hint of ['Guest', 'guest', 'CaseRule', 'caserule', 'CaSeRuLe', 'aliasowner', 'AlIaSoWnEr']) {
+			for (const hint of ['Guest', 'guest', 'CaseRule', 'caserule', 'CaSeRuLe', 'aliasowner', 'AlIaSoWnEr', 'orderfirst', 'fold-net', 'other-net']) {
 				assert.equal(view.resolveRuleTarget(hint), '', `[${shell}] no ambiguous fallback for ${hint}`);
 			}
 			assert.equal(view.resolveRuleLabel('Guest'), 'Guest');
 			assert.equal(view.resolveRuleTarget('CASERULE'), 'REJECT');
+			for (const hint of ['ORDERFIRST', 'FOLD_NET', 'OTHER_NET'])
+				assert.equal(view.resolveRuleTarget(hint), 'REJECT', `[${shell}] unique exact ${hint}`);
 			assert.equal(view.resolveRuleTarget('Same_Rule'), 'REJECT');
 		}
 	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
