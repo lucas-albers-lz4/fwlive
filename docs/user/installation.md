@@ -216,7 +216,12 @@ configured network and device bindings, and the UCI section ID for a named
 zone. An identity mismatch detected before the write leaves UCI unchanged.
 A mismatch detected after commit keeps the marker for recovery, and UCI may
 already contain the restored log value. An anonymous zone recreated with the
-same recorded attributes matches the saved baseline.
+same recorded attributes matches the saved baseline. If Enable would change
+logging but the saved versioned record belongs to a different zone, LuCI
+identifies `/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
+Review the saved zone and value and move the file to a safe location for manual
+recovery before retrying Enable. Keep the saved file if you may need to restore
+the previous zone's logging settings.
 
 Older versions used `/etc/fwlive/wan-log-baseline` for a single log value.
 An older package ignores the versioned marker after a downgrade, so it remains
