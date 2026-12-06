@@ -31,6 +31,23 @@ assert.equal(fs.statSync(AWK_DST).mode & 0o111, 0,
 const awkSyntax = spawnSync('awk', ['-f', AWK_DST], { input: '', encoding: 'utf8' });
 assert.equal(awkSyntax.status, 0, 'generated awk fails syntax check: ' + awkSyntax.stderr);
 
+const kvCases = [
+	['IN=br-drop OUT= ACCEPT', ' OUT= ACCEPT'],
+	['note/ZONE=drop TAG=device', 'note/ '],
+	['tagX=DROP\tA_2=ignore\t7B=KEEP', 'tagX=DROP\t\t7B=KEEP'],
+	['A=B=C D= E=tail', ' D= '],
+	['café.A=inside\tB=next', 'café.\t'],
+	[' DROP ', ' DROP ']
+];
+const kvProbe = spawnSync('awk', ['-v', 'MODE=json', '{ print strip_kv($0); next }\n' + awk.stdout], {
+	input: kvCases.map(([input]) => input).join('\n') + '\n',
+	encoding: 'utf8',
+	env: { ...process.env, LC_ALL: 'C' }
+});
+assert.equal(kvProbe.status, 0, 'generated KV scanner failed: ' + kvProbe.stderr);
+assert.equal(kvProbe.stdout, kvCases.map(([, expected]) => expected).join('\n') + '\n',
+	'generated KV scanner must retain separators and only remove nonempty uppercase fields');
+
 const syn = spawnSync('sh', ['-n', SHELL_DST], { encoding: 'utf8' });
 assert.equal(syn.status, 0, 'generated shell fails sh -n: ' + syn.stderr);
 
