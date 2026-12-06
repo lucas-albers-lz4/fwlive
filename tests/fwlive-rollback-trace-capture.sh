@@ -159,14 +159,15 @@ uci() {
 		'-q show firewall')
 			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
 			;;
-		'-q show firewall.@zone[0]'|'-q show firewall.cfgWAN0')
-			printf "firewall.cfgWAN0=zone\nfirewall.cfgWAN0.name='wan'\nfirewall.cfgWAN0.network='wan'\n"
+		'-q show firewall.@zone[0]'|'-q show firewall.cfgabc123')
+			printf "firewall.cfgabc123=zone\nfirewall.cfgabc123.name='wan'\nfirewall.cfgabc123.network='wan'\n"
+			[ ! -f "$PILOT_CURRENT" ] || printf "firewall.cfgabc123.log='%s'\n" "$(cat "$PILOT_CURRENT")"
 			;;
-		'-q -X show firewall.@zone[0]') printf 'firewall.cfgWAN0=zone\n' ;;
-		'-q get firewall.@zone[0]'|'-q get firewall.cfgWAN0') printf 'zone\n' ;;
-		'-q get firewall.@zone[0].name'|'-q get firewall.cfgWAN0.name') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].network'|'-q get firewall.cfgWAN0.network') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].log')
+		'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabc123') printf 'firewall.cfgabc123=zone\n' ;;
+		'-q get firewall.@zone[0]'|'-q get firewall.cfgabc123') printf 'zone\n' ;;
+		'-q get firewall.@zone[0].name'|'-q get firewall.cfgabc123.name') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].network'|'-q get firewall.cfgabc123.network') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfgabc123.log')
 			[ -f "$PILOT_CURRENT" ] || rc=1
 			[ "$rc" -ne 0 ] || cat "$PILOT_CURRENT"
 			;;
