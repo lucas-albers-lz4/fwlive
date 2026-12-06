@@ -926,6 +926,29 @@ wan_log_baseline_read_current_value() {
 	return 1
 }
 
+# A failed `uci get` and an absent option both read as empty. Confirm absence
+# from the freshly pinned section before treating unset as numeric zero.
+wan_log_baseline_current_log_absent() {
+	_unset_id="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
+	_unset_show=$(uci -q show "firewall.${_unset_id}" 2>/dev/null) || return 1
+	_unset_header=0
+	while IFS= read -r _unset_line || [ -n "$_unset_line" ]; do
+		if [ "$_unset_header" = 0 ]; then
+			[ "$_unset_line" = "firewall.${_unset_id}=zone" ] || return 1
+			_unset_header=1
+			continue
+		fi
+		case "$_unset_line" in
+			"firewall.${_unset_id}.log="*) return 1 ;;
+			"firewall.${_unset_id}."*=*) ;;
+			*) return 1 ;;
+		esac
+	done <<EOF
+$_unset_show
+EOF
+	[ "$_unset_header" = 1 ]
+}
+
 wan_log_baseline_marker_matches_expected() {
 	_marker_path="$1"
 	wan_log_baseline_read "$_marker_path" || return 1
@@ -1082,6 +1105,28 @@ restore_wan_log_baseline() {
 		fi
 		return 0
 	fi
+	# Equivalent valid off masks need no UCI rewrite. Keep the current raw
+	# spelling as the post-reload ownership check, not the marker spelling.
+	_current_mask=$(wan_filter_log_decimal "${current:-0}") || _current_mask='invalid'
+	_baseline_mask=$(wan_filter_log_decimal "${baseline:-0}") || _baseline_mask='invalid'
+	if [ "$_current_mask" != invalid ] && [ "$_baseline_mask" != invalid ] \
+		&& [ "$_current_mask" = "$_baseline_mask" ] \
+		&& ! wan_filter_log_enabled "$_current_mask"; then
+		_check_absent=0
+		if [ -z "$current" ]; then
+			if ! wan_log_baseline_current_log_absent; then
+				release_wan_log_lock
+				logger -t fwlive "WAN log baseline restore skipped: unset value not confirmed" 2>/dev/null || true
+				return 1
+			fi
+			_check_absent=1
+		fi
+		release_wan_log_lock
+		if ! restore_wan_log_after_reload "$path" "$zone" "$baseline" "$current" "$_check_absent"; then
+			return 1
+		fi
+		return 0
+	fi
 	# A different already-off mask is an operator change, not our enabled
 	# value. Never restore a stale baseline over it.
 	if ! wan_filter_log_enabled "$current"; then
@@ -1119,6 +1164,8 @@ restore_wan_log_after_reload() {
 	path="$1"
 	zone="$2"
 	baseline="$3"
+	_restore_expected_current="${4-$baseline}"
+	_restore_check_absent="${5:-0}"
 	if ! reload_firewall; then
 		logger -t fwlive "WAN log baseline restored; firewall reload failed" 2>/dev/null || true
 		return 1
@@ -1139,7 +1186,8 @@ restore_wan_log_after_reload() {
 	fi
 	zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" != "${baseline:-}" ]; then
+	if [ "${current:-}" != "${_restore_expected_current:-}" ] \
+		|| { [ "$_restore_check_absent" = 1 ] && ! wan_log_baseline_current_log_absent; }; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore: post-reload verify raced" 2>/dev/null || true
 		return 1
@@ -1154,7 +1202,8 @@ restore_wan_log_after_reload() {
 	fi
 	zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" != "${baseline:-}" ] \
+	if [ "${current:-}" != "${_restore_expected_current:-}" ] \
+		|| { [ "$_restore_check_absent" = 1 ] && ! wan_log_baseline_current_log_absent; } \
 		|| ! wan_log_baseline_marker_matches_expected "$path"; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore: marker or zone changed before retirement" 2>/dev/null || true
