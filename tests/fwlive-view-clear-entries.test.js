@@ -342,7 +342,17 @@ function testFileOrderingBeyondSafeIntegersAndMixedSources() {
 	});
 	assert.deepStrictEqual(rows.map(r => r.id), [newerLast.id],
 		'resuming at one row retains the latest row of the newer generation');
-	console.log('fwlive-view clear: exact large offsets and mixed-source ordering OK');
+	const fullWindow = ['20', '30', '40'].map(file);
+	const resume = { paused: false, resumeMerge: true, rowLimit: 3, fetchLinesMax: 3 };
+	rows = buffer.applyFetchedEntries(fullWindow, [file('10')], resume);
+	assert.deepStrictEqual(rows.map(r => r.id), fullWindow.map(r => r.id),
+		'an older offset from wider lookback cannot displace a full window');
+
+	const appended = file('50');
+	rows = buffer.applyFetchedEntries(fullWindow, [appended], resume);
+	assert.deepStrictEqual(rows.map(r => r.id), [...fullWindow.slice(1), appended].map(r => r.id),
+		'an append survives a full window and evicts the oldest offset');
+	console.log('fwlive-view clear: exact offsets, generation order and bounded append retention OK');
 }
 
 function testClearIdentityStaysOutOfQuickSearch() {
