@@ -197,11 +197,14 @@ uci() {
 			[ "$FAIL_SECTION_SHOW" = 0 ] || return 1
 			section="${3#firewall.}"
 			logical=$(fixture_resolve_section "$section") || return 1
-			if [ "$ANONYMOUS" = 1 ]; then section=cfg123abc; fi
+			if [ "$ANONYMOUS" = 1 ]; then
+				case "$section" in @zone\[*\]) section=cfg123abc ;; esac
+			fi
 			printf 'firewall.%s=zone\n' "$section"
 			[ -z "${ZONE_NAME[$logical]}" ] || printf "firewall.%s.name='%s'\n" "$section" "${ZONE_NAME[$logical]}"
 			[ -z "${ZONE_NETWORK[$logical]}" ] || printf "firewall.%s.network='%s'\n" "$section" "${ZONE_NETWORK[$logical]}"
 			[ -z "${ZONE_DEVICE[$logical]}" ] || printf "firewall.%s.device='%s'\n" "$section" "${ZONE_DEVICE[$logical]}"
+			[ -z "${ZONE_LOG[$logical]}" ] || printf "firewall.%s.log='%s'\n" "$section" "${ZONE_LOG[$logical]}"
 			return 0
 			;;
 		'-q get firewall.'*)
@@ -405,6 +408,85 @@ before_reload=$RELOAD_COUNT
 restore_wan_log_baseline || die "equal baseline restore retry failed"
 [ "$RELOAD_COUNT" -gt "$before_reload" ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equal baseline did not reload and retire marker"
 ok "equal baseline uninstall retries reload"
+
+# Equivalent off-mask spellings require no write, but reload must succeed
+# and both the raw current value and raw marker must remain unchanged.
+for pair in '0:unset' 'unset:0' '002:2' '2:002'; do
+	reset_anonymous 'wan lan'
+	baseline_value=${pair%%:*}
+	current_value=${pair#*:}
+	[ "$baseline_value" != unset ] || baseline_value=''
+	[ "$current_value" != unset ] || current_value=''
+	ZONE_LOG[wan]="$baseline_value"
+	seed_baseline
+	ZONE_LOG[wan]="$current_value"
+	restore_wan_log_baseline || die "equivalent off-mask restore failed: $pair"
+	[ "$COMMIT_COUNT" = 0 ] && [ "${ZONE_LOG[wan]}" = "$current_value" ] || die "equivalent restore rewrote UCI: $pair"
+	[ "$RELOAD_COUNT" = 1 ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equivalent restore did not reload and retire: $pair"
+done
+ok "equivalent off masks reload without rewriting UCI"
+
+original_reload=$(declare -f reload_firewall)
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=0
+seed_baseline
+ZONE_LOG[wan]=''
+reload_firewall() { RELOAD_COUNT=$((RELOAD_COUNT + 1)); ZONE_LOG[wan]=0; return 0; }
+if restore_wan_log_baseline; then die "changed raw current value was accepted after reload"; fi
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "raw-value race discarded marker or wrote UCI"
+eval "$original_reload"
+ok "equivalent off-mask path rejects post-reload spelling changes"
+
+# The marker must match its original raw identity and value after reload.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=002
+REPLACE_MARKER_ON_RELOAD=1
+if restore_wan_log_baseline; then die "replacement marker was accepted for equivalent mask"; fi
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "replacement marker was discarded"
+wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "replacement marker is unreadable"
+[ "$WAN_LOG_BASELINE_VALUE" = 0 ] || die "replacement marker was changed"
+ok "equivalent off-mask path retains a replaced marker"
+
+# A race during the final read must retain the marker even if its numeric mask
+# still matches; the original current spelling is the ownership checkpoint.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=002
+original_readback=$(declare -f wan_log_baseline_read_current_value)
+eval "$(declare -f wan_log_baseline_read_current_value | sed '1s/wan_log_baseline_read_current_value/original_baseline_read_current_value/')"
+readback_count=0
+wan_log_baseline_read_current_value() {
+	readback_count=$((readback_count + 1))
+	[ "$readback_count" != 3 ] || ZONE_LOG[wan]=2
+	original_baseline_read_current_value
+}
+if restore_wan_log_baseline; then die "final-read spelling race was accepted"; fi
+eval "$original_readback"
+unset -f original_baseline_read_current_value
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "final-read race discarded marker or wrote UCI"
+ok "equivalent off-mask path rejects final-read spelling changes"
+
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=0
+seed_baseline
+ZONE_LOG[wan]=2
+FAIL_GET_OPTION=log
+if restore_wan_log_baseline; then die "failed log read was treated as absent"; fi
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed log read changed state"
+ok "equivalent unset path rejects a failed read of a configured log option"
+
+for invalid in bad 12345678901234567890; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]=0
+	seed_baseline
+	ZONE_LOG[wan]="$invalid"
+	if restore_wan_log_baseline; then die "invalid current mask was accepted: $invalid"; fi
+	[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "invalid mask changed state"
+done
+ok "invalid masks do not retire baseline"
 
 reset_anonymous 'wan lan'
 seed_baseline

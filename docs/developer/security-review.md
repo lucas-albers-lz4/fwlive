@@ -11,6 +11,18 @@ Host proof: filter fixtures cover three colliding long keys, a short lookalike,
 counts, input-order independence and the summary bound. Full surface re-pass
 is deferred because this delta does not alter a trust boundary.
 
+**2026-12-05 #1433 off-mask equivalence.** A valid current off mask and saved
+baseline with the same numeric value retry reload without rewriting UCI, even
+when their raw forms differ. The marker remains bound to its original raw
+value and identity, and both post-reload reads must match the original current
+spelling. When treating an unset option as zero, a section listing must confirm
+its absence before and after reload; failed reads cannot masquerade as unset.
+Host fixtures cover spelling and marker races, failed reads, invalid masks and
+different masks. Native libuci scratch tests under dash and BusyBox ash cover
+equivalent forms and an unreadable configured log option with stubbed reload.
+No installed-router proof was run; full surface pass remains deferred. Separate
+UCI commands retain the existing privileged-writer race.
+
 **2026-12-05 #1433 retained WAN baseline.** When Disable commits and reloads
 but marker removal fails, the reply reports the applied change and cleanup
 failure; an already-off retry reports no change. A mutating Enable refuses a
@@ -1330,6 +1342,7 @@ change. This scoped smoke review is not a full security audit.
 | WAN logging lock wait and reload rollback | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1373: `restore_wan_zone_log` no longer forks `uci` for an unread `committed` value (which also clobbered the caller's global). Host: `tests/fwlive-logging.test.sh` restore stubs. Rollback remains option-scoped; lock/generation contract unchanged. The 2026-10-01 fault/race suites, TLC configurations, and artifact-only 24.10 held-lock proof remain the baseline. No installed ABA or scheduling-bound proof. |
 | Shell helpers — **uninstall baseline restore (`prerm`)** | 2026-10-01 | Full source + scoped fresh proof | Current hook/metadata matrix and fresh actual IPK/APK uninstall restoration on 24.10/25.12 passed; APK same-version reinstall preserves marker. PR #1114 preserves installed helpers through the manager transition; repaired same-version opkg reinstall passed twice on a disposable 24.10.8 guest with payload hashes, version and RPC checks. New APK transition proof remains unexecuted. |
 | Shell helpers — unreadable baseline in uninstall (`prerm`) | 2026-12-05 | Scoped delta + host proof | #1416: the extracted prerm and shipped helper under dash and BusyBox ash retain an unreadable regular marker, log the failure, release the lock, and exit successfully; the logger is captured by a test stub. Strict v2 parsing remains covered by host logging tests. No installed-router read-open failure was tested. Full surface pass deferred: this is a narrow open-failure handling change without evidence of a broader class gap. |
+| WAN baseline equivalent off masks | 2026-12-05 | Scoped host and native libuci proof | Equivalent off masks retry reload without rewriting; raw current and marker checks still gate retirement, and unset equivalence requires a confirming section read. No installed-router proof; full pass deferred. |
 | Shell helpers and frontend — retained WAN baseline | 2026-12-05 | Scoped source + host and native libuci proof | #1433: failed unlink is reported after applied Disable; stale differing off masks fail closed on Enable and uninstall, while equality keeps reload retry. Identity, pending-change, generation and post-reload gates remain. No installed-router proof; full pass deferred. |
 | Shell helpers — **disable baseline retirement** | 2026-10-05 | Scoped source + host coverage + installed 24.10.8 IPK smoke | Successful disable/reload, including already-disabled retries and raced commits, retires the marker only when the fwlive generation is unchanged and UCI reads successfully. Host cases cover cleanup success/failure, pending changes, generation mismatch, raced commit, operator mask edits during reload, the explicit drop sentinel, and the #1177 case where positional zone differs from caller-global `zone`. `scripts/qemu-logging-uninstall-smoke.sh` passed on a fresh OpenWrt 24.10.8 x86_64 QEMU guest with IPK `0.1.51-r1`: the existing enable → uninstall baseline restore passed with pre-existing `log=2`; the added cycle seeded explicit `log=0`, verified enable → disable cleared it and retired the marker, then operator `log=2` commit/reload → uninstall preserved that mask. APK runtime verification was not repeated for this delta; the 2026-10-01 installed IPK/APK evidence above remains historical and unchanged. No ACL or command-surface change. |
 | Shell helpers — **UCI commit scope and zone grammar** | 2026-10-01 | Full source + scoped fresh proof | Full source/host fixtures, current UCI grammar and named/anonymous identity rechecked. Installed artifact refuses foreign staging without committing or dropping it. Privileged package-wide commit race remains accepted. |
