@@ -88,10 +88,10 @@ seq backend). It does **not** feed the ECMA regexes to a solver.
 
 Alphabet lemmas (`=` / digit disjoint from flag and action letters in the
 case-expanded token domain; glue keys are A-Z) are length-independent supporting
-facts, not the classify predicates. Tuples in `scripts/z3-verify.py` are manually maintained from
-`core/fwlive-log.js` CLASSIFY_SPEC and the separate TCP flag vocabulary; this
-is not a full source-to-model equivalence check. The prefix boundary drift
-above is an outstanding modeling gap.
+facts for the classify predicates. Tuples in `scripts/z3-verify.py` are manually
+maintained from `core/fwlive-log.js` CLASSIFY_SPEC and the separate TCP flag
+vocabulary. The #1457 alignment covers the daemon-prefix hyphen boundary in
+the declared token domain. Full source-to-model correspondence remains open.
 Word-boundary uses `Complement([A-Za-z0-9_])` at **length 1 only** (not
 `Star(Complement)`).
 
@@ -147,12 +147,12 @@ witness from that research is consumed here. Its fixed native strings and
 28-row diagnostic are finite observations, separate from F3's existing
 stock-seq-generated samples and fixed parity corpus.
 
-### Current source and call-site inventory
+### October 18 source and call-site inventory
 
 Snapshot: clean fwlive base `629dd4a892194c5ab823f0722496f05060869c07`,
-2026-10-18. The core SHA-256 still matches the frozen source investigated in
-regexproof #652. These hashes identify the listed files, not every dependency
-or an installed device. A later change requires refreshing the affected map.
+2026-10-18. The core SHA-256 matches the frozen source investigated in
+regexproof #652. These hashes identify the source files at that snapshot.
+The F2 and F3 notes above describe the later bounded prefix-model update.
 
 | File | SHA-256 |
 | --- | --- |
@@ -198,10 +198,9 @@ bounded symbolic predicates (F1/F2/F5), finite real-engine parity/replay (F3/F5)
 and malformed-input robustness/selftests (F4). None establishes whole-parser,
 whole-repository, installed-router or full UTF-16 regex correctness.
 
-Phase D's current disposition is inventory complete / backend consumption
-blocked by the reviewed no-go. No additional F3 witness replay is warranted
-without a faithful result and real-engine validation. The prefix-mirror drift
-needs its own scoped model-alignment change, independently of the larger proof
-route. A separate one-consumer proof pilot can evaluate the source-to-AST and
-concrete character-semantics bridge; neither an unbuilt alternative nor manual
-pattern translation is an accepted proof gate.
+Phase D completed the inventory and recorded the reviewed backend no-go.
+The #1457 prefix-mirror adjustment aligns the hyphen boundary in F2 and
+checks the final classifier output on two concrete records in F3. The larger
+proof route still needs a faithful source-to-AST and character-semantics
+bridge, with validation against the real engine. A separate one-consumer
+pilot can evaluate that bridge.
