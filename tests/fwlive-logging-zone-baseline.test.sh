@@ -399,6 +399,30 @@ case "$(cat "$WORK/rollback.out")" in
 esac
 [ "$COMMIT_COUNT" = 0 ] && [ "$STAGED" = 1 ] || die "ambiguous stage was committed or discarded"
 
+# Losing rollback identity after staging leaves even an exact matching delta
+# untouched: the runtime ID may now refer to a different section.
+original_rollback_id=$(declare -f wan_log_operation_rollback_id)
+for ambiguous in 0 1; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]=3
+	printf '0\n' >"$WORK/rollback-id-count"
+	wan_log_operation_rollback_id() {
+		_id_count=$(cat "$WORK/rollback-id-count")
+		printf '%s\n' "$((_id_count + 1))" >"$WORK/rollback-id-count"
+		[ "$_id_count" = 0 ] || return 1
+		printf '%s' "$rollback_id"
+	}
+	rollback_id=$(fixture_cfg_id wan 0)
+	AMBIGUOUS_STAGE="$ambiguous"
+	: >"$WORK/rollback.log"
+	if restore_wan_zone_log "$rollback_id" 2 1; then die "identity loss reported rollback success"; fi
+	[ "$COMMIT_COUNT" = 0 ] && [ "$STAGED" = 1 ] || die "identity loss committed or discarded rollback stage"
+	[ "$STAGED_SECTION" = "$rollback_id" ] && [ "$STAGED_LOG" = 2 ] || die "identity loss changed staged data"
+	grep -q 'inspect firewall staged changes' "$WORK/rollback.log" || die "rollback identity loss lacks diagnostic"
+done
+unset AMBIGUOUS_STAGE
+eval "$original_rollback_id"
+
 # Disable does not own an uninstall marker. An unrelated stale marker must
 # never supply or override the identity used for rollback.
 reset_anonymous 'lan wan'

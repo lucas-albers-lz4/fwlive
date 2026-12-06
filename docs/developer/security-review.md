@@ -29,7 +29,9 @@ They check it around forward staging and after commit; a detected pre-stage
 race aborts before writing, and a detected post-stage race aborts before commit.
 That identity-drift path retains staged state for operator review: the old
 ordinal may now refer to another zone, so a single matching delta cannot prove
-ownership. Existing option-scoped cleanup remains for other aborts. Post-commit
+ownership. The same preservation applies when rollback loses identity after
+staging, including a single matching runtime-ID delta. Existing option-scoped
+cleanup remains for other aborts. Post-commit
 races prevent compensation. On reload failure, rollback requires the original
 selector still to match, pins and rechecks its canonical section, and verifies
 the restored value before logging success. Unavailable identity leaves the

@@ -1567,9 +1567,9 @@ restore_wan_zone_log() {
 	if [ "$_rollback_operation" = 1 ]; then
 		_rollback_checked=$(wan_log_operation_rollback_id) || _rollback_checked=''
 		if [ "$_rollback_checked" != "$_rollback_write_zone" ]; then
-			_staged=$(uci -q changes firewall 2>/dev/null || true)
-			wan_log_revert_staged_option_if_ours "$_rollback_write_zone" "$previous" "$_staged" || true
-			logger -t fwlive "WAN log rollback skipped: zone identity changed after staging" 2>/dev/null || true
+			# A recycled runtime id cannot prove who owns even a matching delta.
+			# Preserve all staging for inspection rather than revert by that id.
+			logger -t fwlive "WAN log rollback skipped: zone identity changed after staging; inspect firewall staged changes" 2>/dev/null || true
 			return 1
 		fi
 	fi
