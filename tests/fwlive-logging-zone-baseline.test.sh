@@ -104,7 +104,7 @@ fixture_emit_zone_show() {
 	for logical in $(fixture_order); do
 		selector=$(fixture_selector "$logical") || return 1
 		printf 'firewall.%s=zone\n' "$selector"
-		printf "firewall.%s.name='%s'\n" "$selector" "${ZONE_NAME[$logical]}"
+		[ -z "${ZONE_NAME[$logical]}" ] || printf "firewall.%s.name='%s'\n" "$selector" "${ZONE_NAME[$logical]}"
 	done
 }
 
@@ -115,7 +115,10 @@ fixture_get_option() {
 	logical=$(fixture_resolve_section "$section") || return 1
 	case "$option" in
 		__type) printf 'zone\n' ;;
-		name) printf '%s\n' "${ZONE_NAME[$logical]}" ;;
+		name)
+			[ -n "${ZONE_NAME[$logical]}" ] || return 1
+			printf '%s\n' "${ZONE_NAME[$logical]}"
+			;;
 		network)
 			[ -n "${ZONE_NETWORK[$logical]}" ] || return 1
 			printf '%s\n' "${ZONE_NETWORK[$logical]}"
@@ -463,6 +466,17 @@ for absent_option in name network; do
 		*) die "genuinely absent $absent_option must report mismatch" ;;
 	esac
 	[ ! -e "$ACTION_FILE" ] || die "absent $absent_option staged a UCI change"
+	FAIL_SECTION_SHOW=1
+	(
+		wan_log_toggle_preamble() { zone=wan; zone_json='"wan"'; return 0; }
+		enable_wan_logging
+	) >"$WORK/failed-show.out"
+	case "$(cat "$WORK/failed-show.out")" in
+		*'"error":"baseline_snapshot_failed"'*) ;;
+		*) die "failed section show with absent $absent_option must remain generic" ;;
+	esac
+	[ ! -e "$ACTION_FILE" ] || die "failed section show with absent $absent_option staged a UCI change"
+	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed section show with absent $absent_option discarded marker"
 done
 ok "absent named-zone name and network are confirmed before mismatch"
 ACTION_FILE=''
