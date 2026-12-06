@@ -380,7 +380,9 @@ case "$(cat "$WORK/rollback.out")" in
 esac
 [ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 3 ] || die "forward identity race changed a zone"
 [ "$COMMIT_COUNT" = 0 ] || die "post-stage identity race must not commit"
-[ "$STAGED" = 0 ] || die "post-stage identity race did not clean its exact staged delta"
+[ "$STAGED" = 1 ] || die "post-stage identity race discarded the single exact staged delta"
+[ "$STAGED_SECTION" = '@zone[0]' ] && [ "$STAGED_LOG" = 3 ] || die "post-stage identity race changed staged data"
+grep -q 'inspect firewall staged changes' "$WORK/rollback.log" || die "preserved stage lacks review diagnostic"
 if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "forward identity race claimed rollback"; fi
 
 # An ambiguous competing same-option delta must survive the identity abort.

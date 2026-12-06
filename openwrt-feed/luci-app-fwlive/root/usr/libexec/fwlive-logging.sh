@@ -1698,10 +1698,9 @@ commit_wan_log_change() {
 	if [ "$verify_mode" = operation_identity ]; then
 		wan_log_operation_attest "$write_zone"
 		if [ "${WAN_LOG_OPERATION_RACED:-0}" = 1 ]; then
-			_staged=$(uci -q changes firewall 2>/dev/null || true)
-			if ! wan_log_revert_staged_option_if_ours "$write_zone" "$target" "$_staged"; then
-				logger -t fwlive "WAN log toggle left staged state after zone identity changed" 2>/dev/null || true
-			fi
+			# The ordinal may now name another zone. Even one exact delta can
+			# have been replaced by another writer, so do not revert it here.
+			logger -t fwlive "WAN log toggle: operation zone identity changed after staging; inspect firewall staged changes" 2>/dev/null || true
 			logger -t fwlive "WAN log toggle aborted after staging: operation zone identity changed" 2>/dev/null || true
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 1
