@@ -1769,7 +1769,16 @@ uci() {
 	esac
 	case "$1 $2" in
 		'-q show')
-			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
+			case "$3" in
+				firewall)
+					printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
+					;;
+				firewall.cfgWAN0)
+					printf "firewall.cfgWAN0=zone\nfirewall.cfgWAN0.name='wan'\n"
+					[ -z "$WAN_ZONE_LOG" ] || printf "firewall.cfgWAN0.log='%s'\n" "$WAN_ZONE_LOG"
+					;;
+				*) return 1 ;;
+			esac
 			;;
 		'-q -X')
 			if [ "$3" = show ] && { [ "$4" = 'firewall.@zone[0]' ] || [ "$4" = 'firewall.cfgWAN0' ]; }; then
@@ -1786,6 +1795,7 @@ uci() {
 			elif [ "$3" = 'firewall.@zone[0].device' ] || [ "$3" = 'firewall.cfgWAN0.device' ]; then
 				printf '%s' "$WAN_ZONE_DEVICE"
 			elif [ "$3" = 'firewall.@zone[0].log' ] || [ "$3" = 'firewall.cfgWAN0.log' ]; then
+				[ -n "$WAN_ZONE_LOG" ] || return 1
 				printf '%s' "$WAN_ZONE_LOG"
 			fi
 			;;
