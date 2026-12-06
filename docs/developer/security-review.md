@@ -5,11 +5,15 @@ compares the replay provider's anonymous and canonical reads, absence versus
 zero, staged changes and failed-reload outcomes with a real UCI CLI in isolated
 configuration directories. A deliberately stale canonical read fails the
 comparison. A separate existing zone fixture and native libuci agree on a
-failed-reload reorder. Both use stubbed reload; only the first `-X show` line
-and normalized section IDs are compared. This test-only evidence does not
-change the replay model, release workflow, or shipped helper, and does not
-claim installed-router coverage. Binary provenance and the optional command
-are recorded in build-and-test.md. Full security-surface re-pass deferred.
+failed-reload reorder. Before and after every native invocation, a guarded
+wrapper refuses an ambient `/tmp/.uci/firewall`; a scratch marker detects even
+a read failure masked by the helper, and an exit check repeats the precondition.
+The fixture assumes a disposable host without concurrent UCI writers. Reload
+is stubbed in both comparisons. The whole-firewall comparison covers zone
+identity fields. The `-X show` check compares the first line consumed by the
+helper, with normalized section IDs. This evidence covers the opt-in host
+test. Binary provenance and the optional command are recorded in
+build-and-test.md. Full security-surface re-pass deferred.
 
 **2026-12-05 #1434 generated classifier scan.** The AWK classifier skips a
 whole nonempty uppercase `KEY=value` span at once. It retains the preceding

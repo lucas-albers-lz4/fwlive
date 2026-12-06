@@ -156,17 +156,21 @@ FWLIVE_NATIVE_UCI="$PWD/uci" python3 /absolute/path/to/fwlive/tests/fwlive-rollb
 
 On the development x86-64 host this build's CLI SHA-256 was
 `fcd3d2e91e5ebbabd60f585a13a05808b180277c88d2137b1bb9cb48e313dc7b`;
-the comparison took 3.35 seconds. Binary hashes depend on compiler and host.
+the guarded comparison took 3.68 seconds. Binary hashes depend on compiler
+and host.
 The check requires Bash, dash, Python, `flock` and the supplied CLI, and bounds
 each subprocess to 30 seconds. The per-PR replay continues to use its existing
 fixtures. This opt-in comparison normalizes canonical IDs and checks the first
 `-X show` line consumed by the production helper. Its scope is the listed
 behaviors on the tested host CLI.
 
-Use a disposable host environment without `/tmp/.uci/firewall`. Stock libuci
-still searches its default delta path when `-t` changes the save directory.
-The comparison checks that precondition and writes its own config and deltas
-in scratch directories.
+Use the pinned stock CLI on a disposable host without concurrent UCI writers
+or `/tmp/.uci/firewall`. Stock libuci still searches its default delta path
+when `-t` changes the save directory.
+The comparison checks the default delta path before and after every native CLI
+invocation and at exit. A scratch marker makes a detected violation fail even
+when the helper masks a failed read. Its own config and deltas live in scratch
+directories. The absence checks sample the host path at command boundaries.
 
 The **formal TLC** Actions workflow runs on pull requests and pushes to
 `master`/`main`, and remains available through `workflow_dispatch`. Its
