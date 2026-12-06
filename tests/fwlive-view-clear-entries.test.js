@@ -29,11 +29,11 @@ function logLine(id, ip) {
 	};
 }
 
-function applyPoll(view, logs, rtt = 20, summary = undefined, resumeMerge = false) {
+function applyPoll(view, logs, rtt = 20, summary = undefined, resumeMerge = false, fileSnapshot = undefined) {
 	view.applyPollReply(
 		{
 			rtt: rtt,
-			reply: { log: logs, adaptive: 1, summary: summary }
+			reply: { log: logs, adaptive: 1, summary: summary, file_snapshot: fileSnapshot }
 		},
 		{
 			resumeMerge: resumeMerge,
@@ -42,6 +42,45 @@ function applyPoll(view, logs, rtt = 20, summary = undefined, resumeMerge = fals
 			beforeLength: view.entries.length
 		}
 	);
+}
+
+function testObservedFileShrinkStartsNewIncarnation() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const row = (id, time) => ({
+		...logLine(time, '203.0.113.7'),
+		id: id,
+		time: time,
+		msg: 'fw4: DROP IN=wan OUT= SRC=203.0.113.7 DST=192.0.2.2 PROTO=TCP DPT=22'
+	});
+	const snapshot = size => ({ id: '8:1:1024', size: String(size) });
+	const first = row('file:8:1:1024:0', 1);
+	const second = row('file:8:1:1024:70', 2);
+
+	applyPoll(v, [first, second], 20, undefined, false, snapshot('120'));
+	assert.strictEqual(v.entries.length, 2);
+	v.onClearEntriesClick();
+	assert.strictEqual(v.entries.length, 0);
+
+	/* A bounded lookback with lower offsets but nondecreasing size is not proof
+	 * of truncation and remains hidden after Clear. */
+	applyPoll(v, [first], 20, undefined, false, snapshot('120'));
+	assert.strictEqual(v.fileIncarnationForId('8:1:1024'), 0);
+	assert.strictEqual(v.entries.length, 0);
+
+	/* The same inode's observed size decrease is affirmative evidence. The
+	 * identical record at a reused offset is now a new event after Clear. */
+	applyPoll(v, [], 20, undefined, false, snapshot('0'));
+	assert.strictEqual(v.fileIncarnationForId('8:1:1024'), 1);
+	applyPoll(v, [first], 20, undefined, false, snapshot('80'));
+	assert.strictEqual(v.entries.length, 1);
+	assert.notStrictEqual(v.entries[0]._clearKey, JSON.stringify([
+		'log:file:8:1:1024:0', first.time,
+		'fw4: DROP IN=wan OUT= SRC=203.0.113.7 DST=192.0.2.2 PROTO=TCP DPT=22', 0
+	]));
+	assert.strictEqual(v.entries[0]._fileIncarnation, 1);
+
+	console.log('fwlive-view clear: observed file shrink separates reused offsets OK');
 }
 
 function testClearButtonSitsBesidePause() {
@@ -558,6 +597,7 @@ async function main() {
 	testClearAdmitsReusedIdsAndTimePrecision();
 	testReusedIdsStayDistinctAcrossPausedBatches();
 	testFileOffsetsSurvivePauseResumeAndClear();
+	testObservedFileShrinkStartsNewIncarnation();
 	testFileOffsetsOrderWiderLookbackAndCap();
 	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();

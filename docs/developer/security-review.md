@@ -44,6 +44,18 @@ array. Host ucode and rpcd fixtures cover byte size and identity, capped and
 uncapped replies, empty samples and metadata omission on failure. Installed
 router proof remains separate.
 
+**2026-12-06 #1438 configured-file retention.** The view compares decimal
+snapshot sizes per device/inode and starts a new in-memory incarnation only
+after observing a smaller size. It keeps per-incarnation offset high-water
+state so an intact-file lower-offset lookback cannot evict retained arrivals;
+buffer retention uses first-seen priority independently of paint order.
+Snapshot and offset state are bounded to eight file identities. Without a
+smaller observed size, a truncate followed by regrowth to the previous size or
+larger between polls cannot be distinguished from intact history. Host tests
+cover intact lookback, empty-snapshot shrink and regrowth, Clear identity, and
+same-incarnation appends. This is scoped browser buffer and legacy file metadata
+review; installed router proof remains separate.
+
 **2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
 can report a successful partial sample. The supervisor rechecks the selected
 source before passing that status through. Direct logd and failed reads retain

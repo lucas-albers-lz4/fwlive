@@ -32,7 +32,12 @@ function filePosition(row) {
 	const m =
 		typeof row.id === 'string' &&
 		/^log:file:([0-9]+):([0-9]+):([0-9]+):(0|[1-9][0-9]*)$/.exec(row.id);
-	return m ? { generation: m[1] + ':' + m[2] + ':' + m[3], offset: m[4] } : null;
+	return m
+		? {
+				generation: m[1] + ':' + m[2] + ':' + m[3] + ':' + (row._fileIncarnation || 0),
+				offset: m[4]
+			}
+		: null;
 }
 
 function compareOffsets(a, b) {
@@ -62,7 +67,7 @@ function newestByIngest(rows, cap) {
 function mergeById(entries, normalized, cap, ignoreEvicted) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
-		/* Establish order before sorting, including for previously untracked rows. */
+		/* Initialize priority for rows supplied by callers outside this module. */
 		entries.forEach(orderOf);
 		const retained = new Set(newestByIngest(entries, cap));
 		return entries.filter(function (row) {
@@ -71,28 +76,41 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 	}
 
 	const byId = new Map();
+	const history = [];
+	const historyKeys = new Set();
+	const highWaterByGeneration = new Map();
 	let i;
 	if (entries) {
 		for (i = 0; i < entries.length; i++) {
 			orderOf(entries[i]);
 			byId.set(eventKey(entries[i]), entries[i]);
+			const position = filePosition(entries[i]);
+			if (position) {
+				const highWater = highWaterByGeneration.get(position.generation);
+				if (highWater == null || compareOffsets(position.offset, highWater) > 0)
+					highWaterByGeneration.set(position.generation, position.offset);
+			}
 		}
 	}
-	let ordered = newestByIngest(Array.from(byId.values()), Number.MAX_SAFE_INTEGER);
-	const indexByKey = new Map();
-	ordered.forEach(function (row, index) {
-		indexByKey.set(eventKey(row), index);
-	});
-	const history = [];
-	const historyKeys = new Set();
-	const anchors = new Set(ordered);
 	for (i = 0; i < normalized.length; i++) {
 		const row = normalized[i];
 		const key = eventKey(row);
 		const previous = byId.get(key);
-		/* Old observations can fill newly available capacity, but cannot
-		 * displace retained rows or events first seen in this poll. */
-		if (!previous && ignoreEvicted && row._previouslyObserved === true) {
+		const position = filePosition(row);
+		const highWater = position && highWaterByGeneration.get(position.generation);
+		const lowerLookback =
+			!previous &&
+			position &&
+			highWater != null &&
+			compareOffsets(position.offset, highWater) < 0;
+		/* Previously observed lookback is lower priority: it can fill an
+		 * unused slot, but cannot displace a retained row or current arrival. */
+		if (
+			!previous &&
+			((ignoreEvicted && row._previouslyObserved === true) ||
+				row._fileLookback === true ||
+				lowerLookback)
+		) {
 			if (!historyKeys.has(key)) {
 				historyKeys.add(key);
 				history.push(row);
@@ -101,24 +119,39 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 		}
 		if (previous) {
 			ingestOrder.set(row, orderOf(previous));
-			const index = indexByKey.get(key);
-			ordered[index] = row;
-			if (anchors.delete(previous)) anchors.add(row);
-			/* Rebuild file groups below using replacement row objects. */
 		} else {
 			orderOf(row);
-			indexByKey.set(key, ordered.length);
-			ordered.push(row);
 		}
 		byId.set(key, row);
+		if (position) {
+			const seenHighWater = highWaterByGeneration.get(position.generation);
+			if (seenHighWater == null || compareOffsets(position.offset, seenHighWater) > 0)
+				highWaterByGeneration.set(position.generation, position.offset);
+		}
 	}
-	const historySlots = Math.max(0, cap - ordered.length);
+
+	/* Retention priority is independent of timestamp/display order. First keep
+	 * the newest existing/current rows by first-seen order; lookback fills only
+	 * capacity those rows leave unused. */
+	const primary = newestByIngest(Array.from(byId.values()), cap);
+	const historySlots = Math.max(0, cap - primary.length);
 	const fill = historySlots ? history.slice(-historySlots) : [];
-	if (fill.length) ordered = fill.concat(ordered);
-	/* Keep the old positions as anchors, plus the first row of each new file
-	 * generation. Sort each generation once, then attach its other rows to
-	 * neighboring anchors. This preserves mixed-source placement without a
-	 * scan and splice for every configured-file row. */
+	fill.forEach(function (row, index) {
+		/* Lookback is always first out when later arrivals need capacity. */
+		ingestOrder.set(row, index - fill.length);
+	});
+	const retained = new Set(primary.concat(fill));
+	const ordered = fill.concat(primary);
+	const anchors = new Set(
+		(entries || []).filter(function (row) {
+			return retained.has(byId.get(eventKey(row)));
+		}).map(function (row) {
+			return byId.get(eventKey(row));
+		})
+	);
+	/* Keep old positions as anchors, plus the first row of each new file
+	 * incarnation. Sort each incarnation once, then attach its other rows to
+	 * neighboring anchors. This affects painting only, never eviction. */
 	const fileGroups = new Map();
 	ordered.forEach(function (row) {
 		const position = filePosition(row);
@@ -157,24 +190,8 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 		arranged.push(row);
 		if (after.has(row)) arranged.push.apply(arranged, after.get(row));
 	});
-	if (
-		fill.length ||
-		arranged.some(function (row, index) {
-			return row !== ordered[index];
-		})
-	) {
-		/* Historical fills remain the first candidates for future eviction. */
-		const filled = new Set(fill);
-		fill.forEach(function (row) {
-			ingestOrder.set(row, nextIngestOrder++);
-		});
-		arranged.forEach(function (row) {
-			if (!filled.has(row)) ingestOrder.set(row, nextIngestOrder++);
-		});
-	}
-
 	const groups = new Map();
-	const merged = arranged.slice(-cap).map(function (row) {
+	const merged = arranged.map(function (row) {
 		const position = filePosition(row);
 		const group = position ? 'file:' + position.generation : 'logd';
 		if (!groups.has(group)) groups.set(group, groups.size);

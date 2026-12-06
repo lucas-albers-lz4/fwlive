@@ -165,6 +165,11 @@ function isIpv4Address(addr) {
 	return true;
 }
 
+function compareDecimalStrings(a, b) {
+	if (a.length !== b.length) return a.length - b.length;
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
 return view.extend({
 	rowLimit: constants.DEFAULT_ROW_LIMIT,
 	fetchMode: constants.DEFAULT_FETCH_MODE,
@@ -178,6 +183,11 @@ return view.extend({
 	 * Clear snapshots them so counter-cache eviction cannot resurrect rows. */
 	recentEntryKeys: null,
 	clearedEntryKeys: null,
+	/* Observed configured-file snapshots separate incarnations after a verified
+	 * shrink; buffered rows from the prior incarnation remain visible. */
+	fileSnapshots: null,
+	nextFileIncarnation: 0,
+	fileOffsetHighWater: null,
 	pauseBufferLoading: false,
 	/* Freezes row rendering while polling, health, and cadence updates continue. */
 	tablePaused: false,
@@ -1193,7 +1203,7 @@ return view.extend({
 		return changed;
 	},
 
-	normalizePollBatch(raw) {
+	normalizePollBatch(raw, fileLookbackRows) {
 		const normalized = [];
 		const seen = new Set();
 		/* Snapshot before touching keys: this poll must not evict its own overlap. */
@@ -1205,17 +1215,30 @@ return view.extend({
 
 			const row = this.enrichEntry(log.normalizeEntry(raw[i], 'ms'));
 			/* Keep the original time precision: logd can reuse IDs after restart. */
-			const clearKey = JSON.stringify([row.id, raw[i].time, row.message]);
+			const fileMatch =
+				typeof row.id === 'string' &&
+				/^log:file:([0-9]+):([0-9]+):([0-9]+):(0|[1-9][0-9]*)$/.exec(row.id);
+			const isFileRow = !!fileMatch;
+			const incarnation = isFileRow
+				? this.fileIncarnationForId(fileMatch[1] + ':' + fileMatch[2] + ':' + fileMatch[3])
+				: null;
+			const isLookback = !!(fileLookbackRows && fileLookbackRows.has(raw[i]));
+			const clearKey = isFileRow
+				? JSON.stringify([row.id, raw[i].time, row.message, incarnation])
+				: JSON.stringify([row.id, raw[i].time, row.message]);
 			if (seen.has(clearKey)) continue;
 			seen.add(clearKey);
 			/* Free-text search enumerates row fields; this identity is private. */
 			const pollTimeMs = Number(raw[i].time);
-			Object.defineProperties(row, {
+			const privateProperties = {
 				_clearKey: { value: clearKey },
 				_pollTimeMs: {
 					value: row.timestamp != null && Number.isFinite(pollTimeMs) ? pollTimeMs : null
 				}
-			});
+			};
+			if (isFileRow) privateProperties._fileIncarnation = { value: incarnation };
+			if (isLookback) privateProperties._fileLookback = { value: true };
+			Object.defineProperties(row, privateProperties);
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			const sessionNew = this.rememberSessionEvent(clearKey);
@@ -1228,6 +1251,64 @@ return view.extend({
 		}
 
 		return { rows: normalized, pollNew: pollNew };
+	},
+
+	observeFileSnapshot(snapshot) {
+		if (
+			!snapshot ||
+			typeof snapshot !== 'object' ||
+			typeof snapshot.id !== 'string' ||
+			!/^[0-9]+:[0-9]+:[0-9]+$/.test(snapshot.id) ||
+			typeof snapshot.size !== 'string' ||
+			!/^(0|[1-9][0-9]*)$/.test(snapshot.size)
+		)
+			return;
+
+		if (!this.fileSnapshots) this.fileSnapshots = new Map();
+		let previous = this.fileSnapshots.get(snapshot.id);
+		if (!previous) {
+			previous = { size: snapshot.size, incarnation: this.nextFileIncarnation++ };
+			this.fileSnapshots.set(snapshot.id, previous);
+		} else {
+			const shrank = compareDecimalStrings(snapshot.size, previous.size) < 0;
+			if (shrank) previous.incarnation = this.nextFileIncarnation++;
+			previous.size = snapshot.size;
+			/* Refresh insertion order so recently active identities survive the bound. */
+			this.fileSnapshots.delete(snapshot.id);
+			this.fileSnapshots.set(snapshot.id, previous);
+		}
+		while (this.fileSnapshots.size > 8)
+			this.fileSnapshots.delete(this.fileSnapshots.keys().next().value);
+	},
+
+	fileIncarnationForId(id) {
+		const state = this.fileSnapshots && this.fileSnapshots.get(id);
+		return state ? state.incarnation : 0;
+	},
+
+	observeFileRows(raw) {
+		const lookbackRows = new WeakSet();
+		if (!this.fileOffsetHighWater) this.fileOffsetHighWater = new Map();
+		for (let i = 0; i < raw.length; i++) {
+			const item = raw[i];
+			if (!item || typeof item.id !== 'string') continue;
+			const match = /^(?:log:)?file:([0-9]+:[0-9]+:[0-9]+):(0|[1-9][0-9]*)$/.exec(item.id);
+			if (!match) continue;
+			const identity = match[1];
+			const incarnation = this.fileIncarnationForId(identity);
+			const key = identity + ':' + incarnation;
+			const offset = match[2];
+			const highWater = this.fileOffsetHighWater.get(key);
+			if (highWater != null && compareDecimalStrings(offset, highWater) < 0)
+				lookbackRows.add(item);
+			if (highWater == null || compareDecimalStrings(offset, highWater) > 0) {
+				this.fileOffsetHighWater.delete(key);
+				this.fileOffsetHighWater.set(key, offset);
+			}
+		}
+		while (this.fileOffsetHighWater.size > 8)
+			this.fileOffsetHighWater.delete(this.fileOffsetHighWater.keys().next().value);
+		return lookbackRows;
 	},
 
 	/* Keep RPC timing and reply acquisition separate from view-state mutation. */
@@ -1296,6 +1377,10 @@ return view.extend({
 				? reply.shed
 				: null;
 		this.lastPollReturnedMessages = raw.length;
+		/* A same-inode size decrease confirms truncation. An offset moving
+		 * backward alone may just be the bounded lookback window. */
+		this.observeFileSnapshot(reply.file_snapshot);
+		const fileLookbackRows = this.observeFileRows(raw);
 		if (
 			this.serverAdaptive === 1 &&
 			typeof reply.effective_limit === 'number' &&
@@ -1325,7 +1410,7 @@ return view.extend({
 			}
 		}
 
-		const batch = this.normalizePollBatch(raw);
+		const batch = this.normalizePollBatch(raw, fileLookbackRows);
 		this.lastBatchNewIdCount = batch.pollNew;
 		this.lastSuccessfulBatchEmpty = batch.rows.length === 0;
 		if (batch.rows.length) this.lastNonEmptyBatchAt = this.nowMs();
