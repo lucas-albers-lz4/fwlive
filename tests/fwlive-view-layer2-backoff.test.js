@@ -541,6 +541,60 @@ async function testAdaptiveOffDisablesBackoff() {
 	console.log('fwlive-view layer2: adaptive:0 gate OK');
 }
 
+async function testFileByteLimitShownWithoutDiagnostics() {
+	const replies = [
+		{ log: [], adaptive: 0, truncated: 1, file_byte_limited: 1 },
+		{ log: [], adaptive: 0 },
+		{ log: [], adaptive: 1, truncated: 1, file_byte_limited: 1 },
+		{ log: [], error: 'log_read_failed' }
+	];
+	const h = loadFwliveView({
+		rpcMocks: { 'fwlive.poll': async () => replies.shift() }
+	});
+	const v = h.view;
+	v.ensurePollCoordinator().startPolling();
+	v.diagnosticMode = false;
+	v.tablePaused = true;
+	await v.fetchEntries();
+	assert.match(v.statusSuffix(), /server limited fetch/, 'file cap appears in the normal paused view');
+	await v.fetchEntries();
+	assert.doesNotMatch(v.statusSuffix(), /server limited fetch/, 'a short file clears the cap label');
+	await v.fetchEntries();
+	assert.match(v.statusSuffix(), /server limited fetch/, 'adaptive-on file cap also appears');
+	await v.fetchEntries();
+	assert.doesNotMatch(v.statusSuffix(), /server limited fetch/, 'failed read clears the cap label');
+	// Diagnostics must describe the file cap independently of adaptive shedding.
+	v.diagnosticMode = true;
+	v.summaryMode = false;
+	const banner = h.document.getElementById('fwlive-adaptive');
+	v.serverTruncated = 1;
+	v.serverFileByteLimited = true;
+	v.serverShed = null;
+	v.lastPollRequestedLines = 1000;
+	v.lastPollEffectiveLimit = 1000;
+	v.updateAdaptiveBanner();
+	assert.match(banner.textContent, /Configured System Log file exceeded the byte limit/);
+	assert.doesNotMatch(banner.textContent, /Server limited fetch:/);
+	v.serverShed = { level: 'hot', limit: 250 };
+	v.lastPollEffectiveLimit = 250;
+	v.updateAdaptiveBanner();
+	assert.match(banner.textContent, /Configured System Log file exceeded the byte limit/);
+	assert.match(banner.textContent, /Server limited fetch: the router is under load/);
+	v.serverShed = null;
+	v.updateAdaptiveBanner();
+	assert.match(banner.textContent, /Server limited fetch: this poll returned fewer lines/);
+	v.serverFileByteLimited = false;
+	v.serverTruncated = 0;
+	v.lastPollEffectiveLimit = 1000;
+	v.updateAdaptiveBanner();
+	assert.doesNotMatch(banner.textContent, /byte limit|Server limited fetch:/);
+	v.diagnosticMode = false;
+	v.serverFileByteLimited = true;
+	v.updateAdaptiveBanner();
+	assert.strictEqual(banner.textContent, '', 'diagnostic banner stays hidden without diag=1');
+	console.log('fwlive-view layer2: file byte cap shown without diagnostics OK');
+}
+
 /* One name per load condition: each status-line tag opens its banner sentence. */
 async function testLoadConditionVocabulary() {
 	const cases = [
@@ -1962,6 +2016,7 @@ async function testPausedDisplayControlsPaint() {
 		await testRefreshTriggersSerialize();
 		await testCadenceHysteresis();
 		await testAdaptiveOffDisablesBackoff();
+		await testFileByteLimitShownWithoutDiagnostics();
 		await testResolveLoadShed();
 		await testResolveReplyShapes();
 		await testWarmHostnameTogglePaintsCache();
