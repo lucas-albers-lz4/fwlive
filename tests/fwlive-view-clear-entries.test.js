@@ -327,6 +327,21 @@ function testFileOrderingBeyondSafeIntegersAndMixedSources() {
 	rows = buffer.applyFetchedEntries([later, oldLogd], [newLogd, oldest], opts);
 	assert.deepStrictEqual(rows.map(r => r.id), [oldest.id, later.id, newLogd.id, oldLogd.id],
 		'mixed source groups remain transitive and logd IDs keep numeric ordering');
+
+	const olderGeneration = { id: 'log:file:8:1:7:0', log_id: NaN, timestamp: 1000 };
+	const newerFirst = { id: 'log:file:8:1:8:0', log_id: NaN, timestamp: 999 };
+	const newerLast = { id: 'log:file:8:1:8:100', log_id: NaN, timestamp: 1000 };
+	rows = buffer.applyFetchedEntries([olderGeneration], [newerFirst, newerLast], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [newerFirst.id, olderGeneration.id, newerLast.id],
+		'first observation order breaks equal-time ties between file generations');
+	rows = buffer.applyFetchedEntries(rows, [newerFirst, newerLast], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [newerFirst.id, olderGeneration.id, newerLast.id],
+		'repeated merge preserves observed file-generation order');
+	rows = buffer.applyFetchedEntries(rows, [newerFirst, newerLast], {
+		paused: false, resumeMerge: true, rowLimit: 1, fetchLinesMax: 1
+	});
+	assert.deepStrictEqual(rows.map(r => r.id), [newerLast.id],
+		'resuming at one row retains the latest row of the newer generation');
 	console.log('fwlive-view clear: exact large offsets and mixed-source ordering OK');
 }
 

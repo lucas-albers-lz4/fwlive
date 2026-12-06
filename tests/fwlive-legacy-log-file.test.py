@@ -30,10 +30,12 @@ export { cursor };
 """)
         log = d / 'system.log'
         env = dict(os.environ, FWLIVE_TEST_LOG_FILE=str(log), TZ='UTC')
-        base = [UCODE]
+        # Keep the fixture UCI module ahead of host libraries: a host build
+        # may also provide a real uci module, while fs still comes from it.
+        base = [UCODE, '-L', str(d)]
         if UCODE_LIB:
             base += ['-L', UCODE_LIB]
-        base += ['-L', str(d), '-S', str(ADAPTER)]
+        base += ['-S', str(ADAPTER)]
 
         def run(args, success=True, timeout=3):
             p = subprocess.run(base + args, env=env, capture_output=True, timeout=timeout)

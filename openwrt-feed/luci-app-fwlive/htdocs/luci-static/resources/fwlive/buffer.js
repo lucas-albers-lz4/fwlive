@@ -40,6 +40,15 @@ function compareOffsets(a, b) {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/* Retain observation order when duplicate rows are replaced by a later poll. */
+const ingestOrder = new WeakMap();
+let nextIngestOrder = 0;
+
+function orderOf(row) {
+	if (!ingestOrder.has(row)) ingestOrder.set(row, nextIngestOrder++);
+	return ingestOrder.get(row);
+}
+
 function mergeById(entries, normalized, cap) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
@@ -49,16 +58,32 @@ function mergeById(entries, normalized, cap) {
 	const byId = new Map();
 	let i;
 	if (entries) {
-		for (i = 0; i < entries.length; i++) byId.set(eventKey(entries[i]), entries[i]);
+		for (i = 0; i < entries.length; i++) {
+			orderOf(entries[i]);
+			byId.set(eventKey(entries[i]), entries[i]);
+		}
 	}
-	for (i = 0; i < normalized.length; i++) byId.set(eventKey(normalized[i]), normalized[i]);
+	for (i = 0; i < normalized.length; i++) {
+		const row = normalized[i];
+		const key = eventKey(row);
+		const previous = byId.get(key);
+		if (previous) ingestOrder.set(row, orderOf(previous));
+		else orderOf(row);
+		byId.set(key, row);
+	}
 
-	const groups = new Map();
+	const groupOrder = new Map();
+	for (const row of byId.values()) {
+		const position = filePosition(row);
+		const group = position ? 'file:' + position.generation : 'logd';
+		const sequence = orderOf(row);
+		if (!groupOrder.has(group) || sequence < groupOrder.get(group))
+			groupOrder.set(group, sequence);
+	}
 	const merged = Array.from(byId.values(), function (row) {
 		const position = filePosition(row);
 		const group = position ? 'file:' + position.generation : 'logd';
-		if (!groups.has(group)) groups.set(group, groups.size);
-		return { row: row, position: position, group: groups.get(group) };
+		return { row: row, position: position, group: groupOrder.get(group) };
 	});
 	merged.sort(function (a, b) {
 		const ta = a.row._pollTimeMs ?? (a.row.timestamp || 0) * 1000;

@@ -55,8 +55,13 @@ UTF-8, FIFO refusal and deadline, stable identities, and the view's
 Pause/Resume and Clear behavior. Stock OpenWrt userspace tests exercise actual
 CGI and HTTP RPC with separate role combinations on the three pinned release
 lines. The 24.10 tests include divergent sources, an empty configured file and
-rotation. This is scoped proof for the polling and payload delta. Full-pass
-gate deferred.
+rotation. The #1425 smoke checks its SSH staged-change query status before
+accepting an empty result, and denied CGI probes require HTTP 403 plus the
+scope-specific cgi-io denial response; its host contract test pins these
+failure paths. The adapter fixture UCI module precedes optional host libraries
+in ucode's ordered search paths. No new guest run is claimed for these test
+harness changes. This is scoped proof for the polling and payload delta.
+Full-pass gate deferred.
 
 **2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
 reports a distinct mismatch only after a valid v2 marker is read and a unique

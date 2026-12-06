@@ -424,7 +424,8 @@ if [[ "$STOCK_ROLES" == 1 ]]; then
 	# In 24.10, switch only a disposable guest's log_file and restore the
 	# complete config with a verified backup even if a later assertion fails.
 	if [[ "$RELEASE" == 24.10.* ]]; then
-		[[ -z "$(ssh_guest 'uci -q changes system')" ]] || die 'guest has staged system changes'
+		SYSTEM_STAGED_CHANGES="$(ssh_guest 'uci -q changes system')" || die 'cannot check guest system staged changes'
+		[[ -z "$SYSTEM_STAGED_CHANGES" ]] || die 'guest has staged system changes'
 		SYSTEM_BACKUP_CANDIDATE="$(ssh_guest 'mktemp /tmp/fwlive-acl-system.XXXXXX')"
 		ssh_guest "cp /etc/config/system '$SYSTEM_BACKUP_CANDIDATE' && test -s '$SYSTEM_BACKUP_CANDIDATE'" || die 'cannot back up guest system config'
 		SYSTEM_BACKUP_SHA256="$(guest_sha256 "$SYSTEM_BACKUP_CANDIDATE")"
@@ -438,9 +439,15 @@ if [[ "$STOCK_ROLES" == 1 ]]; then
 	grep -Fq "$LIVE_MARK" "$WORK_CGI" || die 'stock System Log did not expose the live marker'
 	[[ "$(cgi_log "$STOCK_LOG_SID")" == 200 ]] || die 'System Log-only session cannot run stock CGI'
 	grep -Fq "$LIVE_MARK" "$WORK_CGI" || die 'System Log-only CGI did not expose the live marker'
-	[[ "$(cgi_log "$GRANT_SID")" != 200 ]] || die 'app-only session unexpectedly ran stock System Log CGI'
-	[[ "$(cgi_log "$PARTIAL_FILE_SID")" != 200 ]] || die 'command-only session unexpectedly ran stock System Log CGI'
-	[[ "$(cgi_log "$PARTIAL_CGI_SID")" != 200 ]] || die 'CGI-only session unexpectedly ran stock System Log CGI'
+	assert_cgi_denied() {
+		local sid="$1" denial="$2" description="$3" status
+		status="$(cgi_log "$sid")" || die "$description CGI request failed before an HTTP response"
+		[[ "$status" == 403 ]] || die "$description CGI denial returned HTTP $status, expected 403"
+		grep -Fq "$denial" "$WORK_CGI" || die "$description CGI denial did not report: $denial"
+	}
+	assert_cgi_denied "$GRANT_SID" 'Exec permission denied' 'app-only'
+	assert_cgi_denied "$PARTIAL_FILE_SID" 'Exec permission denied' 'file-only'
+	assert_cgi_denied "$PARTIAL_CGI_SID" 'Access to command denied by ACL' 'CGI-only'
 	check_stock_poll "$LIVE_MARK"
 	if [[ "$RELEASE" == 24.10.* ]]; then
 		ssh_guest "printf '%s\n' 'Sat Dec  5 00:00:01 2026 kern.warning kernel: $FILE_MARK: IN=wan OUT= SRC=192.0.2.11 DST=198.51.100.11 PROTO=TCP' > '$STOCK_LOG_FILE'; uci set system.@system[0].log_file='$STOCK_LOG_FILE'; uci commit system"
