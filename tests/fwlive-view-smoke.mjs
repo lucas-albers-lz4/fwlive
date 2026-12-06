@@ -1640,6 +1640,49 @@ async function testClearControl(browser) {
 	}
 }
 
+async function testClearInteriorPollPaint(browser) {
+	const page = await browser.newPage();
+	const limit = 25;
+	const wallTime = 1704067200000;
+	const msg = 'fw4: DROP IN=wan OUT= SRC=192.0.2.1 DST=192.0.2.2 PROTO=TCP DPT=22';
+	const initial = Array.from({ length: limit }, (_, i) => ({
+		id: 101 + i, time: wallTime + i * 1000, msg
+	}));
+	const late = { id: 126, time: wallTime + 12500, msg };
+	const poll = log => page.evaluate(entries => {
+		window.setFwlivePollMock(() => ({ log: entries, adaptive: 1 }));
+		return window.fwliveView.requestPoll();
+	}, log);
+	const waitForRows = ids => page.waitForFunction(expected => {
+		const rows = Array.from(document.querySelectorAll('#fwlive-table tbody tr'));
+		return rows.length === expected.length && rows.every((row, i) => row._fwliveRowId === expected[i]);
+	}, ids, { timeout: 5000 });
+	const idsByTime = entries => entries.slice().sort((a, b) => b.time - a.time).map(row => `log:${row.id}`);
+
+	try {
+		await page.addInitScript(rowLimit => localStorage.setItem('fwlive-row-limit', String(rowLimit)), limit);
+		await waitForHarness(page);
+		await page.locator('#fwlive-clear').click();
+		await poll(initial);
+		await waitForRows(idsByTime(initial));
+
+		await poll([...initial, late]);
+		const expected = idsByTime([...initial.slice(1), late]);
+		try {
+			await waitForRows(expected);
+		} catch (err) {
+			const observed = await page.evaluate(() => ({
+				stored: window.fwliveView.entries.map(row => row.id),
+				painted: Array.from(document.querySelectorAll('#fwlive-table tbody tr'), row => row._fwliveRowId)
+			}));
+			throw new Error(`Clear poll left stale painted rows at capacity: ${JSON.stringify(observed)}`, { cause: err });
+		}
+		console.log('OK: Clear repaints an interior arrival through normal polling at capacity');
+	} finally {
+		await page.close().catch(() => {});
+	}
+}
+
 async function testReusedLogIdPaint(browser) {
 	for (const afterClear of [false, true]) {
 		for (const change of ['time', 'message', 'both']) {
@@ -1942,6 +1985,7 @@ async function runSmoke(browser) {
 		await testPollErrorBanner(page);
 		await testAdaptiveSummaryAndWarnings(page);
 		await testClearControl(browser);
+		await testClearInteriorPollPaint(browser);
 		await testReusedLogIdPaint(browser);
 		await testStorageFailure(page);
 		await testResolverError(page);
