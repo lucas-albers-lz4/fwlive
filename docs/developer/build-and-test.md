@@ -63,6 +63,36 @@ heading anchors against a GitHub-style slugger.
 The criteria for deciding what to test and which environment to use are in
 [`test-approach.md`](test-approach.md).
 
+## Native configured-file integration
+
+The optional host test follows an OpenWrt 24.10 configured file through the
+native ucode worker, the shipped RPC filter and reply, and the LuCI view.
+It covers wider lookback in an intact file and an observed shrink followed by
+a new event at a full row limit. Authorization and source resolution are
+supplied by the fixture, along with a stub for `jsonfilter` extraction.
+
+Use the 24.10 SDK source archive `ucode-2025.07.18~3f64c808.tar.zst` from the
+SDK download cache. From the repository root, point `ucode_archive` at that
+file. The build uses CMake, a C compiler, `pkg-config`, and json-c headers.
+The test also uses Node.js, Python 3, BusyBox and matched jshn.
+
+```sh
+ucode_archive=/absolute/path/to/ucode-2025.07.18~3f64c808.tar.zst
+printf '%s  %s\n' 55fbff7c527e1fadbda2e038636f39419649841ee63a5f3cdb50b9714b13420c "$ucode_archive" | sha256sum -c -
+ucode_host=$(mktemp -d)
+tar -xf "$ucode_archive" -C "$ucode_host"
+cmake -S "$ucode_host/ucode-2025.07.18~3f64c808" -B "$ucode_host/build" \
+  -DCMAKE_BUILD_TYPE=Release -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+  -DULOOP_SUPPORT=OFF -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
+cmake --build "$ucode_host/build" --target ucode fs_lib -j2
+./scripts/install-host-jshn.sh --release 24.10
+FWLIVE_UCODE="$ucode_host/build/ucode" FWLIVE_UCODE_LIB="$ucode_host/build" \
+  node tests/fwlive-native-file-rpc-view.test.js
+```
+
+Reuse the build directory for subsequent runs. Set `FWLIVE_JSHN_PREFIX` if
+the matched jshn installations use a custom prefix.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
