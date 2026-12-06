@@ -24,6 +24,18 @@ zone-baseline and view tests cover refusal, marker preservation, generic and
 legacy errors, and the notice; named and anonymous fixtures cover failed
 optional reads and genuinely absent fields. No installed-router UI proof was run.
 
+**2026-12-05 #1417 WAN baseline scan.** The shell helper now reads ordinary
+firewall zone selection and uniqueness from a single `uci show` snapshot per
+check, with fresh type, name, and network checks for a selected zone. The
+decoder accepts only unambiguous one-line UCI records; unfamiliar quoting or malformed records
+fall back to the existing UCI lookups. It does not execute config values.
+Independent identity, canonical-id, commit, reload and marker checks remain.
+Host proof: the zone-baseline suite exercises reorder/refusal and marker
+retention, bounds 25-zone selection and uniqueness to five UCI calls, and
+rejects escaped and multiline fast-path inputs. Native libuci host checks
+cover anonymous reorder and reassignment. No ACL or DOM change. Full-pass
+gate deferred: this is a scoped shell-helper delta; router lab remains open.
+
 **2026-12-03 legacy WAN log baseline diagnostics.** A mutating Enable
 reports `legacy_baseline_present` when the snapshot guard detects the old
 unbound marker under the logging lock. LuCI uses a translated, fixed-path
