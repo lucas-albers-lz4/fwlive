@@ -472,6 +472,7 @@ logger() {
 }
 EOF
 	sed "s|^\. /usr/libexec/fwlive-logging\.sh$|. $fixture/helper|" "$HOOK_RAW" >"$real_hook"
+	chmod 0644 "$real_hook" "$fixture/helper"
 	for shell_name in dash busybox; do
 		if ! command -v "$shell_name" >/dev/null 2>&1; then
 			echo "fwlive-package-lifecycle test SKIP: $shell_name unavailable" >&2
