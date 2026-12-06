@@ -1267,3 +1267,9 @@ msgstr "Berechtigungen für die Live-Abfrage konnten nicht geprüft werden — e
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Die gespeicherte WAN-Protokollsicherung gehört zu einer anderen Zone. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."
+
+msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "Die gespeicherte Sicherung der WAN-Protokollierung weicht von der aktuell deaktivierten Einstellung ab. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."
+
+msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
+msgstr "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unter /etc/fwlive/wan-log-baseline-v2 konnte nicht entfernt werden."

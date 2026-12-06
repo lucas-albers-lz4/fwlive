@@ -16,6 +16,16 @@ for scenario in success aba noop failed refusal; do
 		> "$WORK/$scenario.projected"
 done
 
+# Explicit zero must still exercise the complete ABA sequence. The fake UCI
+# must permit identity verification and successful baseline retirement.
+"$CAPTURE" "$LOGGING_SH" aba "$WORK/aba-zero" enable 0 > "$WORK/aba-zero.out"
+python3 "$PROJECT" "$WORK/aba-zero/observations.tsv" "$WORK/aba-zero.cfg" > "$WORK/aba-zero.projected"
+grep -q 'PrimaryCommit -> LaterCommit -> LaterCommit -> ReloadFails -> ReacquireSuccess -> SkipNewerIntent' \
+	"$WORK/aba-zero.projected" || fail "explicit-zero ABA lost a commit or rollback guard"
+if grep -q 'baseline retained' "$WORK/aba-zero/observations.tsv"; then
+	fail "valid fixture identity must permit marker retirement"
+fi
+
 cat > "$WORK/nonzero-return-helper.sh" <<'EOF'
 enable_wan_logging() {
 	printf '{"changed":false}\n'
