@@ -1436,6 +1436,48 @@ fi
 }
 
 
+function testQuotedRuleMemberBoundaries() {
+	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-quoted-members-'));
+	try {
+		makeStub(stubDir, 'uci', `#!/bin/sh
+cat <<'UCI'
+firewall.@rule[0].name='Fw'
+firewall.@rule[1].name='FW'
+firewall.@rule[1].target='DROP'
+firewall.@rule[2].name='Key'
+firewall.@rule[3].name='key'
+firewall.@rule[3].target='REJECT'
+UCI
+`);
+		makeStub(stubDir, 'nft', String.raw`#!/bin/sh
+cat <<'NFT'
+table inet fw4 {
+ log prefix "note \"fw" comment "!fw4: FW"
+ log prefix "note \"key" comment "!fw4: key"
+ log prefix "service \"tail"
+ log prefix "tail"
+}
+NFT
+`);
+		const env = { ...process.env, PATH: `${stubDir}:${process.env.PATH}` };
+		for (const shell of posixShells()) {
+			const result = JSON.parse(runWithShell(shell, env));
+			assert.equal(result.rules.fw, 'Fw', `[${shell}] first folded label wins`);
+			assert.equal(result.targets.FW, 'DROP', `[${shell}] exact owner retained`);
+			assert.equal(result.targets.fw, undefined, `[${shell}] quoted nft key cannot own folded target`);
+			assert.equal(result.rules.key, 'Key', `[${shell}] exact key label remains first winner`);
+			assert.equal(result.targets.key, undefined, `[${shell}] quoted nft key cannot own exact target`);
+			assert.equal(result.rules.tail, 'tail', `[${shell}] complete key is not hidden by quoted suffix`);
+			const view = createFwliveView().view;
+			view.rulesMap = result.rules;
+			view.ruleTargets = result.targets;
+			assert.equal(view.resolveRuleTarget('fw'), '', `[${shell}] folded row has no foreign target`);
+			assert.equal(view.resolveRuleTarget('key'), '', `[${shell}] exact row has no foreign target`);
+			assert.equal(view.resolveRuleTarget('FW'), 'DROP', `[${shell}] valid exact target remains`);
+		}
+	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
+}
+
 function testUciNameWalkBound() {
 	// Duplicate names do not grow the output map, so the UCI input walk needs its own cap.
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-stub-uci-bound-'));
@@ -1969,6 +2011,7 @@ async function run() {
 	testRulesMapLineBound();
 	testUciShowOnce();
 	testUciTargetsMap();
+	testQuotedRuleMemberBoundaries();
 	testUciNameWalkBound();
 	testRulesMapByteBound();
 	testRulesReplyByteBoundWithTargets();

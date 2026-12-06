@@ -2792,6 +2792,8 @@ map assigns that alias to the same UCI rule. The view also stops target lookup
 when an exact label has no exact target. This prevents an unrelated rule's
 verdict from appearing beside a resolved label after a case collision. The
 change preserves first-wins map limits and does not alter ACLs or rule actions.
-Proof: host fixtures exercise colliding names, missing targets, map caps and
-view lookup. No new trust boundary or HTML sink was introduced. The full-pass
+Rule-label deduplication and target ownership use complete JSON member
+boundaries, so a quoted nft prefix cannot masquerade as another member. Proof:
+host fixtures exercise quoted prefixes, colliding names, missing targets, map
+caps and view lookup. No new trust boundary or HTML sink was introduced. The full-pass
 gate is not triggered by this delta; independent final-head review remains due.
