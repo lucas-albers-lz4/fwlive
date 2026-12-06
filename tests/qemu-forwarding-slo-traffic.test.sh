@@ -6,7 +6,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fwlive-slo-traffic-test.XXXXXX")"
 chmod 700 "$WORK"
-trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+fixture_pid=''
+cleanup() {
+	local status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	if [[ -n "$fixture_pid" ]]; then
+		# The detached helper owns its timeout children. Fall back to its
+		# PID if setsid has not established a group yet.
+		kill -TERM -- "-$fixture_pid" 2>/dev/null || kill -TERM "$fixture_pid" 2>/dev/null || true
+		wait "$fixture_pid" 2>/dev/null || true
+	fi
+	rm -rf "$WORK"
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 BIN="$WORK/bin"
 mkdir "$BIN"
 # CI setup-node may install outside /usr/bin; retain the real parser in the isolated stub PATH.
@@ -74,7 +91,6 @@ if [ "${1:-}" = -s ]; then
 fi
 printf '%s\n' "$*" >"$FWLIVE_SLO_TEST_ARGS_FILE"
 if [ "${FWLIVE_SLO_TEST_CLIENT_WAIT:-0}" = 1 ]; then
-	printf '%s\n' "$$" >"$FWLIVE_SLO_TEST_CLIENT_PID_FILE"
 	sleep_pid=''
 	stop_client() {
 		[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null || true
@@ -83,11 +99,15 @@ if [ "${FWLIVE_SLO_TEST_CLIENT_WAIT:-0}" = 1 ]; then
 		exit 143
 	}
 	trap stop_client TERM
+	printf '%s\n' "$$" >"$FWLIVE_SLO_TEST_CLIENT_PID_FILE"
 	while :; do /bin/sleep 30 & sleep_pid=$!; wait "$sleep_pid"; sleep_pid=''; done
 fi
 if [ "${FWLIVE_SLO_TEST_CLIENT_FAIL:-0}" = 1 ]; then
 	echo 'iperf3 client stub: connection failed' >&2
 	exit 1
+fi
+if [ "${FWLIVE_SLO_TEST_TIMED_CLIENT:-0}" = 1 ]; then
+	/bin/sleep 0.1
 fi
 streams=1
 rate=0
@@ -128,6 +148,38 @@ exit 0
 STUB
 chmod +x "$BIN"/*
 
+# A DEBUG trap gives the fixture control just before the parent registers the
+# client. The timed child itself uses the real Bash builtins.
+cat >"$WORK/capture-control" <<'STUB'
+case "${0##*/}" in
+	qemu-forwarding-slo-traffic.sh)
+		observe_capture() {
+			local command=$1 attempt
+			[[ "$command" = 'CLIENT_PID=$!' ]] || return 0
+			for ((attempt=0; attempt<250; attempt++)); do
+				case "$FWLIVE_SLO_TEST_CAPTURE" in
+					delay)
+						if ! kill -0 "$!" 2>/dev/null; then
+							printf completed >"$FWLIVE_SLO_TEST_CAPTURE_FILE"
+							return 0
+						fi
+						;;
+					cancel)
+						if [[ -s "$FWLIVE_SLO_TEST_CLIENT_PID_FILE" ]]; then
+							printf cancelling >"$FWLIVE_SLO_TEST_CAPTURE_FILE"
+							kill -TERM "$BASHPID"
+							return 0
+						fi
+						;;
+				esac
+				/bin/sleep 0.02
+			done
+		}
+		trap 'observe_capture "$BASH_COMMAND"' DEBUG
+		;;
+esac
+STUB
+
 common_env=(
 	"PATH=$BIN:/usr/bin:/bin"
 	"TMPDIR=$WORK"
@@ -144,7 +196,7 @@ capture_invalid_sample() {
 		exit 1
 	fi
 }
-output="$(env "${common_env[@]}" "$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
+output="$(env "${common_env[@]}" FWLIVE_SLO_TEST_TIMED_CLIENT=1 "$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
 	--label stream-test --bitrate 80G --streams 4 --duration 1 --ping-count 4)"
 grep -q 'aggregate_bitrate_bps=80000000000 per_stream_bitrate_bps=20000000000 streams=4 requested_streams=4 observed_streams=4 connected_streams=4 completed_streams=4 stream_evidence_mismatch=0 effective_aggregate_bitrate_bps=80000000000' <<<"$output" || {
 	echo "aggregate bitrate/stream output is incorrect: $output" >&2
@@ -163,13 +215,33 @@ grep -q '^SLO_ARTIFACT name=iperf-client.json data_b64=' <<<"$output" || {
 	exit 1
 }
 grep -Eq 'generator_cpu_pct=[0-9]+([.][0-9]+)?' <<<"$output" || {
-	echo 'client timing wait did not produce a numeric generator CPU metric' >&2
+	echo 'client timing did not produce a numeric generator CPU metric' >&2
 	exit 1
 }
 timing_b64=$(sed -n 's/^SLO_ARTIFACT name=iperf-time.txt data_b64=//p' <<<"$output")
 timing_text=$(printf '%s' "$timing_b64" | base64 -d)
 grep -Eq '^SLO_TIME user_s=[0-9.]+ sys_s=[0-9.]+ real_s=[0-9.]+' <<<"$timing_text" || {
-	echo 'client timing wait did not retain the SLO_TIME artifact' >&2
+	echo 'client timing did not retain the SLO_TIME artifact' >&2
+	exit 1
+}
+
+delayed_output="$(env "${common_env[@]}" BASH_ENV="$WORK/capture-control" \
+	FWLIVE_SLO_TEST_CAPTURE=delay FWLIVE_SLO_TEST_CAPTURE_FILE="$WORK/timed-before-capture" \
+	FWLIVE_SLO_TEST_TIMED_CLIENT=1 "$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
+	--label delayed-wait --duration 1 --ping-count 4)"
+[[ -s "$WORK/timed-before-capture" ]] || {
+	echo 'timing fixture did not complete the client before capture' >&2
+	exit 1
+}
+timing_b64=$(sed -n 's/^SLO_ARTIFACT name=iperf-time.txt data_b64=//p' <<<"$delayed_output")
+timing_text=$(printf '%s' "$timing_b64" | base64 -d)
+awk '/^SLO_TIME / { split($4, real, "="); measured = real[2] }
+	END { exit !(measured >= 0.09) }' <<<"$timing_text" || {
+	echo "client timing lost lifetime before the parent waited: $timing_text" >&2
+	exit 1
+}
+grep -Eq 'generator_cpu_pct=[0-9]+([.][0-9]+)?' <<<"$delayed_output" || {
+	echo 'completed client did not retain a numeric CPU metric' >&2
 	exit 1
 }
 
@@ -261,7 +333,8 @@ fi
 run_cancellation() {
 	local mode=$1 prefix="$WORK/cancel-$1" cancel_tmp cancel_start cancel_stop
 	local cancel_client_stopped cancel_server_stopped cancel_ping_stopped cancel_client_pid
-	local cancel_output cancel_stderr cancel_pid cancel_status cancel_started_ns cancel_elapsed_ms
+	local cancel_output cancel_stderr cancel_status cancel_started_ns cancel_elapsed_ms
+	local capture_env=()
 	cancel_tmp="$prefix-tmp"
 	mkdir -m 700 "$cancel_tmp"
 	cancel_start="$prefix-start"
@@ -272,7 +345,11 @@ run_cancellation() {
 	cancel_client_pid="$prefix-client-pid"
 	cancel_output="$prefix-output"
 	cancel_stderr="$prefix-stderr"
-	setsid env "${common_env[@]}" TMPDIR="$cancel_tmp" \
+	if [[ "$mode" = before-capture ]]; then
+		capture_env=("BASH_ENV=$WORK/capture-control" FWLIVE_SLO_TEST_CAPTURE=cancel
+			"FWLIVE_SLO_TEST_CAPTURE_FILE=$prefix-capture")
+	fi
+	setsid env "${common_env[@]}" "${capture_env[@]}" TMPDIR="$cancel_tmp" \
 		FWLIVE_SLO_TEST_SERVER_WAIT=1 FWLIVE_SLO_TEST_SERVER_STOP_FILE="$cancel_server_stopped" \
 		FWLIVE_SLO_TEST_PING_WAIT=1 FWLIVE_SLO_TEST_PING_STOP_FILE="$cancel_ping_stopped" \
 		FWLIVE_SLO_TEST_CLIENT_WAIT=1 FWLIVE_SLO_TEST_CLIENT_PID_FILE="$cancel_client_pid" \
@@ -280,7 +357,7 @@ run_cancellation() {
 		FWLIVE_SLO_TRAFFIC_START_FILE="$cancel_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$cancel_stop" \
 		"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
 		--label cancelled --duration 10 --ping-count 4 >"$cancel_output" 2>"$cancel_stderr" &
-	cancel_pid=$!
+	fixture_pid=$!
 	for _ in $(seq 1 100); do
 		[[ -s "$cancel_client_pid" ]] && break
 		sleep 0.05
@@ -291,15 +368,23 @@ run_cancellation() {
 		return 1
 	}
 	cancel_started_ns=$(date +%s%N)
-	if [[ "$mode" = process-group ]]; then
-		kill -TERM -- "-$cancel_pid"
-	else
-		kill -TERM "$cancel_pid"
-	fi
-	set +e
-	wait "$cancel_pid"
-	cancel_status=$?
-	set -e
+	case "$mode" in
+		process-group) kill -TERM -- "-$fixture_pid" ;;
+		helper-pid) kill -TERM "$fixture_pid" ;;
+		before-capture)
+			for _ in $(seq 1 100); do
+				[[ -s "$prefix-capture" ]] && break
+				sleep 0.05
+			done
+			[[ -s "$prefix-capture" ]] || {
+				echo 'cancellation fixture missed the PID capture window' >&2
+				return 1
+			}
+			;;
+	esac
+	cancel_status=0
+	wait "$fixture_pid" || cancel_status=$?
+	fixture_pid=''
 	cancel_elapsed_ms=$(( ($(date +%s%N) - cancel_started_ns) / 1000000 ))
 	[[ "$cancel_status" = 143 ]] || {
 		cat "$cancel_stderr" >&2
@@ -337,6 +422,7 @@ run_cancellation() {
 }
 run_cancellation process-group
 run_cancellation helper-pid
+run_cancellation before-capture
 
 pre_tmp="$WORK/cancel-prestart-tmp"
 mkdir -m 700 "$pre_tmp"
@@ -352,7 +438,7 @@ setsid env "${common_env[@]}" TMPDIR="$pre_tmp" \
 	FWLIVE_SLO_TRAFFIC_START_FILE="$pre_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$pre_stop" \
 	"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
 	--label prestart-cancelled --duration 10 --ping-count 4 >"$pre_output" 2>"$pre_stderr" &
-pre_pid=$!
+fixture_pid=$!
 for _ in $(seq 1 100); do
 	[[ -s "$pre_started" ]] && break
 	sleep 0.05
@@ -362,11 +448,10 @@ done
 	echo 'pre-start cancellation fixture did not reach its startup wait' >&2
 	exit 1
 }
-kill -TERM -- "-$pre_pid"
-set +e
-wait "$pre_pid"
-pre_status=$?
-set -e
+kill -TERM -- "-$fixture_pid"
+pre_status=0
+wait "$fixture_pid" || pre_status=$?
+fixture_pid=''
 [[ "$pre_status" = 143 ]] || {
 	cat "$pre_stderr" >&2
 	echo "pre-start cancellation status=$pre_status want 143" >&2
