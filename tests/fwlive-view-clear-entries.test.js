@@ -327,6 +327,17 @@ function testFileOrderingBeyondSafeIntegersAndMixedSources() {
 	rows = buffer.applyFetchedEntries([later, oldLogd], [newLogd, oldest], opts);
 	assert.deepStrictEqual(rows.map(r => r.id), [oldest.id, later.id, newLogd.id, oldLogd.id],
 		'mixed source groups remain transitive and logd IDs keep numeric ordering');
+
+	const fullWindow = ['20', '30', '40'].map(file);
+	const resume = { paused: false, resumeMerge: true, rowLimit: 3, fetchLinesMax: 3 };
+	rows = buffer.applyFetchedEntries(fullWindow, [file('10')], resume);
+	assert.deepStrictEqual(rows.map(r => r.id), fullWindow.map(r => r.id),
+		'an older offset from wider lookback cannot displace a full window');
+
+	const appended = file('50');
+	rows = buffer.applyFetchedEntries(fullWindow, [appended], resume);
+	assert.deepStrictEqual(rows.map(r => r.id), [...fullWindow.slice(1), appended].map(r => r.id),
+		'an append survives a full window and evicts the oldest offset');
 	console.log('fwlive-view clear: exact large offsets and mixed-source ordering OK');
 }
 
@@ -381,6 +392,103 @@ function testOrdinaryPaintRefreshesReusedIds() {
 		}
 	}
 	console.log('fwlive-view clear: ordinary paints refresh reused IDs before and after Clear OK');
+}
+
+function testEarlierArrivalsAfterClearAtCapacity() {
+	const h = loadFwliveView();
+	const v = h.view;
+	v.rowLimit = 3;
+	v.onClearEntriesClick();
+	const body = h.document.getElementById('fwlive-table').querySelector('tbody');
+	const batch = [logLine(10, '203.0.113.10'), logLine(20, '203.0.113.20'),
+		logLine(30, '203.0.113.30')];
+	applyPoll(v, batch);
+	v.renderRows(true);
+	const unchangedHead = body.childNodes[0];
+	const middle = { ...logLine(25, '198.51.100.25') };
+	batch.push(middle);
+	applyPoll(v, batch);
+	v.renderRows(false);
+	assert.strictEqual(body.childNodes[0], unchangedHead, 'newest row remains the head');
+	assert.ok(body.childNodes.some(row => row._fwliveRowKey.includes('198.51.100.25')),
+		'an interior replacement is painted without forcing');
+	const older = { ...logLine(5, '198.51.100.5') };
+	batch.push(older);
+	applyPoll(v, batch);
+	v.renderRows(false);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30']);
+	assert.ok(body.childNodes.some(row => row._fwliveRowKey.includes('198.51.100.5')),
+		'a newly received older timestamp survives the cap and is painted');
+	applyPoll(v, batch);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30'],
+		'repeated polls do not reinsert evicted events');
+	applyPoll(v, []);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30']);
+}
+
+function testOverlappingWindowAfterSeenRollover() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	v.onClearEntriesClick();
+	const original = Array.from({ length: 2000 }, (_, i) => logLine(i + 1, '192.0.2.1'));
+	applyPoll(v, original);
+	const overlap = original.slice(0, 1999).concat(logLine(2001, '192.0.2.1'));
+	applyPoll(v, overlap);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:1999', 'log:2000', 'log:2001']);
+	applyPoll(v, overlap);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:1999', 'log:2000', 'log:2001'],
+		'an unchanged overlapping window must not reinsert evicted rows after seen-cache rollover');
+}
+
+function testObservationMarkerOnlyAfterClear() {
+	const v = loadFwliveView().view;
+	const line = logLine(1, '192.0.2.1');
+	assert.strictEqual(Object.hasOwn(v.normalizePollBatch([line]).rows[0], '_previouslyObserved'), false);
+	v.onClearEntriesClick();
+	const fresh = logLine(2, '192.0.2.1');
+	assert.strictEqual(v.normalizePollBatch([fresh]).rows[0]._previouslyObserved, false);
+	assert.strictEqual(v.normalizePollBatch([fresh]).rows[0]._previouslyObserved, true);
+}
+
+function testClearRestoresHistoryWhenCapacityGrows() {
+	for (const paused of [false, true]) {
+		const v = loadFwliveView().view;
+		v.rowLimit = 3;
+		v.onClearEntriesClick();
+		const batch = Array.from({ length: 25 }, (_, i) => logLine(i + 1, '192.0.2.1'));
+		applyPoll(v, batch);
+		assert.deepStrictEqual(v.entries.map(row => row.id), ['log:23', 'log:24', 'log:25']);
+		if (paused) v.tablePaused = true;
+		else v.rowLimit = 25;
+		applyPoll(v, batch);
+		assert.strictEqual(v.entries.length, 25, 'larger capacity fills from observed post-Clear rows');
+		const next = batch.concat(logLine(26, '192.0.2.1'));
+		if (paused) v.tablePaused = false;
+		v.rowLimit = 3;
+		applyPoll(v, next, 20, undefined, paused);
+		assert.deepStrictEqual(v.entries.map(row => row.id), ['log:24', 'log:25', 'log:26'],
+			'historical fills must be evicted before retained and new events');
+		applyPoll(v, next);
+		assert.deepStrictEqual(v.entries.map(row => row.id), ['log:24', 'log:25', 'log:26']);
+	}
+}
+
+function testMixedFileGenerationsStayBounded() {
+	const buffer = loadFwliveModule('buffer');
+	let idReads = 0;
+	const batch = Array.from({ length: 2000 }, (_, i) => {
+		const id = `log:file:1:1:${i % 2 + 1}:${i}`;
+		return { get id() { idReads++; return id; }, timestamp: 1 };
+	});
+	const rows = buffer.mergeById([], batch, 2000);
+	assert.strictEqual(rows.length, 2000);
+	assert.ok(idReads < 30000, 'mixed generations must not scan the existing buffer per new row');
+	assert.deepStrictEqual(rows.slice(0, 3).map(row => row.id), [
+		'log:file:1:1:1:0', 'log:file:1:1:1:2', 'log:file:1:1:1:4'
+	]);
+	assert.deepStrictEqual(rows.slice(-2).map(row => row.id), [
+		'log:file:1:1:2:1997', 'log:file:1:1:2:1999'
+	]);
 }
 
 function testClearDoesNotRepublishServerSummary() {
@@ -440,6 +548,11 @@ async function main() {
 	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
+	testEarlierArrivalsAfterClearAtCapacity();
+	testOverlappingWindowAfterSeenRollover();
+	testClearRestoresHistoryWhenCapacityGrows();
+	testObservationMarkerOnlyAfterClear();
+	testMixedFileGenerationsStayBounded();
 	testClearDoesNotRepublishServerSummary();
 	await testClearDuringInflightPoll();
 	console.log('fwlive-view clear-entries tests passed');
