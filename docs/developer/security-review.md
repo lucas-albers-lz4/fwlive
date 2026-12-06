@@ -202,9 +202,14 @@ fixtures, modeled shell helpers, hostname/poll sources and tests, tool pins,
 and the workflow gate. `scripts/formal-tlc.sh` and
 `scripts/formal-rollback-trace-replay.sh` are separate CI invocations; the
 default runner does not set `FWLIVE_TLC_REPLAY_CASES`. TLC uses one worker and
-the job has a 30-minute timeout. The exact current suite has 20 configs: ten
-passing models and ten expected counterexamples (seven invariant and three
-temporal-property violations), correcting older three-counterexample notes.
+the job has a 30-minute timeout. The suite runs eleven passing configurations
+and eleven expected counterexamples (eight invariants and three temporal
+properties). The #1444 model describes the proposed #1449 toggle rollback
+guard in `reload_and_report_wan_log` and `wan_log_operation_rollback_id`.
+Its two zones share a mask across a committed reorder. The value-only
+negative control violates zone isolation. This finite check treats the
+identity check and UCI write as a single action. The #1449 shell fixtures
+cover the concrete Enable and Disable paths.
 The TLA+ v1.7.4 jar remains SHA-256 pinned. Host proof:
 `tests/formal-ci-paths.test.sh`, `tests/formal-tlc-tooling.test.sh`, and
 `tests/formal-rollback-trace-pilot.test.sh`; actual TLC 2.19 run passed all 20
