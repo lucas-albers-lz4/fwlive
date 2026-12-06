@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
 
 ### Changed
-- Reduce firewall configuration reads when restoring a WAN logging baseline (#1417).
+- Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
 
 ## [v0.1.59] — 2026-12-03
 
