@@ -35,6 +35,14 @@ fixture the median longest restore lock hold fell from 1.63 s to 0.57 s.
 An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
+**2026-12-06 #1430 configured-file snapshot metadata.** The legacy file reader
+reports device, inode and byte size from its validated open descriptor. rpcd
+validates the bounded decimal header and publishes it only after a successful
+file read and filter, including an empty filtered sample. It carries no file
+path, does not change the ACL checks and needs no additional parse of the log
+array. Host ucode and rpcd fixtures cover byte size and identity, capped and
+uncapped replies, empty samples and metadata omission on failure. Installed
+router proof remains separate.
 
 **2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
 can report a successful partial sample. The supervisor rechecks the selected

@@ -47,7 +47,11 @@ export { cursor };
         entry = 'Sat Dec  5 10:00:00 2026 kern.info kernel: DROP IN=wan SRC=1\n'
         log.write_text(entry + entry + 'partial')
         signature = ident(log)
-        first = run(['2000'] + signature)['log']
+        initial = run(['2000'] + signature)
+        assert initial['file_snapshot'] == {
+            'id': ':'.join(signature), 'size': str(log.stat().st_size),
+        }
+        first = initial['log']
         assert len(first) == 2 and first[0]['id'] != first[1]['id']
         assert first[0]['msg'] == 'DROP IN=wan SRC=1'
         assert first[0]['time'] == 1796464800000 and first[0]['priority'] == 6
@@ -71,7 +75,9 @@ export { cursor };
         rotated = run(['10'] + ident(log))['log']
         assert rotated[0]['id'] != first[0]['id']
         log.write_text('')
-        assert run(['10'] + ident(log)) == {'log': []}
+        empty = run(['10'] + ident(log))
+        assert empty['log'] == []
+        assert empty['file_snapshot'] == {'id': ':'.join(ident(log)), 'size': '0'}
         log.write_bytes(b'good before\nbad\xffbytes\ngood after\n')
         assert [row['msg'] for row in run(['10'] + ident(log))['log']] == ['good before', 'good after']
         log.write_text('valid UTF-8: café ☀\n')

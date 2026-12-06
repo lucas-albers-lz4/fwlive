@@ -143,7 +143,10 @@ for (let record in records) {
 	if (!valid_utf8(msg)) continue;
 	push(out, { id: sprintf('file:%d:%d:%d:%d', major, minor, inode, recordOffset), time: ts, priority: priority, source: source, msg: msg });
 }
-printf('%J\n', { log: out });
+// Keep the descriptor snapshot in a bounded first line of the JSON reply.
+// rpcd can validate it without parsing the potentially large log array again.
+printf('{"file_snapshot":{"id":"%d:%d:%d","size":"%d"},\n"log":%J}\n',
+	major, minor, inode, pinned.size, out);
 // Status 3 carries a successful sample whose byte window could hide earlier
 // complete records. The supervising reader must still verify the source.
 if (start > 0 && length(records) < limit)
