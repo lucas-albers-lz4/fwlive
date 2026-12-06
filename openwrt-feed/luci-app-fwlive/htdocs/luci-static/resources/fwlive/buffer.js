@@ -143,11 +143,13 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 	const retained = new Set(primary.concat(fill));
 	const ordered = fill.concat(primary);
 	const anchors = new Set(
-		(entries || []).filter(function (row) {
-			return retained.has(byId.get(eventKey(row)));
-		}).map(function (row) {
-			return byId.get(eventKey(row));
-		})
+		(entries || [])
+			.filter(function (row) {
+				return retained.has(byId.get(eventKey(row)));
+			})
+			.map(function (row) {
+				return byId.get(eventKey(row));
+			})
 	);
 	/* Keep old positions as anchors, plus the first row of each new file
 	 * incarnation. Sort each incarnation once, then attach its other rows to
