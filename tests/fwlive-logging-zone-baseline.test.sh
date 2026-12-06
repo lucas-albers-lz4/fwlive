@@ -411,7 +411,7 @@ ok "equal baseline uninstall retries reload"
 
 # Equivalent off-mask spellings require no write, but reload must succeed
 # and both the raw current value and raw marker must remain unchanged.
-for pair in '0:unset' 'unset:0' '002:2' '2:002'; do
+for pair in 'unset:unset' '0:unset' 'unset:0' '002:2' '2:002'; do
 	reset_anonymous 'wan lan'
 	baseline_value=${pair%%:*}
 	current_value=${pair#*:}
@@ -469,14 +469,31 @@ unset -f original_baseline_read_current_value
 [ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "final-read race discarded marker or wrote UCI"
 ok "equivalent off-mask path rejects final-read spelling changes"
 
+for baseline_value in '' 0; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]="$baseline_value"
+	seed_baseline
+	ZONE_LOG[wan]=2
+	FAIL_GET_OPTION=log
+	if restore_wan_log_baseline; then die "failed log read was treated as absent"; fi
+	[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 0 ] \
+		&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed log read changed state"
+done
+ok "equal and equivalent unset paths reject a failed read of a configured log option"
+
 reset_anonymous 'wan lan'
-ZONE_LOG[wan]=0
+ZONE_LOG[wan]=''
 seed_baseline
-ZONE_LOG[wan]=2
-FAIL_GET_OPTION=log
-if restore_wan_log_baseline; then die "failed log read was treated as absent"; fi
-[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed log read changed state"
-ok "equivalent unset path rejects a failed read of a configured log option"
+reload_firewall() {
+	RELOAD_COUNT=$((RELOAD_COUNT + 1))
+	ZONE_LOG[wan]=2
+	FAIL_GET_OPTION=log
+}
+if restore_wan_log_baseline; then die "failed post-reload read was treated as absent"; fi
+eval "$original_reload"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 1 ] \
+	&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed post-reload read lost operator state"
+ok "equal unset path retains baseline when a configured option fails read after reload"
 
 for invalid in bad 12345678901234567890; do
 	reset_anonymous 'wan lan'

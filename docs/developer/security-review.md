@@ -27,10 +27,10 @@ is deferred because this delta does not alter a trust boundary.
 baseline with the same numeric value retry reload without rewriting UCI, even
 when their raw forms differ. The marker remains bound to its original raw
 value and identity, and both post-reload reads must match the original current
-spelling. When treating an unset option as zero, a section listing must confirm
-its absence before and after reload; failed reads cannot masquerade as unset.
-Host fixtures cover spelling and marker races, failed reads, invalid masks and
-different masks. Native libuci scratch tests under dash and BusyBox ash cover
+spelling. A no-write restore with an unset value requires a section listing to
+confirm absence before and after reload, including when the saved value is also
+unset. Host fixtures cover spelling and marker races, configured options whose
+reads fail before or after reload, invalid masks and different masks. Native libuci scratch tests under dash and BusyBox ash cover
 equivalent forms and an unreadable configured log option with stubbed reload.
 No installed-router proof was run; full surface pass remains deferred. Separate
 UCI commands retain the existing privileged-writer race.

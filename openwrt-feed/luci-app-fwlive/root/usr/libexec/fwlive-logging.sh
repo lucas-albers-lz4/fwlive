@@ -1095,23 +1095,19 @@ restore_wan_log_baseline() {
 	zone="$WAN_LOG_BASELINE_CURRENT_SELECTOR"
 	write_zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" = "${baseline:-}" ]; then
-		# UCI already matches; live fw4 may still be stale after a
-		# previous reload failure. Retry reload before dropping the
-		# marker.
-		release_wan_log_lock
-		if ! restore_wan_log_after_reload "$path" "$zone" "$baseline"; then
-			return 1
-		fi
-		return 0
-	fi
-	# Equivalent valid off masks need no UCI rewrite. Keep the current raw
-	# spelling as the post-reload ownership check, not the marker spelling.
-	_current_mask=$(wan_filter_log_decimal "${current:-0}") || _current_mask='invalid'
-	_baseline_mask=$(wan_filter_log_decimal "${baseline:-0}") || _baseline_mask='invalid'
-	if [ "$_current_mask" != invalid ] && [ "$_baseline_mask" != invalid ] \
+	# Matching values can retry a failed reload without rewriting UCI.
+	# Compare numeric masks only when the raw forms differ, and retain the
+	# current spelling for the checks after reload.
+	_same_mask=0
+	if [ "$current" = "$baseline" ]; then
+		_same_mask=1
+	elif _current_mask=$(wan_filter_log_decimal "${current:-0}") \
+		&& _baseline_mask=$(wan_filter_log_decimal "${baseline:-0}") \
 		&& [ "$_current_mask" = "$_baseline_mask" ] \
 		&& ! wan_filter_log_enabled "$_current_mask"; then
+		_same_mask=1
+	fi
+	if [ "$_same_mask" = 1 ]; then
 		_check_absent=0
 		if [ -z "$current" ]; then
 			if ! wan_log_baseline_current_log_absent; then
