@@ -2817,3 +2817,15 @@ or publication trust boundary was introduced; the focused review checked the
 existing key ignores, pinned workflow actions, and secret wiring. Full
 security-surface re-pass deferred because the change adds only a host test and
 its evidence record. Independent review and CI belong to the PR record.
+
+### 2026-12-06 — WAN snapshot read and raced cleanup
+
+**Scope.** Mutating Enable validates a fresh log value against the captured WAN
+identity and confirms an empty read represents an absent option before saving
+or reusing its recovery marker. A failed unlink after a raced commit no longer
+suppresses the structured race response under shell errexit.
+
+**Evidence and boundary.** Host fixtures exercise fresh committed values,
+failed reads with and without a marker, unset values, and cleanup failure; the
+operation still cannot make separate UCI commands atomic against a direct
+noncooperating editor. The marker remains available when unlink fails.

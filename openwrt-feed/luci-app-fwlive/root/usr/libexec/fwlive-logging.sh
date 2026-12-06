@@ -959,6 +959,31 @@ wan_log_baseline_marker_matches_expected() {
 		&& [ "$WAN_LOG_BASELINE_VALUE" = "$WAN_LOG_RESTORE_EXPECTED_VALUE" ]
 }
 
+# Read the mutating Enable value only from the captured WAN identity. A failed
+# get must not be mistaken for an unset option, which also reads as empty.
+wan_log_snapshot_read_current() {
+	_snapshot_selector="$1"
+	wan_log_identity_failed_fields_absent || return 1
+	WAN_LOG_BASELINE_NAME="$WAN_LOG_ZONE_IDENTITY_NAME"
+	WAN_LOG_BASELINE_NETWORK="$WAN_LOG_ZONE_IDENTITY_NETWORK"
+	WAN_LOG_BASELINE_DEVICE="$WAN_LOG_ZONE_IDENTITY_DEVICE"
+	WAN_LOG_BASELINE_SECTION="$WAN_LOG_ZONE_IDENTITY_SECTION"
+	wan_log_baseline_read_current_value || return 1
+	[ "$WAN_LOG_BASELINE_CURRENT_SELECTOR" = "$_snapshot_selector" ] || return 1
+	wan_log_identity_failed_fields_absent || return 1
+	_snapshot_current="$WAN_LOG_BASELINE_CURRENT_VALUE"
+	if [ -z "$_snapshot_current" ]; then
+		_snapshot_id="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
+		wan_log_baseline_current_log_absent || return 1
+		wan_log_baseline_read_current_value || return 1
+		[ "$WAN_LOG_BASELINE_CURRENT_SELECTOR" = "$_snapshot_selector" ] || return 1
+		[ "$WAN_LOG_BASELINE_CURRENT_WRITE_ID" = "$_snapshot_id" ] || return 1
+		[ -z "$WAN_LOG_BASELINE_CURRENT_VALUE" ] || return 1
+		wan_log_identity_failed_fields_absent || return 1
+	fi
+	current="$_snapshot_current"
+}
+
 # Snapshot firewall.<wan>.log once before the first enable changes UCI.
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
@@ -984,7 +1009,7 @@ maybe_snapshot_wan_log_baseline() {
 		# A mutating Enable cannot reuse a baseline from an earlier disable
 		# after the operator changed the already-off mask.
 		if [ "$#" -eq 1 ]; then
-			current=$(wan_zone_log_value "$zone")
+			wan_log_snapshot_read_current "$zone" || return 1
 			_baseline_mask=$(wan_filter_log_decimal "${WAN_LOG_BASELINE_VALUE:-0}") || return 4
 			_current_mask=$(wan_filter_log_decimal "${current:-0}") || return 4
 			[ "$_baseline_mask" = "$_current_mask" ] || return 4
@@ -1005,7 +1030,7 @@ maybe_snapshot_wan_log_baseline() {
 	if [ "$#" -ge 2 ]; then
 		current="$2"
 	else
-		current=$(wan_zone_log_value "$zone")
+		wan_log_snapshot_read_current "$zone" || return 1
 	fi
 	case "$current" in
 		*[!0-9]*) return 1 ;;
@@ -1675,7 +1700,9 @@ report_wan_log_after_commit() {
 			return 0
 		fi
 		if [ "$_drop_baseline" -eq 1 ]; then
-			drop_wan_log_baseline_after_disable "$3" "$WAN_LOG_COMMIT_GENERATION"
+			if ! drop_wan_log_baseline_after_disable "$3" "$WAN_LOG_COMMIT_GENERATION"; then
+				logger -t fwlive "WAN log baseline cleanup failed after raced commit" 2>/dev/null || true
+			fi
 		fi
 		wan_log_error_json "$zone_json" firewall_commit_raced
 		return 0

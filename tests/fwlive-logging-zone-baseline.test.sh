@@ -319,6 +319,50 @@ for marker_state in absent present; do
 done
 ok "enable preserves direct committed mask changes at snapshot read"
 
+# A failed fresh get must not be treated as an absent option or change UCI.
+for marker_state in absent present; do
+	reset_anonymous 'wan lan'
+	if [ "$marker_state" = present ]; then
+		ZONE_LOG[wan]=0
+		seed_baseline
+	fi
+	ZONE_LOG[wan]=2
+	printf '0\n' >"$WORK/log-read-count"
+	wan_zone_log_value() {
+		read_count=$(cat "$WORK/log-read-count")
+		printf '%s\n' "$((read_count + 1))" >"$WORK/log-read-count"
+		if [ "$read_count" = 0 ]; then printf '2'; fi
+	}
+	enable_wan_logging >"$WORK/enable.out"
+	case "$(cat "$WORK/enable.out")" in
+		*'"error":"baseline_snapshot_failed"'*) ;;
+		*) die "failed fresh get must refuse enable ($marker_state): $(cat "$WORK/enable.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] || die "failed fresh get changed UCI ($marker_state)"
+	if [ "$marker_state" = present ]; then
+		[ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed fresh get discarded marker"
+	else
+		[ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "failed fresh get created marker"
+	fi
+	eval "$original_read_function"
+done
+ok "enable refuses failed fresh reads for absent and existing markers"
+
+# Under errexit, unlink failure must not suppress the raced-commit JSON.
+(
+	set -e
+	reload_firewall() { return 0; }
+	drop_wan_log_baseline_after_disable() { return 1; }
+	WAN_LOG_COMMIT_GENERATION=1
+	report_wan_log_after_commit 2 '"wan"' '@zone[0]' 1 0 fail success 1
+	printf '\ncompleted\n'
+) >"$WORK/raced.out"
+case "$(cat "$WORK/raced.out")" in
+	*'"error":"firewall_commit_raced"'*completed*) ;;
+	*) die "unlink failure suppressed raced commit response" ;;
+esac
+ok "raced commit reports JSON under errexit when marker cleanup fails"
+
 # A successful disable must report a failed marker unlink and preserve recovery.
 reset_anonymous 'wan lan'
 seed_baseline

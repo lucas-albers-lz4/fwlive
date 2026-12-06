@@ -1077,19 +1077,26 @@ drive_toggle() {
 				[ "$mode" != drop_show_fail ] || return 1
 				printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
 				;;
-			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgWAN0')
-				printf 'firewall.cfgWAN0=zone\n'
+			'-q show firewall.cfgabcdef')
+				printf "firewall.cfgabcdef=zone\nfirewall.cfgabcdef.name='wan'\n"
+				[ -z "$CURRENT_LOG" ] || printf "firewall.cfgabcdef.log='%s'\n" "$CURRENT_LOG"
+				;;
+			'-q get firewall.cfgabcdef.log')
+				[ -z "$CURRENT_LOG" ] || printf '%s\n' "$CURRENT_LOG"
+				;;
+			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabcdef')
+				printf 'firewall.cfgabcdef=zone\n'
 				;;
 			'-q get firewall.@zone[0]')
 				printf 'zone\n'
 				;;
-			'-q get firewall.cfgWAN0')
+			'-q get firewall.cfgabcdef')
 				printf 'zone\n'
 				;;
 			'-q get firewall.@zone[0].name')
 				printf 'wan\n'
 				;;
-			'-q get firewall.cfgWAN0.name')
+			'-q get firewall.cfgabcdef.name')
 				printf 'wan\n'
 				;;
 			'-q get firewall.@zone[0].log')
@@ -1101,7 +1108,6 @@ drive_toggle() {
 					_rc=$((_rc + 1))
 					printf '%s\n' "$_rc" > "$READ_FILE"
 					_mismatch_at=2
-					[ "$op" = enable ] && _mismatch_at=3
 					if [ "$_rc" -ge "$_mismatch_at" ]; then
 						printf '9\n'
 					else
@@ -2129,7 +2135,11 @@ uci() {
 		'-q get firewall.@zone[0].name')
 			printf 'wan\n'
 			;;
-		'-q get firewall.@zone[0].log')
+		'-q show firewall.cfg03dc81')
+			printf "firewall.cfg03dc81=zone\nfirewall.cfg03dc81.name='wan'\n"
+			[ -z "$CURRENT_LOG" ] || printf "firewall.cfg03dc81.log='%s'\n" "$CURRENT_LOG"
+			;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfg03dc81.log')
 			printf '%s' "$CURRENT_LOG"
 			;;
 		'-q get firewall.cfg03dc81')
