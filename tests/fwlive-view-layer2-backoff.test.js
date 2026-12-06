@@ -561,11 +561,19 @@ async function testFileByteLimitShownWithoutDiagnostics() {
 	assert.doesNotMatch(v.statusSuffix(), /server limited fetch/, 'a short file clears the cap label');
 	await v.fetchEntries();
 	assert.match(v.statusSuffix(), /server limited fetch/, 'adaptive-on file cap also appears');
-	await v.fetchEntries();
-	assert.doesNotMatch(v.statusSuffix(), /server limited fetch/, 'failed read clears the cap label');
-	// Diagnostics must describe the file cap independently of adaptive shedding.
 	v.diagnosticMode = true;
 	v.summaryMode = false;
+	await v.fetchEntries();
+	assert.strictEqual(v.serverTruncated, 0, 'failed poll clears the prior sample truncation state');
+	assert.strictEqual(v.serverFileByteLimited, false, 'failed poll clears the prior file-cap state');
+	assert.doesNotMatch(v.statusSuffix(), /server limited fetch/, 'failed read clears the cap label');
+	const failedBanner = h.document.getElementById('fwlive-adaptive');
+	assert.doesNotMatch(
+		failedBanner.textContent,
+		/Configured System Log file exceeded the byte limit|Server limited fetch:/,
+		'failed poll does not retain a stale cap or adaptive-limit explanation'
+	);
+	// Diagnostics must describe the file cap independently of adaptive shedding.
 	const banner = h.document.getElementById('fwlive-adaptive');
 	v.serverTruncated = 1;
 	v.serverFileByteLimited = true;

@@ -1244,6 +1244,7 @@ return view.extend({
 	/* Caller must discard stale epochs before this synchronous application.
 	 * This updates transport/adaptive state, summary/banner UI, rows, and buffer. */
 	failPollReply(rtt, errorCode) {
+		this.serverTruncated = 0;
 		this.serverFileByteLimited = false;
 		this.lastPollError = true;
 		this.lastPollErrorCode = typeof errorCode === 'string' ? errorCode : null;
