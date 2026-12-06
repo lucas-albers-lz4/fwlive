@@ -1092,7 +1092,7 @@ drive_toggle() {
 			'-q get firewall.cfgWAN0.name')
 				printf 'wan\n'
 				;;
-			'-q get firewall.@zone[0].log')
+			'-q get firewall.@zone[0].log'|'-q get firewall.cfgWAN0.log')
 				if [ "$mode" = verify_mismatch ]; then
 					# Enable reads again during snapshot; only the later
 					# post-commit read should simulate a conflicting writer.
@@ -1111,14 +1111,14 @@ drive_toggle() {
 					printf '%s\n' "$CURRENT_LOG"
 				fi
 				;;
-			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*)
+			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*|'set firewall.cfgWAN0.log='*|'-q set firewall.cfgWAN0.log='*)
 				[ "$mode" = uci_set_fail ] && return 1
 				[ "$mode" = rollback_uci_set_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				STAGED_LOG="${2#*=}"
 				[ "${2:-}" = set ] && STAGED_LOG="${3#*=}"
 				STAGED_PENDING=1
 				;;
-			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log')
+			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log'|'delete firewall.cfgWAN0.log'|'-q delete firewall.cfgWAN0.log')
 				[ "$mode" = uci_delete_fail ] && return 1
 				[ "$mode" = rollback_uci_delete_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				if [ -z "$CURRENT_LOG" ]; then
@@ -1145,7 +1145,7 @@ drive_toggle() {
 				CURRENT_LOG="$STAGED_LOG"
 				STAGED_PENDING=0
 				;;
-			'-q revert firewall.@zone[0].log')
+			'-q revert firewall.@zone[0].log'|'-q revert firewall.cfgWAN0.log')
 				[ "$mode" != commit_fail_revert ] || return 1
 				REVERTED=1
 				STAGED_LOG='__unset__'

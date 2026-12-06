@@ -243,14 +243,19 @@ uci() {
 					fi
 					;;
 				show)
-					printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+					if [ "${3:-}" = firewall ]; then
+						printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+					else
+						printf "firewall.cfgabc123=zone\nfirewall.cfgabc123.name='wan'\nfirewall.cfgabc123.network='wan'\n"
+					fi
 					;;
 				get)
 					case "$3" in
 						'firewall.@zone[0]') printf 'zone\n' ;;
 						'firewall.@zone[0].name') printf 'wan\n' ;;
 						'firewall.@zone[0].network') printf 'wan\n' ;;
-						*) cat "$COMMIT_FILE" 2>/dev/null ;;
+						'firewall.@zone[0].log') cat "$COMMIT_FILE" 2>/dev/null ;;
+						*) return 1 ;;
 					esac
 					;;
 			esac
@@ -474,6 +479,8 @@ logger() { printf '%s\n' "$*" >> "$dir/logger"; }
 # zone = wan (first zone section)
 find_wan_zone_section() { printf 'wan'; }
 wan_zone_log_value() { cat "$COMMIT_FILE" 2>/dev/null || true; }
+# Part C isolates revision/value policy; identity is exercised by zone tests.
+wan_log_operation_rollback_id() { printf 'wan'; }
 zone_json='{"zone":"wan"}'
 reload_and_report_wan_log wan "$previous" "$committed" fail-msg success-msg "$zone_json" "$generation" > "$dir/json" 2>&1
 cat "$COMMIT_FILE" 2>/dev/null || true
@@ -543,10 +550,11 @@ uci() {
 				printf "firewall.@zone[0].log='%s'\n" "$_staged"
 			fi
 			;;
-		'-q get firewall.@zone[0]') printf 'zone\n' ;;
-		'-q get firewall.@zone[0].name') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].network') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].log')
+		'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabc123') printf 'firewall.cfgabc123=zone\n' ;;
+		'-q get firewall.@zone[0]'|'-q get firewall.cfgabc123') printf 'zone\n' ;;
+		'-q get firewall.@zone[0].name'|'-q get firewall.cfgabc123.name') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].network'|'-q get firewall.cfgabc123.network') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfgabc123.log')
 			[ -f "$RACE_CURRENT" ] || return 1
 			cat "$RACE_CURRENT"
 			;;

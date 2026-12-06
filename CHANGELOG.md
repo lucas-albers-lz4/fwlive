@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Avoid restoring WAN logging settings to a different zone after a failed reload (#1444).
 - Preserve operator WAN logging settings when a saved backup cannot be removed (#1433).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
