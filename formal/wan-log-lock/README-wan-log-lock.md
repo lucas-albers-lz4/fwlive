@@ -167,8 +167,11 @@ security smoke instead checks the production behavior: a held lock returns
 
 ## Zone identity during compensation (#1444)
 
-`WanLogRollbackZoneIdentity.tla` complements the single-zone rollback-outcome
-model. It begins after a toggle has committed, with two zones carrying the same
+`WanLogRollbackZoneIdentity.tla` models the proposed toggle-compensation guard
+in #1449, from `reload_and_report_wan_log` through
+`wan_log_operation_rollback_id`. Master at `87801eb169` uses the value and
+generation checks in this path. The model begins after a toggle has committed,
+with two zones carrying the same
 mask and both directions represented by the initial mask. A committed reorder
 can move the saved selector to the other zone while the generation stays valid.
 The guarded compensation writes only when the selector still identifies the
@@ -178,14 +181,16 @@ prove that binding, compensation leaves both masks intact.
 The `WanLogRollbackZoneIdentityValueOnly.cfg` negative control removes the
 identity guard. TLC must find a trace that violates `OtherZoneUnchanged`. The
 model treats identity verification and the compensation write as one action.
-The dash and BusyBox runtime fixtures cover actual UCI identity and command
-behavior. An external write between UCI calls is outside the model's scope.
+The #1449 Enable and Disable fixtures exercise the proposed shell change under
+dash and BusyBox using libuci and a stubbed reload. Uninstall baseline restore
+has its own tests. An external write between UCI calls is outside this model's
+scope.
 
 ## Repeatable TLC run
 
 `scripts/formal-tlc.sh` downloads the official TLA+ v1.7.4 tools jar and checks
-its pinned SHA-256 before running TLC with one worker. It runs the production
-models as passing checks and asserts that eleven counterfactual configs still
+its pinned SHA-256 before running TLC with one worker. It runs the passing
+model configurations and asserts that eleven counterfactual configs still
 report their violations: ungated hostname disposal (`NoLateWrite`),
 whole-critical-section kill (`NoOrphanStaging`), value-only rollback ABA
 (`NoOverwriteForeignIntent`), rollback effectiveness with the fairness
