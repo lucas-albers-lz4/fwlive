@@ -56,6 +56,33 @@ An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
 
+**2026-12-05 #1424 legacy delegated polling.** Feed preparation enables
+the legacy source selector in 23.05 and 24.10 packages. The app ACL and
+WAN write methods retain their separate scopes. The normal polling path
+still requires `fwlive.poll` and `ubus log.read`. The compatibility path
+checks stock command permissions for the same session after an explicit
+raw-log denial. Unrecognized providers and modified wrappers are refused.
+The selector checks stock logd package ownership and version and compares
+against a matching firmware copy when available. Writable installations
+without that copy trust their installed root-managed package. The selected
+file identity is checked on the opened descriptor, and only a
+bounded suffix of complete records is sent through the shared filter. The
+file child has a native execution deadline. A changed source or read
+failure discards the sample.
+
+Host proof covers file limits, append and truncation during reads, malformed
+UTF-8, FIFO refusal and deadline, stable identities, and the view's
+Pause/Resume and Clear behavior. Stock OpenWrt userspace tests exercise actual
+CGI and HTTP RPC with separate role combinations on the three pinned release
+lines. The 24.10 tests include divergent sources, an empty configured file and
+rotation. The #1425 smoke checks its SSH staged-change query status before
+accepting an empty result, and denied CGI probes require HTTP 403 plus the
+scope-specific cgi-io denial response; its host contract test pins these
+failure paths. The adapter fixture UCI module precedes optional host libraries
+in ucode's ordered search paths. No new guest run is claimed for these test
+harness changes. This is scoped proof for the polling and payload delta.
+Full-pass gate deferred.
+
 **2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
 reports a distinct mismatch only after a valid v2 marker is read and a unique
 current identity is captured. Failed optional name, network, or device reads
