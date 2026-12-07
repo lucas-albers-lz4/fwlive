@@ -493,7 +493,35 @@ function testOverlappingWindowAfterSeenRollover() {
 		'an unchanged overlapping window must not reinsert evicted rows after seen-cache rollover');
 }
 
-function testObservationMarkerOnlyAfterClear() {
+function testRepeatedPollsKeepPausedRowsAtCapacity() {
+	const v = loadFwliveView().view;
+	const cap = 2000;
+	const logd = Array.from({ length: cap }, (_, i) => logLine(i + 1, '192.0.2.1'));
+	const fileId = 'file:8:1:1024:0';
+	const file = { ...logLine(cap + 1, '192.0.2.2'), id: fileId };
+	const ids = () => v.entries.map(row => row.id);
+	const poll = (rows, fileSnapshot) => v.applyPollReply(
+		{ rtt: 20, reply: { log: rows, adaptive: 1, file_snapshot: fileSnapshot } },
+		{ pausedAtStart: true, resumeMerge: false, fetchLines: cap, beforeLength: v.entries.length }
+	);
+
+	v.tablePaused = true;
+	poll(logd);
+	poll([file], { id: '8:1:1024', size: '100' });
+	const retained = logd.slice(1).map(row => 'log:' + row.id).concat('log:' + fileId);
+	assert.deepStrictEqual(ids(), retained, 'a new file row evicts the oldest logd row');
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained, 'returning to logd must not restore evicted rows');
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained, 'repeating the same poll must keep the paused buffer stable');
+
+	v.tablePaused = false;
+	v.rowLimit = 3;
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained.slice(-3), 'a reply requested while paused honors resume retention');
+}
+
+function testOrdinaryLiveNormalizationSkipsHistoryMarker() {
 	const v = loadFwliveView().view;
 	const line = logLine(1, '192.0.2.1');
 	assert.strictEqual(Object.hasOwn(v.normalizePollBatch([line]).rows[0], '_previouslyObserved'), false);
@@ -605,7 +633,8 @@ async function main() {
 	testEarlierArrivalsAfterClearAtCapacity();
 	testOverlappingWindowAfterSeenRollover();
 	testClearRestoresHistoryWhenCapacityGrows();
-	testObservationMarkerOnlyAfterClear();
+	testRepeatedPollsKeepPausedRowsAtCapacity();
+	testOrdinaryLiveNormalizationSkipsHistoryMarker();
 	testMixedFileGenerationsStayBounded();
 	testClearDoesNotRepublishServerSummary();
 	await testClearDuringInflightPoll();

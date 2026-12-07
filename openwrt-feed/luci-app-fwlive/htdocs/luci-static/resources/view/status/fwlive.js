@@ -1203,11 +1203,11 @@ return view.extend({
 		return changed;
 	},
 
-	normalizePollBatch(raw, fileLookbackRows) {
+	normalizePollBatch(raw, fileLookbackRows, mergePausedRows = false) {
 		const normalized = [];
 		const seen = new Set();
-		/* Snapshot before touching keys: this poll must not evict its own overlap. */
-		const previousKeys = this.clearedEntryKeys ? new Set(this.recentEntryKeys || []) : null;
+		const trackHistory = mergePausedRows || !!this.clearedEntryKeys;
+		const previousKeys = this.recentEntryKeys;
 		let pollNew = 0;
 
 		for (let i = 0; i < raw.length; i++) {
@@ -1228,6 +1228,7 @@ return view.extend({
 				: JSON.stringify([row.id, raw[i].time, row.message]);
 			if (seen.has(clearKey)) continue;
 			seen.add(clearKey);
+			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			/* Free-text search enumerates row fields; this identity is private. */
 			const pollTimeMs = Number(raw[i].time);
 			const privateProperties = {
@@ -1238,18 +1239,16 @@ return view.extend({
 			};
 			if (isFileRow) privateProperties._fileIncarnation = { value: incarnation };
 			if (isLookback) privateProperties._fileLookback = { value: true };
+			if (trackHistory)
+				privateProperties._previouslyObserved = { value: !!previousKeys?.has(clearKey) };
 			Object.defineProperties(row, privateProperties);
-			this.rememberRecentEntryKey(clearKey);
-			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			const sessionNew = this.rememberSessionEvent(clearKey);
-			if (previousKeys)
-				Object.defineProperty(row, '_previouslyObserved', {
-					value: previousKeys.has(clearKey)
-				});
 			if (sessionNew) pollNew++;
 			normalized.push(row);
 		}
 
+		/* Update only after checking overlap against the pre-poll history. */
+		this.rememberRecentEntryKeys(seen, mergePausedRows);
 		return { rows: normalized, pollNew: pollNew };
 	},
 
@@ -1410,7 +1409,12 @@ return view.extend({
 			}
 		}
 
-		const batch = this.normalizePollBatch(raw, fileLookbackRows);
+		const resumeBufferedRows = resumeMerge || context.pausedAtStart;
+		const batch = this.normalizePollBatch(
+			raw,
+			fileLookbackRows,
+			this.tablePaused || resumeBufferedRows
+		);
 		this.lastBatchNewIdCount = batch.pollNew;
 		this.lastSuccessfulBatchEmpty = batch.rows.length === 0;
 		if (batch.rows.length) this.lastNonEmptyBatchAt = this.nowMs();
@@ -1419,8 +1423,7 @@ return view.extend({
 		this.entries = buffer.applyFetchedEntries(this.entries, batch.rows, {
 			/* buffer.js retains its public paused option; this is the view's table state. */
 			paused: this.tablePaused,
-			resumeMerge: resumeMerge || context.pausedAtStart || !!this.clearedEntryKeys,
-			ignoreEvicted: !!this.clearedEntryKeys,
+			resumeMerge: resumeBufferedRows || !!this.clearedEntryKeys,
 			rowLimit: this.rowLimit,
 			fetchLinesMax: constants.FETCH_LINES_MAX
 		});
@@ -1464,14 +1467,19 @@ return view.extend({
 		}
 	},
 
-	rememberRecentEntryKey(key) {
+	rememberRecentEntryKeys(keys, mergePausedRows) {
+		if (!keys.size) return;
 		if (!this.recentEntryKeys) this.recentEntryKeys = new Set();
 		/* logd returns oldest first. Touch hits as well as misses so a wider
-		 * lookback cannot make still-reachable recent events the first evicted.
-		 * The cache covers at least the maximum raw poll window. */
-		this.recentEntryKeys.delete(key);
-		this.recentEntryKeys.add(key);
-		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
+		 * lookback cannot make still-reachable recent events the first evicted. */
+		for (const key of keys) {
+			this.recentEntryKeys.delete(key);
+			this.recentEntryKeys.add(key);
+		}
+		/* A source change during Pause or Resume can leave two overlapping
+		 * histories. Keep room for a full window from each source. */
+		const windows = mergePausedRows ? 2 : 1;
+		const cap = Math.max(this.rowLimit * 2, windows * constants.FETCH_LINES_MAX);
 		while (this.recentEntryKeys.size > cap)
 			this.recentEntryKeys.delete(this.recentEntryKeys.values().next().value);
 	},
