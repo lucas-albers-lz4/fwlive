@@ -455,6 +455,9 @@ _merge_exact "log shed success" \
 _merge_exact "preserve count shed" \
 	'{"log":[],"messages_received":7,"adaptive":1,"effective_limit":50,"truncated":1,"shed":{"level":"hot","limit":50}}' \
 	'{"log":[],"messages_received":7}' 1 50 1 9 1
+_merge_exact "file cap and adaptive metadata" \
+	'{"log":[],"messages_received":7,"adaptive":1,"file_byte_limited":1,"effective_limit":50,"truncated":1}' \
+	'{"log":[],"messages_received":7}' 0 50 0 0 1 1
 FWLIVE_ADAPTIVE=0
 _merge_exact "adaptive off empty" \
 	'{"adaptive":0,"messages_received":0}' \
@@ -465,6 +468,12 @@ _merge_exact "adaptive off log" \
 _merge_exact "adaptive off preserve count" \
 	'{"log":[],"messages_received":7,"adaptive":0}' \
 	'{"log":[],"messages_received":7}' 1 250 1 3 1
+_merge_exact "adaptive off file cap" \
+	'{"log":[],"messages_received":7,"adaptive":0,"file_byte_limited":1,"truncated":1}' \
+	'{"log":[],"messages_received":7}' 0 50 0 0 1 1
+_merge_exact "file cap with a failed filter" \
+	'{"log":[],"error":"filter_failed","adaptive":0,"messages_received":0}' \
+	'{"log":[],"error":"filter_failed"}' 0 50 0 0 0 1
 unset FWLIVE_ADAPTIVE
 ok "merge_reply"
 
