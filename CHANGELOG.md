@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Avoid treating verdict words inside native multiword rule names as actions (#1431).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
+- Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
 
 ### Changed
 - Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
