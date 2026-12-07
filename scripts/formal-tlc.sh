@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Run the versioned TLA+ models and assert that ten counterexample configs
-# remain counterexamples (seven invariants and three temporal properties).
+# Run the versioned TLA+ models and assert that eleven counterexample configs
+# remain counterexamples (eight invariants and three temporal properties).
 # TLC runs in single-worker mode for stable liveness
 # checking. This script is CI/developer tooling only; it is not packaged.
 set -euo pipefail
@@ -229,6 +229,9 @@ run_expected_violation wan-log-lock WanLogRollbackOutcomes \
 	WanLogRollbackOutcomesValueOnlyDisable.cfg NoRestoreAfterNewerIntent
 run_expected_violation wan-log-lock WanLogRollbackOutcomes \
 	WanLogRollbackOutcomesWrongRestoreDisable.cfg RestoreValueIsPrevious
+run_pass wan-log-lock WanLogRollbackZoneIdentity WanLogRollbackZoneIdentity.cfg
+run_expected_violation wan-log-lock WanLogRollbackZoneIdentity \
+	WanLogRollbackZoneIdentityValueOnly.cfg OtherZoneUnchanged
 run_pass hostname-dispose HostnameDispose HostnameDispose.cfg
 run_expected_violation hostname-dispose HostnameDispose HostnameDisposeUngated.cfg NoLateWrite
 run_pass adaptive-cap AdaptiveCap AdaptiveCap.cfg

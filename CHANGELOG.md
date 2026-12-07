@@ -14,12 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Keep the paused table snapshot stable while changing filters or display controls (#1439).
+- Omit rule targets when duplicate UCI names have conflicting targets (#1445).
+- Keep rule targets aligned with labels when rule names differ only by case (#1432).
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
+- Avoid treating verdict words inside native multiword rule names as actions (#1431).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
+- Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
 
 ### Changed
-- Reduce firewall configuration reads when restoring a WAN logging baseline (#1417).
+- Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
 
 ## [v0.1.59] — 2026-12-03
 

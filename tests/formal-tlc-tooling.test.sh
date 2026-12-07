@@ -45,8 +45,8 @@ check_runner_references() {
 	fi
 	local violations
 	violations="$(grep -Ec '^[[:space:]]*run_expected_(violation|property_violation)([[:space:]]|$)' "$runner")"
-	[[ "$violations" == 10 ]] || {
-		echo "expected ten invariant/temporal counterexample configurations, found $violations" >&2
+	[[ "$violations" == 11 ]] || {
+		echo "expected eleven invariant/temporal counterexample configurations, found $violations" >&2
 		return 1
 	}
 }
@@ -127,6 +127,8 @@ case "$*" in
 		echo 'Invariant NoRestoreAfterNewerIntent is violated'; exit 12 ;;
 	*WanLogRollbackOutcomesWrongRestoreDisable.cfg*)
 		echo 'Invariant RestoreValueIsPrevious is violated'; exit 12 ;;
+	*WanLogRollbackZoneIdentityValueOnly.cfg*)
+		echo 'Invariant OtherZoneUnchanged is violated'; exit 12 ;;
 	*WanLogRollbackReplay.tla*)
 		case "$*" in *replay-reject.cfg*) echo 'Invariant NoInvalidObservation is violated'; exit 12 ;; esac
 		echo 'Model checking completed. No error has been found.'; exit 0 ;;
@@ -149,15 +151,15 @@ PATH="$WORK/bin" FWLIVE_TLC_DIAGNOSTICS_DIR="$WORK/formal-diagnostics" \
 		cat "$WORK/download" >&2
 		fail "fake TLC successful run must pass"
 	}
-[[ "$(grep -c '^java ' "$TLC_TOOL_LOG")" == 20 ]] || fail "expected twenty model invocations"
-[[ "$(find "$WORK/formal-diagnostics" -maxdepth 1 -name '*.cfg.log' -type f | wc -l)" == 20 ]] \
+[[ "$(grep -c '^java ' "$TLC_TOOL_LOG")" == 22 ]] || fail "expected 22 model invocations"
+[[ "$(find "$WORK/formal-diagnostics" -maxdepth 1 -name '*.cfg.log' -type f | wc -l)" == 22 ]] \
 	|| fail "default formal run must retain one stdout/stderr log per TLC invocation"
 grep -q '^TLA+ jar SHA-256: 936a2620' "$WORK/formal-diagnostics/formal-tlc-environment.txt" \
 	|| fail "formal diagnostics must retain pinned jar provenance"
 : > "$TLC_TOOL_LOG"
 printf fixture > "$WORK/cached.jar"
 PATH="$WORK/bin" TLA2TOOLS_JAR="$WORK/cached.jar" /bin/bash "$ROOT/scripts/formal-tlc.sh" > "$WORK/cached" 2>&1
-[[ "$(grep -c '^java ' "$TLC_TOOL_LOG")" == 20 ]] || fail "cached jar expected twenty invocations"
+[[ "$(grep -c '^java ' "$TLC_TOOL_LOG")" == 22 ]] || fail "cached jar expected 22 invocations"
 ! grep -q 'connect-timeout' "$TLC_TOOL_LOG" || fail "cached jar must not download"
 
 # The generic temporal-failure message is attributed only to the one property
@@ -192,9 +194,9 @@ if ! PATH="$WORK/bin" TLA2TOOLS_JAR="$WORK/cached.jar" \
 	fail "single expected PROPERTY declaration must pass"
 fi
 valid_invocations="$(grep -c '^java ' "$TLC_TOOL_LOG")"
-if [[ "$valid_invocations" != 20 ]]; then
+if [[ "$valid_invocations" != 22 ]]; then
 	cat "$TLC_TOOL_LOG" >&2
-	fail "valid property config must run all twenty models (ran $valid_invocations)"
+	fail "valid property config must run all 22 models (ran $valid_invocations)"
 fi
 printf 'SPECIFICATION SpecNoFairness\nINVARIANT TypeOK\n' \
 	> "$PROBE/formal/wan-log-lock/WanLogRollbackRevisionUnfair.cfg"
