@@ -1252,6 +1252,42 @@ return view.extend({
 		return { rows: normalized, pollNew: pollNew };
 	},
 
+	/* File metadata and offset history must outlive the bounded event histories
+	 * that refer to them. Collect references only when admitting cache entries. */
+	referencedFileHistory() {
+		const ids = new Set();
+		const incarnations = new Set();
+		const addKey = (key) => {
+			if (typeof key !== 'string' || !key.startsWith('["log:file:')) return;
+			let parts;
+			try {
+				parts = JSON.parse(key);
+			} catch (_e) {
+				return;
+			}
+			const match = /^log:file:([0-9]+:[0-9]+:[0-9]+):(0|[1-9][0-9]*)$/.exec(parts[0]);
+			if (!match || !Number.isSafeInteger(parts[3]) || parts[3] < 0) return;
+			ids.add(match[1]);
+			incarnations.add(match[1] + ':' + parts[3]);
+		};
+		if (this.recentEntryKeys) for (const key of this.recentEntryKeys) addKey(key);
+		if (this.clearedEntryKeys) for (const key of this.clearedEntryKeys) addKey(key);
+		for (const row of this.entries) addKey(row._clearKey);
+		return { ids: ids, incarnations: incarnations };
+	},
+
+	pruneFileHistory(cache, pinned) {
+		let spare = 0;
+		for (const id of cache.keys()) if (!pinned.has(id)) spare++;
+		for (const id of cache.keys()) {
+			if (spare <= 8) break;
+			if (!pinned.has(id)) {
+				cache.delete(id);
+				spare--;
+			}
+		}
+	},
+
 	observeFileSnapshot(snapshot) {
 		if (
 			!snapshot ||
@@ -1265,8 +1301,15 @@ return view.extend({
 
 		if (!this.fileSnapshots) this.fileSnapshots = new Map();
 		let previous = this.fileSnapshots.get(snapshot.id);
+		const admitted = !previous;
 		if (!previous) {
-			previous = { size: snapshot.size, incarnation: this.nextFileIncarnation++ };
+			/* Rows observed without metadata use incarnation zero. Preserve that
+			 * identity when metadata first becomes available for a retained row. */
+			const incarnation =
+				this.nextFileIncarnation && this.referencedFileHistory().ids.has(snapshot.id)
+					? 0
+					: this.nextFileIncarnation++;
+			previous = { size: snapshot.size, incarnation: incarnation };
 			this.fileSnapshots.set(snapshot.id, previous);
 		} else {
 			const shrank = compareDecimalStrings(snapshot.size, previous.size) < 0;
@@ -1276,8 +1319,8 @@ return view.extend({
 			this.fileSnapshots.delete(snapshot.id);
 			this.fileSnapshots.set(snapshot.id, previous);
 		}
-		while (this.fileSnapshots.size > 8)
-			this.fileSnapshots.delete(this.fileSnapshots.keys().next().value);
+		if (admitted && this.fileSnapshots.size > 8)
+			this.pruneFileHistory(this.fileSnapshots, this.referencedFileHistory().ids);
 	},
 
 	fileIncarnationForId(id) {
@@ -1288,6 +1331,7 @@ return view.extend({
 	observeFileRows(raw) {
 		const lookbackRows = new WeakSet();
 		if (!this.fileOffsetHighWater) this.fileOffsetHighWater = new Map();
+		let admitted = false;
 		for (let i = 0; i < raw.length; i++) {
 			const item = raw[i];
 			if (!item || typeof item.id !== 'string') continue;
@@ -1298,15 +1342,17 @@ return view.extend({
 			const key = identity + ':' + incarnation;
 			const offset = match[2];
 			const highWater = this.fileOffsetHighWater.get(key);
-			if (highWater != null && compareDecimalStrings(offset, highWater) < 0)
-				lookbackRows.add(item);
-			if (highWater == null || compareDecimalStrings(offset, highWater) > 0) {
-				this.fileOffsetHighWater.delete(key);
-				this.fileOffsetHighWater.set(key, offset);
-			}
+			const order = highWater == null ? 1 : compareDecimalStrings(offset, highWater);
+			if (highWater == null) admitted = true;
+			if (order < 0) lookbackRows.add(item);
+			this.fileOffsetHighWater.delete(key);
+			this.fileOffsetHighWater.set(key, order > 0 ? offset : highWater);
 		}
-		while (this.fileOffsetHighWater.size > 8)
-			this.fileOffsetHighWater.delete(this.fileOffsetHighWater.keys().next().value);
+		if (admitted && this.fileOffsetHighWater.size > 8)
+			this.pruneFileHistory(
+				this.fileOffsetHighWater,
+				this.referencedFileHistory().incarnations
+			);
 		return lookbackRows;
 	},
 

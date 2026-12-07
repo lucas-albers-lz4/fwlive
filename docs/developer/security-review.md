@@ -49,8 +49,10 @@ snapshot sizes per device/inode and starts a new in-memory incarnation only
 after observing a smaller size. It keeps per-incarnation offset high-water
 state so an intact-file lower-offset lookback cannot evict retained arrivals;
 buffer retention uses first-seen priority independently of paint order.
-Snapshot and offset state are bounded to eight file identities. The review
-follow-up keeps up to two poll windows of observed identities during
+Snapshot state retains identities referenced by bounded retained, recent, or
+cleared event histories plus eight spare identities. Offset high-water state retains referenced file incarnations plus eight
+spare incarnations; repeated and lower offsets refresh recency without lowering
+the maximum. Pruning scans event histories only when admitting cache entries. The review follow-up keeps up to two poll windows of observed identities during
 Pause and Resume so switching between the file and logd sources cannot
 immediately reinsert evicted rows. The legacy worker validates complete records
 as UTF-8 and rejects embedded NUL before syslog parsing or JSON serialization.

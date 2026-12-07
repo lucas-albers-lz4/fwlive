@@ -83,6 +83,80 @@ function testObservedFileShrinkStartsNewIncarnation() {
 	console.log('fwlive-view clear: observed file shrink separates reused offsets OK');
 }
 
+function testClearedFileIdentitySurvivesSnapshotChurn() {
+	const v = loadFwliveView().view;
+	const id = '8:1:1024';
+	const row = { ...logLine(1, '203.0.113.7'), id: 'file:' + id + ':0' };
+	const snapshot = size => ({ id: id, size: String(size) });
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	v.onClearEntriesClick();
+	for (let i = 0; i < 16; i++)
+		applyPoll(v, [], 20, undefined, false, { id: '8:1:' + (2000 + i), size: '100' });
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(v.entries.length, 0, 'snapshot churn cannot resurrect a cleared row');
+	applyPoll(v, [], 20, undefined, false, snapshot(0));
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(v.entries.length, 1, 'a later observed shrink admits the reused offset');
+	assert.ok(v.fileSnapshots.size <= 9, 'referenced identity adds at most one pinned slot');
+
+	/* Metadata can arrive after rows from an older server response. */
+	const w = loadFwliveView().view;
+	applyPoll(w, [], 20, undefined, false, { id: '8:1:9', size: '100' });
+	applyPoll(w, [row]);
+	w.onClearEntriesClick();
+	applyPoll(w, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(w.entries.length, 0, 'late metadata preserves an already-cleared row identity');
+}
+
+function testFileOffsetRecencyPreservesHighWater() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const id = '8:1:1024';
+	const row = (identity, offset) => ({
+		...logLine(100, '203.0.113.7'), id: 'file:' + identity + ':' + offset
+	});
+	const pollFile = (identity, offset) => applyPoll(v, [row(identity, offset)]);
+	pollFile(id, 100);
+	for (let i = 0; i < 4; i++) pollFile('8:1:' + (2000 + i), 100);
+	pollFile(id, 50);
+	for (let i = 4; i < 8; i++) pollFile('8:1:' + (2000 + i), 100);
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0'), '100',
+		'a lower re-observation refreshes recency without lowering the maximum');
+	v.onClearEntriesClick();
+	const logd = [logLine(1, '192.0.2.1'), logLine(2, '192.0.2.1'), logLine(3, '192.0.2.1')];
+	applyPoll(v, logd);
+	applyPoll(v, [row(id, 25)]);
+	assert.deepStrictEqual(v.entries.map(entry => entry.id), logd.map(entry => 'log:' + entry.id),
+		'a lower file offset cannot displace a full post-Clear logd buffer');
+	assert.ok(v.fileOffsetHighWater.size <= v.recentEntryKeys.size + 8);
+}
+
+function testPinnedFileHighWaterSurvivesStaleReturn() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const id = '8:1:1024';
+	const file = (identity, offset) => ({
+		...logLine(100, '203.0.113.7'), id: 'file:' + identity + ':' + offset
+	});
+	const pollFile = (identity, offset) => applyPoll(v, [file(identity, offset)], 20, undefined,
+		false, { id: identity, size: '200' });
+	pollFile(id, 100);
+	v.onClearEntriesClick();
+	for (let i = 0; i < 8; i++) pollFile('8:1:' + (2000 + i), 100);
+	const logd = [logLine(1, '192.0.2.1'), logLine(2, '192.0.2.1'), logLine(3, '192.0.2.1')];
+	applyPoll(v, logd);
+	pollFile(id, 25);
+	assert.deepStrictEqual(v.entries.map(entry => entry.id), logd.map(entry => 'log:' + entry.id),
+		'a stale return to a pinned file cannot displace the full post-Clear buffer');
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0'), '100');
+	assert.ok(v.fileSnapshots.size > 8 && v.fileOffsetHighWater.size > 8);
+	const collect = v.referencedFileHistory;
+	let scans = 0;
+	v.referencedFileHistory = function () { scans++; return collect.call(this); };
+	pollFile(id, 25);
+	assert.strictEqual(scans, 0, 'steady file polls do not scan bounded history');
+}
+
 function testClearButtonSitsBesidePause() {
 	const h = loadFwliveView();
 	const pause = h.document.getElementById('fwlive-pause');
@@ -626,6 +700,9 @@ async function main() {
 	testReusedIdsStayDistinctAcrossPausedBatches();
 	testFileOffsetsSurvivePauseResumeAndClear();
 	testObservedFileShrinkStartsNewIncarnation();
+	testClearedFileIdentitySurvivesSnapshotChurn();
+	testFileOffsetRecencyPreservesHighWater();
+	testPinnedFileHighWaterSurvivesStaleReturn();
 	testFileOffsetsOrderWiderLookbackAndCap();
 	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
