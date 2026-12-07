@@ -1,5 +1,14 @@
 # Security review state
 
+**2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
+and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
+apply the CMake policy floor for the pinned libubox sources. The browser smoke
+uses its lockfile-pinned Playwright release. Checkout pins, token permissions,
+release-tag checks, signing-key handling and the deployment guard are
+preserved. Static workflow lint and the release-tag and checkout-pin host tests
+cover the workflow delta. The hosted release preflight checks stop before
+signing or publishing.
+
 **2026-12-05 #1434 generated classifier scan.** The AWK classifier skips a
 whole nonempty uppercase `KEY=value` span at once. It retains the preceding
 separator byte, uses the existing ASCII word boundary and whitespace rules,
