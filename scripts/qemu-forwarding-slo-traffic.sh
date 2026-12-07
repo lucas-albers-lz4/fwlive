@@ -212,9 +212,8 @@ if [[ -n "$BITRATE" ]]; then
 fi
 client_args=(-P "$STREAMS" "${client_args[@]}")
 
-# Timeout owns the timed Bash command and its client, so cleanup can signal
-# the entire process group. Time the foreground client inside that group,
-# starting before it runs even if this shell is delayed before wait.
+# Time the launch and wait together. The timed shell forwards cancellation
+# to timeout, which monitors the client directly and reaps it after escalation.
 : >"$WORK/client.time"
 LAUNCHING_CHILD=1
 if [[ -n "$START_MARKER" ]] && ! touch "$START_MARKER"; then
@@ -223,13 +222,38 @@ if [[ -n "$START_MARKER" ]] && ! touch "$START_MARKER"; then
 fi
 SAMPLE_STARTED=1
 # shellcheck disable=SC2016 # The timed Bash child expands its own arguments.
-LC_ALL=C "$TIMEOUT_BIN" --signal=TERM --kill-after=2s "${CLIENT_TIMEOUT}s" \
-	"$BASH" -c '
+LC_ALL=C "$BASH" -c '
 		timing_file=$1
 		shift
+		timeout_pid=
+		stopping=0
+		stop_client() {
+			stopping=1
+			if [[ -n "$timeout_pid" ]]; then
+				kill -TERM "$timeout_pid" 2>/dev/null || true
+			fi
+		}
+		trap stop_client HUP INT TERM
 		TIMEFORMAT="SLO_TIME user_s=%3U sys_s=%3S real_s=%3R"
-		{ time "$@" 2>&3 3>&-; } 3>&2 2>"$timing_file"
-	' fwlive-timed-client "$WORK/client.time" \
+		{
+			time {
+				"$@" 2>&3 3>&- &
+				timeout_pid=$!
+				if (( stopping )); then
+					stop_client
+				fi
+				status=0
+				wait "$timeout_pid" || status=$?
+				if (( stopping )); then
+					trap "" HUP INT TERM
+					wait "$timeout_pid" || true
+					status=143
+				fi
+			}
+		} 3>&2 2>"$timing_file"
+		exit "$status"
+	' fwlive-timed-client "$WORK/client.time" "$TIMEOUT_BIN" --foreground \
+	--signal=TERM --kill-after=2s "${CLIENT_TIMEOUT}s" \
 	ip netns exec "$LAN_NS" "$IPERF3" -c "$WAN_IP" -B "$LAN_IP" \
 	"${client_args[@]}" >"$WORK/client.json" 2>"$WORK/client.err" &
 CLIENT_PID=$!

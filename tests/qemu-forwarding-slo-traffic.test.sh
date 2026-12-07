@@ -59,6 +59,7 @@ if [ "${FWLIVE_SLO_TEST_PING_WAIT:-0}" = 1 ]; then
 		exit 0
 	}
 	trap stop_ping TERM
+	printf ready >"$FWLIVE_SLO_TEST_PING_READY_FILE"
 	while :; do /bin/sleep 30 & sleep_pid=$!; wait "$sleep_pid"; sleep_pid=''; done
 fi
 loss=${FWLIVE_SLO_TEST_PING_LOSS:-0}
@@ -84,6 +85,9 @@ if [ "${1:-}" = -s ]; then
 			exit 0
 		}
 		trap stop_server TERM INT
+		if [ -n "${FWLIVE_SLO_TEST_SERVER_READY_FILE:-}" ]; then
+			printf ready >"$FWLIVE_SLO_TEST_SERVER_READY_FILE"
+		fi
 		while :; do /bin/sleep 30 & sleep_pid=$!; wait "$sleep_pid"; sleep_pid=''; done
 	fi
 	printf '{"end":{"sum_sent":{"retransmits":5}}}\n'
@@ -91,6 +95,11 @@ if [ "${1:-}" = -s ]; then
 fi
 printf '%s\n' "$*" >"$FWLIVE_SLO_TEST_ARGS_FILE"
 if [ "${FWLIVE_SLO_TEST_CLIENT_WAIT:-0}" = 1 ]; then
+	if [ "${FWLIVE_SLO_TEST_CLIENT_IGNORE_TERM:-0}" = 1 ]; then
+		trap '' TERM
+		printf '%s\n' "$$" >"$FWLIVE_SLO_TEST_CLIENT_PID_FILE"
+		exec /bin/sleep 30
+	fi
 	sleep_pid=''
 	stop_client() {
 		[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null || true
@@ -165,7 +174,9 @@ case "${0##*/}" in
 						fi
 						;;
 					cancel)
-						if [[ -s "$FWLIVE_SLO_TEST_CLIENT_PID_FILE" ]]; then
+					if [[ -s "$FWLIVE_SLO_TEST_CLIENT_PID_FILE" &&
+						-s "$FWLIVE_SLO_TEST_SERVER_READY_FILE" &&
+						-s "$FWLIVE_SLO_TEST_PING_READY_FILE" ]]; then
 							printf cancelling >"$FWLIVE_SLO_TEST_CAPTURE_FILE"
 							kill -TERM "$BASHPID"
 							return 0
@@ -334,6 +345,9 @@ run_cancellation() {
 	local mode=$1 prefix="$WORK/cancel-$1" cancel_tmp cancel_start cancel_stop
 	local cancel_client_stopped cancel_server_stopped cancel_ping_stopped cancel_client_pid
 	local cancel_output cancel_stderr cancel_status cancel_started_ns cancel_elapsed_ms
+	local server_ready="$prefix-server-ready" ping_ready="$prefix-ping-ready" ignore_client_term=0
+	local client_pid client_stat stopped
+	local required_stops=()
 	local capture_env=()
 	cancel_tmp="$prefix-tmp"
 	mkdir -m 700 "$cancel_tmp"
@@ -349,28 +363,34 @@ run_cancellation() {
 		capture_env=("BASH_ENV=$WORK/capture-control" FWLIVE_SLO_TEST_CAPTURE=cancel
 			"FWLIVE_SLO_TEST_CAPTURE_FILE=$prefix-capture")
 	fi
+	if [[ "$mode" = slow-client ]]; then
+		ignore_client_term=1
+	fi
 	setsid env "${common_env[@]}" "${capture_env[@]}" TMPDIR="$cancel_tmp" \
 		FWLIVE_SLO_TEST_SERVER_WAIT=1 FWLIVE_SLO_TEST_SERVER_STOP_FILE="$cancel_server_stopped" \
+		FWLIVE_SLO_TEST_SERVER_READY_FILE="$server_ready" \
 		FWLIVE_SLO_TEST_PING_WAIT=1 FWLIVE_SLO_TEST_PING_STOP_FILE="$cancel_ping_stopped" \
+		FWLIVE_SLO_TEST_PING_READY_FILE="$ping_ready" \
 		FWLIVE_SLO_TEST_CLIENT_WAIT=1 FWLIVE_SLO_TEST_CLIENT_PID_FILE="$cancel_client_pid" \
+		FWLIVE_SLO_TEST_CLIENT_IGNORE_TERM="$ignore_client_term" \
 		FWLIVE_SLO_TEST_CLIENT_STOP_FILE="$cancel_client_stopped" \
 		FWLIVE_SLO_TRAFFIC_START_FILE="$cancel_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$cancel_stop" \
 		"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
 		--label cancelled --duration 10 --ping-count 4 >"$cancel_output" 2>"$cancel_stderr" &
 	fixture_pid=$!
 	for _ in $(seq 1 100); do
-		[[ -s "$cancel_client_pid" ]] && break
+		[[ -s "$cancel_client_pid" && -s "$server_ready" && -s "$ping_ready" ]] && break
 		sleep 0.05
 	done
-	[[ -s "$cancel_client_pid" ]] || {
+	[[ -s "$cancel_client_pid" && -s "$server_ready" && -s "$ping_ready" ]] || {
 		cat "$cancel_stderr" >&2
-		echo "$mode cancellation fixture did not reach the client" >&2
+		echo "$mode cancellation fixture did not reach client, server, and ping readiness" >&2
 		return 1
 	}
 	cancel_started_ns=$(date +%s%N)
 	case "$mode" in
 		process-group) kill -TERM -- "-$fixture_pid" ;;
-		helper-pid) kill -TERM "$fixture_pid" ;;
+		helper-pid|slow-client) kill -TERM "$fixture_pid" ;;
 		before-capture)
 			for _ in $(seq 1 100); do
 				[[ -s "$prefix-capture" ]] && break
@@ -386,6 +406,17 @@ run_cancellation() {
 	wait "$fixture_pid" || cancel_status=$?
 	fixture_pid=''
 	cancel_elapsed_ms=$(( ($(date +%s%N) - cancel_started_ns) / 1000000 ))
+	if [[ "$mode" = slow-client ]]; then
+		client_pid=$(cat "$cancel_client_pid")
+		if { IFS= read -r client_stat <"/proc/$client_pid/stat"; } 2>/dev/null &&
+			[[ "${client_stat##*) }" != Z\ * ]]; then
+			kill -KILL "$client_pid" 2>/dev/null || true
+			echo "$mode cancellation returned while the client was still running" >&2
+			return 1
+		fi
+	else
+		required_stops+=("$cancel_client_stopped")
+	fi
 	[[ "$cancel_status" = 143 ]] || {
 		cat "$cancel_stderr" >&2
 		echo "$mode cancellation status=$cancel_status want 143" >&2
@@ -399,7 +430,7 @@ run_cancellation() {
 		echo "$mode cancellation did not complete the start/stop marker handshake" >&2
 		return 1
 	}
-	for stopped in "$cancel_client_stopped" "$cancel_server_stopped" "$cancel_ping_stopped"; do
+	for stopped in "${required_stops[@]}" "$cancel_server_stopped" "$cancel_ping_stopped"; do
 		[[ -s "$stopped" ]] || {
 			echo "$mode cancellation left an owned process running: $stopped" >&2
 			return 1
@@ -423,6 +454,7 @@ run_cancellation() {
 run_cancellation process-group
 run_cancellation helper-pid
 run_cancellation before-capture
+run_cancellation slow-client
 
 pre_tmp="$WORK/cancel-prestart-tmp"
 mkdir -m 700 "$pre_tmp"
@@ -430,22 +462,24 @@ pre_start="$WORK/cancel-prestart-start"
 pre_stop="$WORK/cancel-prestart-stop"
 pre_started="$WORK/cancel-prestart-waiting"
 pre_server_stopped="$WORK/cancel-prestart-server-stopped"
+pre_server_ready="$WORK/cancel-prestart-server-ready"
 pre_output="$WORK/cancel-prestart-output"
 pre_stderr="$WORK/cancel-prestart-stderr"
 setsid env "${common_env[@]}" TMPDIR="$pre_tmp" \
 	FWLIVE_SLO_TEST_STARTUP_WAIT=1 FWLIVE_SLO_TEST_STARTUP_FILE="$pre_started" \
 	FWLIVE_SLO_TEST_SERVER_WAIT=1 FWLIVE_SLO_TEST_SERVER_STOP_FILE="$pre_server_stopped" \
+	FWLIVE_SLO_TEST_SERVER_READY_FILE="$pre_server_ready" \
 	FWLIVE_SLO_TRAFFIC_START_FILE="$pre_start" FWLIVE_SLO_TRAFFIC_STOP_FILE="$pre_stop" \
 	"$ROOT/scripts/qemu-forwarding-slo-traffic.sh" \
 	--label prestart-cancelled --duration 10 --ping-count 4 >"$pre_output" 2>"$pre_stderr" &
 fixture_pid=$!
 for _ in $(seq 1 100); do
-	[[ -s "$pre_started" ]] && break
+	[[ -s "$pre_started" && -s "$pre_server_ready" ]] && break
 	sleep 0.05
 done
-[[ -s "$pre_started" ]] || {
+[[ -s "$pre_started" && -s "$pre_server_ready" ]] || {
 	cat "$pre_stderr" >&2
-	echo 'pre-start cancellation fixture did not reach its startup wait' >&2
+	echo 'pre-start cancellation fixture did not reach startup wait and server readiness' >&2
 	exit 1
 }
 kill -TERM -- "-$fixture_pid"
