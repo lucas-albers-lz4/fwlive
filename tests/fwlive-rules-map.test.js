@@ -1478,6 +1478,97 @@ NFT
 	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
 }
 
+function testDuplicateRuleTargets() {
+	const entries = [
+		['Guest', 'ACCEPT'], ['Guest', 'DROP'],
+		['Reverse', 'DROP'], ['Reverse', 'ACCEPT'],
+		['Same_Rule', 'REJECT'], ['Same_Rule', 'REJECT'],
+		['Missing', 'DROP'], ['Missing', null],
+		['Invalid', 'DROP'], ['Invalid', 'bad target'],
+		['CaseRule', 'DROP'], ['CaseRule', 'ACCEPT'],
+		['CASERULE', 'REJECT'],
+		['AliasOwner', 'ACCEPT'], ['aliasowner', 'DROP'], ['aliasowner', 'REJECT'],
+		['ORDERFIRST', 'REJECT'], ['OrderFirst', 'DROP'], ['OrderFirst', 'ACCEPT'],
+		['FOLD_NET', 'REJECT'], ['Fold-Net', 'DROP'], ['Fold-Net', 'ACCEPT'],
+		['Other-Net', 'DROP'], ['Other-Net', 'ACCEPT'], ['OTHER_NET', 'REJECT'],
+		['Same-Fold', 'REJECT'], ['SAME_FOLD', 'REJECT'],
+		['Single', 'ACCEPT']
+	];
+	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-dupe-targets-'));
+	try {
+		const show = entries.flatMap(([name, target], i) => {
+			const section = i % 2 ? `firewall.named${i}` : `firewall.@rule[${i}]`;
+			return [ `${section}=rule`, `${section}.name='${name}'`,
+				...(target === null ? [] : [`${section}.target='${target}'`]) ];
+		}).join('\n');
+		makeStub(stubDir, 'uci', `#!/bin/sh\ncat <<'EOF'\n${show}\nEOF\n`);
+		makeStub(stubDir, 'nft', '#!/bin/sh\nprintf "table inet fw4 {}\\n"\n');
+		const env = { ...process.env, PATH: `${stubDir}:${process.env.PATH}` };
+		for (const shell of posixShells()) {
+			const res = JSON.parse(runWithShell(shell, env));
+			for (const name of ['Guest', 'Reverse', 'Missing', 'Invalid', 'CaseRule']) {
+				assert.equal(res.rules[name], name, `[${shell}] label retained for ${name}`);
+				assert.equal(res.targets[name], undefined, `[${shell}] ambiguous ${name} omitted`);
+			}
+			for (const alias of ['guest', 'reverse', 'missing', 'invalid', 'caserule'])
+				assert.equal(res.targets[alias], undefined, `[${shell}] ambiguous alias ${alias} omitted`);
+			assert.equal(res.rules.caserule, 'CaseRule', `[${shell}] alias keeps first label`);
+			assert.equal(res.targets.CASERULE, 'REJECT', `[${shell}] separate exact name remains eligible`);
+			assert.equal(res.rules.aliasowner, 'AliasOwner', `[${shell}] first label alias remains`);
+			assert.equal(res.targets.AliasOwner, 'ACCEPT', `[${shell}] unambiguous exact owner remains`);
+			assert.equal(res.targets.aliasowner, undefined, `[${shell}] ambiguous exact name blocks earlier alias`);
+			assert.equal(res.targets.Same_Rule, 'REJECT', `[${shell}] identical duplicates retained`);
+			assert.equal(res.targets['same-rule'], 'REJECT');
+			assert.equal(res.targets.Single, 'ACCEPT');
+			for (const [exact, alias, expectedLabel] of [
+				['ORDERFIRST', 'orderfirst', 'ORDERFIRST'],
+				['FOLD_NET', 'fold-net', 'FOLD_NET'],
+				['OTHER_NET', 'other-net', 'Other-Net']
+			]) {
+				assert.equal(res.rules[alias], expectedLabel, `[${shell}] folded label keeps first winner`);
+				assert.equal(res.targets[exact], 'REJECT', `[${shell}] unique exact target survives`);
+				assert.equal(res.targets[alias], undefined, `[${shell}] ambiguous folded group has no target`);
+			}
+			assert.equal(res.targets['Same-Fold'], 'REJECT');
+			assert.equal(res.targets['same-fold'], 'REJECT', `[${shell}] consistent folded alias retained`);
+			assert.equal(res.truncated, false);
+			const view = createFwliveView().view;
+			view.rulesMap = res.rules;
+			view.ruleTargets = res.targets;
+			for (const hint of ['Guest', 'guest', 'CaseRule', 'caserule', 'CaSeRuLe', 'aliasowner', 'AlIaSoWnEr', 'orderfirst', 'fold-net', 'other-net']) {
+				assert.equal(view.resolveRuleTarget(hint), '', `[${shell}] no ambiguous fallback for ${hint}`);
+			}
+			assert.equal(view.resolveRuleLabel('Guest'), 'Guest');
+			assert.equal(view.resolveRuleTarget('CASERULE'), 'REJECT');
+			for (const hint of ['ORDERFIRST', 'FOLD_NET', 'OTHER_NET'])
+				assert.equal(view.resolveRuleTarget(hint), 'REJECT', `[${shell}] unique exact ${hint}`);
+			assert.equal(view.resolveRuleTarget('Same_Rule'), 'REJECT');
+		}
+	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
+}
+
+function testTruncatedUciSuppressesTargets() {
+	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-dupe-cap-'));
+	try {
+		makeStub(stubDir, 'nft', '#!/bin/sh\nprintf "table inet fw4 {}\\n"\n');
+		for (const count of [512, 513]) {
+			const show = Array.from({ length: count }, (_, i) => [
+				`firewall.@rule[${i}].name='Same'`,
+				`firewall.@rule[${i}].target='${i === 512 ? 'DROP' : 'ACCEPT'}'`
+			].join('\n')).join('\n');
+			makeStub(stubDir, 'uci', `#!/bin/sh\ncat <<'EOF'\n${show}\nEOF\n`);
+			const env = { ...process.env, PATH: `${stubDir}:${process.env.PATH}` };
+			for (const shell of posixShells()) {
+				const res = JSON.parse(runWithShell(shell, env));
+				assert.equal(res.rules.Same, 'Same');
+				assert.equal(res.truncated, count === 513);
+				assert.equal(res.targets.Same, count === 512 ? 'ACCEPT' : undefined);
+				assert.equal(res.targets.same, count === 512 ? 'ACCEPT' : undefined);
+			}
+		}
+	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
+}
+
 function testUciNameWalkBound() {
 	// Duplicate names do not grow the output map, so the UCI input walk needs its own cap.
 	const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-stub-uci-bound-'));
@@ -1578,8 +1669,8 @@ function testRulesReplyByteBoundWithTargets() {
 	const cases = [
 		{ name: 'oversized target', entries: [['rule', 'T'.repeat(70000)]],
 			kept: [], omitted: ['rule'] },
-		{ name: 'duplicate targets', entries: [['same', 'DROP'], ['same', 'T'.repeat(70000)]],
-			kept: ['same'], omitted: [] },
+		{ name: 'conflicting duplicate targets', entries: [['same', 'DROP'], ['same', 'T'.repeat(70000)]],
+			kept: [], omitted: ['same'] },
 		{ name: 'slug target overflow', entries: [['Mixed_Rule', 'T'.repeat(40000)]],
 			kept: ['Mixed_Rule'], omitted: ['mixed-rule'] },
 		{ name: 'long keys', entries: [[longName, 'DROP'], [laterName, 'REJECT']],
@@ -2012,6 +2103,8 @@ async function run() {
 	testUciShowOnce();
 	testUciTargetsMap();
 	testQuotedRuleMemberBoundaries();
+	testDuplicateRuleTargets();
+	testTruncatedUciSuppressesTargets();
 	testUciNameWalkBound();
 	testRulesMapByteBound();
 	testRulesReplyByteBoundWithTargets();
