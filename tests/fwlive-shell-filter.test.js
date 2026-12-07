@@ -731,6 +731,14 @@ function runSummaryRuleHintParity() {
 				hint: ''
 			},
 			{
+				msg: '[14.8] Guest Drop Quiet: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
+				hint: 'Guest Drop Quiet', action: 'unknown'
+			},
+			...['Guest Allow Quiet:', 'Guest-Drop Quiet:'].map(prefix => ({
+				msg: `[14.8] ${prefix} IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP`,
+				hint: prefix.slice(0, -1), action: 'unknown'
+			})),
+			{
 				msg: '[14.8] My Prefix: IN=wan SRC=203.0.113.1 DST=192.0.2.1 PROTO=TCP',
 				hint: 'My Prefix'
 			},
@@ -770,6 +778,8 @@ function runSummaryRuleHintParity() {
 			assert.equal(one.status, 0, one.stderr || one.stdout);
 			const oneOut = JSON.parse(one.stdout);
 			const rules = (oneOut.summary && oneOut.summary.top_rules) || [];
+			if (extra[i].action === 'unknown')
+				assert.deepEqual(oneOut.summary.top_drops, [], 'embedded verdict must not count as a drop');
 			const found = {};
 			for (let j = 0; j < rules.length; j++)
 				found[rules[j].value] = rules[j].count;

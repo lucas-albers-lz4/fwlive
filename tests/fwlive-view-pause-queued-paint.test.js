@@ -116,7 +116,90 @@ async function testQueuedLivePollFrame() {
 		'queued live-poll frame must not repaint after Pause'
 	);
 	assert.deepStrictEqual(displayedKeys(h), frozenKeys);
+	v.setMessageLayout('oneline');
+	assert.deepStrictEqual(displayedIds(h), frozenIds,
+		'a manual repaint excludes a poll that completed before its queued frame painted');
 	console.log('fwlive-view pause: queued live-poll frame holds OK');
+}
+
+async function testPausedRepaintsUseLastPaintedPopulation() {
+	const h = loadFwliveView({
+		rpcMocks: { 'fwlive.poll': async function () { return { log: [], adaptive: 1 }; } }
+	});
+	const v = h.view;
+	v.updateStreamControlsUi = function () {};
+	v.resolveRpcPreferences();
+	v.rowLimit = 25;
+	v.entries = Array.from({ length: 25 }, (_, i) => dropRow(i + 1));
+	v.renderRows(true);
+	const original = displayedIds(h);
+	const paintedPopulation = v.entries;
+	v.onPauseClick();
+	assert.strictEqual(v.pausedEntries, paintedPopulation, 'freeze the last painted array without copying rows');
+	v.entries = paintedPopulation.concat(Array.from({ length: 35 }, (_, i) => dropRow(i + 26)));
+	assert.strictEqual(v.entries.length, 60, 'the live buffer grows during Pause');
+	const target = paintedPopulation[9];
+	v.onRowClick(target.id, null);
+	assert.deepStrictEqual(displayedIds(h), original, 'expanding retains the painted population');
+	assert.strictEqual(v.expandedRowId, target.id, 'the requested row remains expanded');
+	v.setMessageLayout('oneline');
+	assert.deepStrictEqual(displayedIds(h), original, 'layout changes retain frozen rows');
+	v.hostnameCache = new Map([[target.src, 'frozen.example']]);
+	v.onShowHostnamesChange({ target: { checked: true } });
+	assert.deepStrictEqual(displayedIds(h), original, 'hostname changes retain frozen rows');
+	assert.ok(displayedKeys(h).some(key => key.includes('frozen.example')), 'cached names repaint frozen rows');
+	const input = h.document.getElementById('fwlive-q');
+	input.value = target.src;
+	v.renderRows(true);
+	assert.deepStrictEqual(displayedIds(h), [target.id], 'filters apply to the frozen population');
+	input.value = '';
+	v.renderRows(true);
+	assert.deepStrictEqual(displayedIds(h), original, 'clearing a filter restores only frozen rows');
+	assert.match(h.document.getElementById('fwlive-status').textContent, /60 matching · 60\/2000 stored/,
+		'paused status still reports the growing ingest buffer');
+	v.onClearEntriesClick();
+	assert.strictEqual(v.tablePaused, true, 'Clear remains paused');
+	assert.deepStrictEqual(displayedIds(h), []);
+	v.entries = [dropRow(61)];
+	v.setMessageLayout('wrap');
+	assert.deepStrictEqual(displayedIds(h), [], 'post-Clear arrivals remain frozen until Resume');
+	v.onPauseClick();
+	await waitFor(() => !v.ensurePollCoordinator().getState().inFlight);
+	assert.strictEqual(v.tablePaused, false);
+	assert.deepStrictEqual(displayedIds(h), ['log:61'], 'Resume paints the live buffer');
+	console.log('fwlive-view pause: user repaints, Clear and Resume use the frozen population OK');
+}
+
+async function testPausedFilterCanRevealEligibleRows() {
+	const h = loadFwliveView({
+		rpcMocks: { 'fwlive.poll': async function () { return { log: [], adaptive: 1 }; } }
+	});
+	const v = h.view;
+	v.updateStreamControlsUi = function () {};
+	v.resolveRpcPreferences();
+	v.rowLimit = 25;
+	v.entries = Array.from({ length: 40 }, (_, i) => dropRow(i + 1));
+	const input = h.document.getElementById('fwlive-q');
+	input.value = '192.168.1.10';
+	v.renderRows(true);
+	assert.deepStrictEqual(displayedIds(h), ['log:10']);
+	v.onPauseClick();
+	v.entries = v.entries.concat([dropRow(41)]);
+	input.value = '';
+	v.renderRows(true);
+	assert.deepStrictEqual(displayedIds(h), Array.from({ length: 25 }, (_, i) => 'log:' + (40 - i)),
+		'filter changes can reveal eligible rows from the last paint, but not later arrivals');
+	v.applyRowLimit(50);
+	v.renderRows(true);
+	assert.strictEqual(displayedIds(h).length, 40, 'a higher limit reveals only the frozen population');
+	assert.ok(!displayedIds(h).includes('log:41'));
+	v.entries = [dropRow(41)];
+	v.rulesMap = { fw4: 'Updated firewall rule' };
+	assert.strictEqual(v.refreshBufferedRuleLabels(), true);
+	input.value = 'Updated firewall rule';
+	v.renderRows(true);
+	assert.strictEqual(displayedIds(h).length, 40, 'rule updates reach frozen rows evicted from the buffer');
+	console.log('fwlive-view pause: filters, limit and labels use the frozen population OK');
 }
 
 async function testQueuedHostnamePaint() {
@@ -281,6 +364,8 @@ async function testPausedDisplayControlStillPaints() {
 (async function main() {
 	try {
 		await testQueuedLivePollFrame();
+		await testPausedRepaintsUseLastPaintedPopulation();
+		await testPausedFilterCanRevealEligibleRows();
 		await testQueuedHostnamePaint();
 		await testSchedulerRafCallback();
 		await testResumeThenPauseBeforeRpc();
