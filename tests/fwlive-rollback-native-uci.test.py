@@ -216,7 +216,7 @@ try:
     reload_firewall() { [ "${ZONE_LOG[wan]}" = 3 ] || exit 22; printf 'wan lan\n' >"$ORDER_FILE"; return 1; }
     enable_wan_logging >"$WORK/result"
     if grep -q 'reverted UCI WAN log' "$WORK/diagnostic"; then exit 1; fi
-    printf '%s|%s|%s|%s\n' "${ZONE_LOG[wan]}" "${ZONE_LOG[lan]}" "$(uci -q changes firewall)" "$(cat "$WORK/result")"
+    printf '%s|%s|%s|%s|%s|%s\n' "$(uci -q get 'firewall.@zone[0].name')" "$(uci -q get 'firewall.@zone[0].log')" "$(uci -q get 'firewall.@zone[1].name')" "$(uci -q get 'firewall.@zone[1].log')" "$(uci -q changes firewall)" "$(cat "$WORK/result")"
     '''
         zone_env = dict(os.environ, TEST_ROOT=str(ROOT))
         fixture_result = run(['bash'], env=zone_env, input=fixture_driver).stdout.strip()
@@ -241,7 +241,7 @@ try:
     [ "$(uci -q get 'firewall.@zone[0].name')" = wan ] || exit 27
     [ "$(uci -q get 'firewall.@zone[1].name')" = lan ] || exit 28
     if grep -q 'reverted UCI WAN log' "$CASE_DIR/diagnostic"; then exit 1; fi
-    printf '%s|%s|%s|%s\n' "$(uci -q get 'firewall.@zone[0].log')" "$(uci -q get 'firewall.@zone[1].log')" "$(uci -q changes firewall)" "$(cat "$CASE_DIR/result")"
+    printf '%s|%s|%s|%s|%s|%s\n' "$(uci -q get 'firewall.@zone[0].name')" "$(uci -q get 'firewall.@zone[0].log')" "$(uci -q get 'firewall.@zone[1].name')" "$(uci -q get 'firewall.@zone[1].log')" "$(uci -q changes firewall)" "$(cat "$CASE_DIR/result")"
     '''
         env = dict(os.environ, HELPER=str(HELPER), NATIVE=guarded_native, CASE_DIR=str(native),
                    FWLIVE_WAN_LOG_LOCK_FILE=str(native / 'state/lock'),
@@ -249,7 +249,7 @@ try:
                    FWLIVE_WAN_LOG_GENERATION_FILE=str(native / 'state/generation'))
         actual = run(['dash', '-e'], env=env, input=native_driver, guard_marker=guard_marker).stdout.strip()
         assert actual == fixture_result, (actual, fixture_result)
-        assert actual.startswith('3|3||') and 'firewall_reload_failed' in actual, actual
+        assert actual.startswith('wan|3|lan|3||') and 'firewall_reload_failed' in actual, actual
         print('native/zone fixture failed-reload reorder comparison passed')
 finally:
     if os.path.lexists('/tmp/.uci/firewall'):
