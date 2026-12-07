@@ -550,6 +550,9 @@ msgstr "未找到 WAN 区域"
 msgid "No WAN zone found; cannot toggle logging without one."
 msgstr "未找到 WAN 区域；没有它无法切换日志记录。"
 
+msgid "WAN zone verification failed. Review pending firewall changes before retrying."
+msgstr "无法验证 WAN 区域。请检查待应用的防火墙更改后再试。"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "

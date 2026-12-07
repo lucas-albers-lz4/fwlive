@@ -593,6 +593,9 @@ msgstr "WAN-зона не найдена"
 msgid "No WAN zone found; cannot toggle logging without one."
 msgstr "WAN-зона не найдена; без неё нельзя переключить журналирование."
 
+msgid "WAN zone verification failed. Review pending firewall changes before retrying."
+msgstr "Не удалось проверить зону WAN. Проверьте ожидающие применения изменения межсетевого экрана перед повторной попыткой."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "

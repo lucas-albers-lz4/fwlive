@@ -172,6 +172,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'wan_zone_identity_changed' },
+		'WAN zone verification failed. Review pending firewall changes before retrying.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'lock_failed' },
 		'Could not acquire the logging lock.',
 		false
@@ -308,6 +313,10 @@ async function testDisableVariants() {
 	await testDisableReply(
 		{ ok: false, error: 'no_wan_zone' },
 		'No WAN zone found; cannot toggle logging without one.'
+	);
+	await testDisableReply(
+		{ ok: false, error: 'wan_zone_identity_changed' },
+		'WAN zone verification failed. Review pending firewall changes before retrying.'
 	);
 	await testDisableReply(
 		{ ok: false, error: 'lock_failed' },
