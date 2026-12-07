@@ -1,0 +1,119 @@
+name: Ubuntu 26.04 release preflight proof
+
+on:
+  push:
+    branches: [verify/1386-release-preflight-ubuntu26]
+
+permissions:
+  contents: read
+
+jobs:
+  release-preflight:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [v0.1.59, v0.1.58]
+    steps:
+      # Inline validation must precede checkout of any requested-release code.
+      - name: Resolve release tag
+        id: release-tag
+        env:
+          TAG: ${{ matrix.tag }}
+          EVENT_NAME: workflow_dispatch
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$TAG"
+          elif [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          else
+            echo "release requires a tag push or explicit dispatch tag" >&2
+            exit 1
+          fi
+          if [[ "$tag" == *[[:cntrl:]]* ]]; then
+            echo "invalid tag: contains control characters" >&2
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^v([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})$ ]]; then
+            echo "invalid tag '$tag' (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          echo "FWLIVE_RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          ref: refs/tags/${{ steps.release-tag.outputs.tag }}
+          # R1: do not write GITHUB_TOKEN into .git/config (workspace is bind-mounted into SDK).
+          persist-credentials: false
+
+      - name: Verify release tag commit
+        run: |
+          export GITHUB_EVENT_NAME=workflow_dispatch
+          tag_commit="$(git rev-parse --verify "refs/tags/${FWLIVE_RELEASE_TAG}^{commit}")"
+          if [[ "$(git rev-parse --verify HEAD)" != "$tag_commit" ]]; then
+            echo "checked out HEAD is not the release tag commit" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "release tag commit differs from the triggering push" >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
+        with:
+          node-version: '22'
+          # v6 caches npm by default; a publish job must not restore
+          # attacker-controlled cache entries (zizmor cache-poisoning).
+          package-manager-cache: false
+
+      - name: Install validation tools
+        run: |
+          npm ci
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          pipx install 'ruff==0.16.8'
+          pipx install 'ast-grep-cli==0.45.3'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set SOURCE_DATE_EPOCH from release tag
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - name: Assert feed PKG_VERSION == release tag (release-consistency)
+        run: |
+          src="openwrt-feed/luci-app-fwlive/Makefile"
+          pkg="$(sed -n 's/^PKG_VERSION:=\(.*\)/\1/p' "$src")"
+          want="${FWLIVE_RELEASE_TAG#v}"
+          if [ -z "$pkg" ]; then
+            echo "PKG_VERSION not found in $src" >&2
+            exit 1
+          fi
+          if [ "$pkg" != "$want" ]; then
+            echo "feed PKG_VERSION '$pkg' != release tag version '$want'" >&2
+            exit 1
+          fi
+          echo "feed PKG_VERSION $pkg matches tag $FWLIVE_RELEASE_TAG" >&2
+          echo "FWLIVE_PKG_VERSION=$pkg" >> "$GITHUB_ENV"
+
+      - name: Install real jshn release variants
+        env:
+          # Dispatch can run the jshn installer from an older release tag.
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential pkg-config libjson-c-dev busybox
+          export PATH="/usr/bin:$PATH"
+          cmake --version
+          ./scripts/install-host-jshn.sh --all
+          bash tests/install-host-jshn.test.sh
+
+      - name: Validate baseline
+        run: ./scripts/validate-baseline.sh
+
+      - name: Verify runner and stop before signing
+        run: |
+          grep -q '^VERSION_ID="26.04"$' /etc/os-release
+          docker compose version
+          printf '%s\n' 'Release preflight passed before signing or deployment.'
