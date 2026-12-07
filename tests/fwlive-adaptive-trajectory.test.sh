@@ -44,6 +44,9 @@ run_plans() {
 # Cost-based workload: duration_ms = served * us_per_line / 1000.
 run_cost_plans() {
 	local interval_cs=$1 us_per_line=$2 n=$3
+	shift 3
+	local requests=("$@")
+	[ "${#requests[@]}" -gt 0 ] || requests=(2000)
 	(
 		FWLIVE_ADAPTIVE_STATE_FILE="$WORKDIR/cost-$$-$interval_cs.json"
 		FWLIVE_ADAPTIVE_OFF_FILE="$WORKDIR/cost-$$-$interval_cs.off"
@@ -56,7 +59,8 @@ run_cost_plans() {
 		_seq=
 		_i=0
 		while [ "$_i" -lt "$n" ]; do
-			_plan=$(fwlive_adaptive_plan 2000)
+			_request=${requests[_i % ${#requests[@]}]}
+			_plan=$(fwlive_adaptive_plan "$_request")
 			_limit=${_plan%% *}
 			_seq="${_seq:+$_seq }$_limit"
 			_ms=$((_limit * us_per_line / 1000))
@@ -156,6 +160,36 @@ t2_stable "steady-cool-75us-500cs" "$_steady75_500" 8
 t2_stable "steady-warm-200us-100cs" "$_steady200_100" 8
 t2_stable "steady-warm-200us-500cs" "$_steady200_500" 8
 
+# At 900us per line, a 1000-line probe goes hot. The next probes should
+# settle near the 500ms recovery threshold without crossing 800ms again.
+_mid_band=$(run_cost_plans 100 900 14 1000)
+t2_stable "mid-band-900us-1000-lines" "$_mid_band" 8
+# shellcheck disable=SC2086
+set -- $_mid_band
+[ "$1" = 1000 ] || die "mid-band initial request was not served"
+shift
+for _limit in "$@"; do
+	[ "$((_limit * 900 / 1000))" -le 500 ] || die "mid-band probe exceeded 500ms: $_mid_band"
+done
+
+# Two requesters share one cap. A 250-line result at 500ms is healthy enough
+# to exit hot shedding but does not justify a larger request at this cost.
+_mixed=$(run_cost_plans 100 2000 14 1000 400)
+t2_stable "mixed-2000us-1000-and-400-lines" "$_mixed" 3
+# shellcheck disable=SC2086
+set -- $_mixed
+[ "$1" = 1000 ] || die "mixed initial request was not served"
+shift
+for _limit in "$@"; do
+	[ "$_limit" = 250 ] || die "mixed clients should hold the shared floor: $_mixed"
+done
+
+# The first healthy warm sample after a cool probe should keep the recovery
+# going. At 500us per line, 250 and 500 must not alternate indefinitely.
+_rec_mid_band=$(run_recovery_plans 100 500 1 12)
+t2_stable "post-hot-500us" "$_rec_mid_band" 6
+[ "${_rec_mid_band##* }" = 1000 ] || die "post-hot recovery should settle at 1000: $_rec_mid_band"
+
 # T3 — a faster sample never yields a smaller cap than a slower one at the
 # same retained limit.
 (
@@ -192,7 +226,7 @@ t2_stable "steady-warm-200us-500cs" "$_steady200_500" 8
 		_prev_ms=
 		_prev_cap=
 		for _ms in $_faster_ms; do
-			_cap=$(fwlive_adaptive_compute_limit 2000 "$_ms" "$_prev_l" "$_prev_b" "$_prev_w" "$_prev_c" 0)
+			_cap=$(fwlive_adaptive_compute_limit "$_prev_l" "$_ms" "$_prev_l" "$_prev_b" "$_prev_w" "$_prev_c" 0)
 			if [ -n "$_prev_ms" ]; then
 				[ "$_prev_cap" -ge "$_cap" ] || die \
 					"T3 faster ${_prev_ms}ms cap=$_prev_cap < slower ${_ms}ms cap=$_cap at $_prev_l/$_prev_b"
