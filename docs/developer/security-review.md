@@ -1,5 +1,14 @@
 # Security review state
 
+**2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
+and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
+apply the CMake policy floor for the pinned libubox sources. The browser smoke
+uses its lockfile-pinned Playwright release. Checkout pins, token permissions,
+release-tag checks, signing-key handling and the deployment guard are
+preserved. Static workflow lint and the release-tag and checkout-pin host tests
+cover the workflow delta. The hosted release preflight checks stop before
+signing or publishing.
+
 **2026-12-05 #1445 duplicate UCI rule targets.** The bounded UCI snapshot is
 aggregated by exact rule name in first-seen order before targets are emitted.
 Any conflicting, missing, or invalid target for a duplicate name suppresses
