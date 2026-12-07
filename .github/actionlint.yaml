@@ -1,3 +1,8 @@
+self-hosted-runner:
+  # The pinned actionlint label list predates GitHub's hosted Ubuntu 26.04.
+  labels:
+    - ubuntu-26.04
+
 # actionlint 1.7.7 schema predates GitHub concurrency.queue (2026-05-07).
 # Keep `queue: max` in publish-packages.yml; ignore only that unknown key.
 paths:
