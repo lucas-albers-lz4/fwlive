@@ -2720,9 +2720,12 @@ regexproof #652 research result is a route-local no-go, not product proof.
 Existing bounded Z3 predicates, finite JS/shell replay and robustness evidence
 retain their distinct limits in the owning
 [Z3 verification guide](z3-verification.md#phase-d-disposition-1322).
-The inventory records a prefix-mirror hyphen-boundary mismatch and unproved
-first-match/capture, preprocessing, case and UTF-16 correspondence; no universal
-classifier correctness or new witness is claimed.
+The October inventory recorded a prefix-mirror hyphen-boundary mismatch.
+#1457 aligns that boundary for the bounded F2 token domain and adds concrete
+JS and BusyBox controls in F3. First-match/capture, preprocessing, general
+case and UTF-16 correspondence remain open. The
+[F2 scope note](z3-verification.md#f2-scope-note) and
+[F3 scope note](z3-verification.md#f3-scope-note) describe the current evidence.
 
 **Boundary.** No new local test run or installed-device evidence is claimed for
 this documentation delta. The original as-written goal remains open, with U9
