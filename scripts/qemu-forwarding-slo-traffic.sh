@@ -27,6 +27,9 @@ PING_INTERVAL="${FWLIVE_SLO_PING_INTERVAL_S:-}"
 START_MARKER="${FWLIVE_SLO_TRAFFIC_START_FILE:-}"
 STOP_MARKER="${FWLIVE_SLO_TRAFFIC_STOP_FILE:-}"
 LABEL=""
+SAMPLE_STARTED=0
+LAUNCHING_CHILD=0
+PENDING_SIGNAL_STATUS=0
 
 die() { echo "forwarding-slo-traffic: $*" >&2; exit 1; }
 
@@ -124,6 +127,14 @@ TMP_ROOT="${TMPDIR:-/tmp}"
 WORK="$(mktemp -d "$TMP_ROOT/fwlive-slo-traffic.XXXXXX")"
 chmod 700 "$WORK"
 cleanup() {
+	local status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	if [[ -n "${CLIENT_PID:-}" ]]; then
+		kill -TERM "$CLIENT_PID" 2>/dev/null || true
+		wait "$CLIENT_PID" 2>/dev/null || true
+		CLIENT_PID=""
+	fi
 	if [[ -n "${SERVER_PID:-}" ]]; then
 		kill -TERM "$SERVER_PID" 2>/dev/null || true
 		wait "$SERVER_PID" 2>/dev/null || true
@@ -132,31 +143,66 @@ cleanup() {
 	if [[ -n "${PING_PID:-}" ]]; then
 		kill "$PING_PID" 2>/dev/null || true
 		wait "$PING_PID" 2>/dev/null || true
+		PING_PID=""
 	fi
-	rm -rf "$WORK"
+	if ! rm -rf "$WORK"; then
+		echo "forwarding-slo-traffic: failed to remove temporary work directory: $WORK" >&2
+		(( status == 0 )) && status=1
+	fi
+	exit "$status"
 }
-trap cleanup EXIT HUP INT TERM
+
+signal_exit() {
+	local status=$1
+	# Finish registering the child before EXIT cleanup can run.
+	if (( LAUNCHING_CHILD )); then
+		if (( PENDING_SIGNAL_STATUS == 0 )); then
+			PENDING_SIGNAL_STATUS=$status
+		fi
+		return
+	fi
+	# Ignore repeats while EXIT cleanup stops each tracked child.
+	trap '' HUP INT TERM
+	# Release a paired viewer only after the client sample has started. The
+	# parent runner also checks for an existing marker before its fallback.
+	if [[ "$SAMPLE_STARTED" = 1 && -n "$STOP_MARKER" ]]; then
+		touch "$STOP_MARKER" 2>/dev/null || true
+	fi
+	exit "$status"
+}
+
+finish_child_launch() {
+	LAUNCHING_CHILD=0
+	if (( PENDING_SIGNAL_STATUS )); then
+		signal_exit "$PENDING_SIGNAL_STATUS"
+	fi
+}
+
+trap cleanup EXIT
+trap 'signal_exit 129' HUP
+trap 'signal_exit 130' INT
+trap 'signal_exit 143' TERM
 
 # `-s -1` waits forever if a client never connects. Bound both host-side
 # iperf processes, and terminate the owned server immediately on client error.
 SERVER_TIMEOUT=$((DURATION + 20))
 CLIENT_TIMEOUT=$((DURATION + 15))
+LAUNCHING_CHILD=1
 LC_ALL=C "$TIMEOUT_BIN" --signal=TERM --kill-after=2s "${SERVER_TIMEOUT}s" \
 	ip netns exec "$WAN_NS" "$IPERF3" -s -1 -J -B "$WAN_IP" \
 	>"$WORK/server.out" 2>"$WORK/server.err" &
 SERVER_PID=$!
+finish_child_launch
 sleep 1
 
 # Keep the ping window inside the 10-second iperf window at the default
 # 20-count sample; the standard one-second ping interval would otherwise keep
 # the active viewer alive long after throughput measurement ended.
+LAUNCHING_CHILD=1
 LC_ALL=C ip netns exec "$LAN_NS" ping -I endpoint0 -c "$PING_COUNT" -i "$PING_INTERVAL" -W 1 "$WAN_IP" \
 	>"$WORK/ping.out" 2>"$WORK/ping.err" &
 PING_PID=$!
-
-if [[ -n "$START_MARKER" ]]; then
-	touch "$START_MARKER"
-fi
+finish_child_launch
 
 client_args=(-t "$DURATION" -J)
 if [[ -n "$BITRATE" ]]; then
@@ -165,10 +211,56 @@ if [[ -n "$BITRATE" ]]; then
 	client_args=(-b "$PER_STREAM_BPS" "${client_args[@]}")
 fi
 client_args=(-P "$STREAMS" "${client_args[@]}")
-TIMEFORMAT='SLO_TIME user_s=%3U sys_s=%3S real_s=%3R'
-if ! { time LC_ALL=C "$TIMEOUT_BIN" --signal=TERM --kill-after=2s "${CLIENT_TIMEOUT}s" \
+
+# Time the launch and wait together. The timed shell forwards cancellation
+# to timeout, which monitors the client directly and reaps it after escalation.
+: >"$WORK/client.time"
+LAUNCHING_CHILD=1
+if [[ -n "$START_MARKER" ]] && ! touch "$START_MARKER"; then
+	finish_child_launch
+	die 'could not create the traffic start marker'
+fi
+SAMPLE_STARTED=1
+# shellcheck disable=SC2016 # The timed Bash child expands its own arguments.
+LC_ALL=C "$BASH" -c '
+		timing_file=$1
+		shift
+		timeout_pid=
+		stopping=0
+		stop_client() {
+			stopping=1
+			if [[ -n "$timeout_pid" ]]; then
+				kill -TERM "$timeout_pid" 2>/dev/null || true
+			fi
+		}
+		trap stop_client HUP INT TERM
+		TIMEFORMAT="SLO_TIME user_s=%3U sys_s=%3S real_s=%3R"
+		{
+			time {
+				"$@" 2>&3 3>&- &
+				timeout_pid=$!
+				if (( stopping )); then
+					stop_client
+				fi
+				status=0
+				wait "$timeout_pid" || status=$?
+				if (( stopping )); then
+					trap "" HUP INT TERM
+					wait "$timeout_pid" || true
+					status=143
+				fi
+			}
+		} 3>&2 2>"$timing_file"
+		exit "$status"
+	' fwlive-timed-client "$WORK/client.time" "$TIMEOUT_BIN" --foreground \
+	--signal=TERM --kill-after=2s "${CLIENT_TIMEOUT}s" \
 	ip netns exec "$LAN_NS" "$IPERF3" -c "$WAN_IP" -B "$LAN_IP" \
-	"${client_args[@]}" >"$WORK/client.json" 2>"$WORK/client.err"; } 2>"$WORK/client.time"; then
+	"${client_args[@]}" >"$WORK/client.json" 2>"$WORK/client.err" &
+CLIENT_PID=$!
+finish_child_launch
+if wait "$CLIENT_PID"; then
+	CLIENT_FAILED=0
+else
 	CLIENT_FAILED=1
 	if [[ -n "$STOP_MARKER" ]]; then
 		touch "$STOP_MARKER"
@@ -179,9 +271,8 @@ if ! { time LC_ALL=C "$TIMEOUT_BIN" --signal=TERM --kill-after=2s "${CLIENT_TIME
 		SERVER_PID=""
 	fi
 	cat "$WORK/client.err" "$WORK/server.err" "$WORK/ping.err" >&2 || true
-else
-	CLIENT_FAILED=0
 fi
+CLIENT_PID=""
 if [[ -n "$STOP_MARKER" ]]; then
 	touch "$STOP_MARKER"
 fi
