@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
       FWLIVE_REQUIRE_CACHE_OWNER_TEST: 1
@@ -40,6 +40,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: npm ci
       - name: Install real jshn release variants
+        env:
+          # CMake 4 removed policy compatibility below 3.5 used by pinned libubox.
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake build-essential pkg-config libjson-c-dev busybox
@@ -149,6 +152,7 @@ jobs:
             fi
 
             FWLIVE_REQUIRE_PACKAGE=1 \
+              FWLIVE_PAYLOAD_RELEASE="$version_label" \
               FWLIVE_PACKAGE_FORMAT="$package_format" \
               FWLIVE_PACKAGE="$package" \
               FWLIVE_PAYLOAD_DIR="$payload_dir" \
@@ -162,7 +166,7 @@ jobs:
 
   # Tier 2 mocked LuCI view smoke — required check (add test-view-mock to branch protection).
   test-view-mock:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7

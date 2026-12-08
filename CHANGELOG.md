@@ -13,11 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce the CPU time needed to scan packet fields during live polling (#1434).
 
 ### Fixed
+- Keep the paused table snapshot stable while changing filters or display controls (#1439).
+- Omit rule targets when duplicate UCI names have conflicting targets (#1445).
+- Keep rule targets aligned with labels when rule names differ only by case (#1432).
 - Distinguish colliding shortened rule names in the sample summary (#1418).
 - Avoid restoring WAN logging settings to a different zone after a failed reload (#1444).
 - Preserve operator WAN logging settings when a saved backup cannot be removed (#1433).
+
+- Show when the configured System Log file reaches the polling byte limit (#1428).
+- Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
+- Avoid treating verdict words inside native multiword rule names as actions (#1431).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
+- Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
+- Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
 
 ### Changed
 - Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).

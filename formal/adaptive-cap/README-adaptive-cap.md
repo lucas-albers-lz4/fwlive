@@ -3,20 +3,25 @@
 Models for `fwlive_adaptive_compute_limit` in
 `openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-adaptive-cap.sh`.
 
-The clock-free policy is the production shape after #1241: the limit
-sequence is a function of the observed samples, not of poll spacing.
+The clock-free model captures the #1241 cadence behavior for a fixed
+request size and ordered sample history. The modeled limit sequence depends
+on those samples. The model has no poll spacing input.
 `AdaptiveCapClocked.tla` is the counterfactual that still measures the
 cool-band probe window against `_elapsed`.
 
 ## Production behavior
 
-`fwlive_adaptive_plan` applies the previous poll's duration; a successful
-`fwlive_adaptive_record` stores the new limit and writes `completed_cs=1`.
-`completed_cs > 0` is the prior-decision marker (`prior`
-in the model). A fresh state (`completed_cs = 0`) still applies the 250-line
-cool cap. Hot/warm samples hold the previous limit while they stay hot and
-probe one doubling on the first healthy sample. Cool samples retain a raised
-limit once a prior decision exists.
+After #1443, `fwlive_adaptive_plan` clamps a retained cap to the request.
+A successful `fwlive_adaptive_record` stores the next cap and writes
+`completed_cs=1`. Recovery from a hot or warm state requires a healthy
+sample at the retained cap. Growth is bounded by one doubling and the
+estimated work that fits the recovery time budget. Requests and completions
+can arrive at different effective limits while sharing the same state.
+
+For the fixed workload below, `completed_cs > 0` is the prior-decision
+marker (`prior` in the model). With a fresh state, the modeled cool sample
+takes the 250-line cap. Cold samples served at the retained cap recover. A
+cool sample retains the raised cap once a prior decision exists.
 
 ## `AdaptiveCap.tla`
 
@@ -26,10 +31,10 @@ The module has no time variable. Cadence independence is structural.
 |---|---|
 | `Init` | Fresh state: default limit `POLL_LINES_MAX` (2000), `completed_cs = 0`. |
 | `prior` | `completed_cs > 0` after the first successful `fwlive_adaptive_record`. |
-| `Bucket = "cool"` | Modelled workload: a 2000-line sample is cool; a smaller cap is a full-sized cold sample (`fwlive_adaptive_bucket_for_ms`). |
-| `NextLimit` cool retain | Cool band: `_prev_l > FWLIVE_ADAPTIVE_COOL_CAP` and `_prev_c > 0` keep `_prev_l`. |
+| `Bucket = "cool"` | The model treats a `Max`-line sample as cool. At a smaller cap it observes a cold sample served at that cap. |
+| `NextLimit` cool retain | With the fixed `Max` request, the cool sample uses the retained cap. Once a decision exists, the model retains `Max`. |
 | `NextLimit` cool cap | Fresh cool (`_prev_c = 0`) applies `FWLIVE_ADAPTIVE_COOL_CAP` (250). |
-| `NextLimit` `Double` | Cold full-sized record: `fwlive_adaptive_double` from the retained limit. |
+| `NextLimit` `Double` | A cold record at the retained cap grows it through `fwlive_adaptive_double`. |
 | `Next` | One record-mode `fwlive_adaptive_compute_limit` step, then `completed_cs` becomes non-zero. |
 | `stableFor` | Consecutive polls at the same limit; `Converges` is `<>[] (stableFor = 3)`. |
 
@@ -52,11 +57,11 @@ helper). At a fixed cadence, `_elapsed` is the cadence.
 ## Known divergences
 
 1. **Plan/record collapsed.** One `Next` is record-mode
-   `fwlive_adaptive_compute_limit`. Planning uses the previous duration on
-   the next poll; the model does not split those two calls.
-2. **Clamp-to-request dropped.** `fwlive_adaptive_clamp` against the caller's
-   requested line count is not modelled; every step uses the full modelled
-   request.
+   `fwlive_adaptive_compute_limit`. The fixed workload abstracts away
+   separate plans and the completion order of overlapping requests.
+2. **Fixed request and matching effective limit.** Each caller request is
+   `Max`, and each sample is served at the current retained cap. Production
+   also clamps to smaller requests through `fwlive_adaptive_clamp`.
 3. **`POLL_LINES_MAX` overrides not modelled.** `Max` is the default 2000.
 4. **Flock not modelled.** `fwlive_adaptive_with_lock`, fail-open/fail-closed
    lock paths, and the state-file write are out of scope.
@@ -69,9 +74,13 @@ or that rpcd is scheduled. `AdaptiveCapUnfair.cfg` removes the conjunct so
 the assumption is load-bearing.
 
 The modelled workload class is the #1241 75 µs/line cool-at-max case.
-Hot/warm hold-and-probe, `warm_halved`, and client request sizes other than
+Hot and warm recovery, `warm_halved`, and client request sizes other than
 `Max` are outside this state space; `tests/fwlive-adaptive-cap.test.sh` and
 `tests/fwlive-adaptive-trajectory.test.sh` cover those at the helper.
+The #1443 tests explicitly exercise a short completion followed by a late
+completion at the old larger cap, then a recovery at the retained cap. The
+trajectory suite also checks alternating large and small requests. These
+shell assertions carry the evidence for the mixed-request behavior.
 
 TLC 1.7.4: the fair clock-free arm has 8 distinct states, a complete graph,
 depth 8. The trajectory test supplies separate shell evidence: T1 checks that
@@ -80,4 +89,4 @@ T2 checks that each steady scenario reaches and retains some plateau within
 eight polls. Neither assertion compares a shell trace with a TLA+ trace or
 requires a particular plateau value.
 
-Refs #1241.
+Refs #1241 and #1443.

@@ -85,8 +85,8 @@ cut procedure is in
 ## Formal models (TLA+/TLC)
 
 The versioned models, TLC configs, and runner are under `formal/` and
-`scripts/formal-tlc.sh`. Run the complete model suite, including the ten
-expected counterexample configurations (seven invariant violations and three
+`scripts/formal-tlc.sh`. Run the complete model suite, including the eleven
+expected counterexample configurations (eight invariant violations and three
 temporal-property violations), with:
 
 ```sh

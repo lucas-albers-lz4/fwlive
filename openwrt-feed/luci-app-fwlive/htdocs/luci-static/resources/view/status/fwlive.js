@@ -173,6 +173,10 @@ return view.extend({
 	rpcPreferencesResolved: false,
 	entries: [],
 	filteredRowsCache: null,
+	bufferRowsCache: null,
+	/* A paint and a later poll may refer to different immutable entry arrays. */
+	lastPaintedEntries: null,
+	pausedEntries: null,
 	sessionSeen: null,
 	/* Recent identities follow poll recency, independently of session-new counts.
 	 * Clear snapshots them so counter-cache eviction cannot resurrect rows. */
@@ -193,6 +197,7 @@ return view.extend({
 	rttStreakCount: 0,
 	serverAdaptive: undefined,
 	serverTruncated: 0,
+	serverFileByteLimited: false,
 	serverShed: null,
 	lastPollRequestedLines: null,
 	lastPollEffectiveLimit: null,
@@ -1154,6 +1159,8 @@ return view.extend({
 		const own = Object.prototype.hasOwnProperty;
 		if (own.call(this.ruleTargets, hint) && typeof this.ruleTargets[hint] === 'string')
 			return this.ruleTargets[hint];
+		/* An exact label must not inherit a different rule's case-folded target. */
+		if (own.call(this.rulesMap, hint) && typeof this.rulesMap[hint] === 'string') return '';
 
 		const slug = hint.toLowerCase();
 		if (own.call(this.ruleTargets, slug) && typeof this.ruleTargets[slug] === 'string')
@@ -1170,17 +1177,29 @@ return view.extend({
 
 	refreshBufferedRuleLabels() {
 		let changed = false;
-		for (let i = 0; i < this.entries.length; i++) {
-			const row = this.entries[i];
-			const label = this.resolveRuleLabel(row.rule_hint);
-			const target = this.resolveRuleTarget(row.rule_hint);
-			if (row.rule_label !== label) {
-				row.rule_label = label;
-				changed = true;
-			}
-			if (row.rule_target !== target) {
-				row.rule_target = target;
-				changed = true;
+		const populations = [this.entries];
+		if (this.lastPaintedEntries && this.lastPaintedEntries !== this.entries)
+			populations.push(this.lastPaintedEntries);
+		if (
+			this.pausedEntries &&
+			this.pausedEntries !== this.entries &&
+			this.pausedEntries !== this.lastPaintedEntries
+		)
+			populations.push(this.pausedEntries);
+		for (let p = 0; p < populations.length; p++) {
+			const entries = populations[p];
+			for (let i = 0; i < entries.length; i++) {
+				const row = entries[i];
+				const label = this.resolveRuleLabel(row.rule_hint);
+				const target = this.resolveRuleTarget(row.rule_hint);
+				if (row.rule_label !== label) {
+					row.rule_label = label;
+					changed = true;
+				}
+				if (row.rule_target !== target) {
+					row.rule_target = target;
+					changed = true;
+				}
 			}
 		}
 
@@ -1243,6 +1262,8 @@ return view.extend({
 	/* Caller must discard stale epochs before this synchronous application.
 	 * This updates transport/adaptive state, summary/banner UI, rows, and buffer. */
 	failPollReply(rtt, errorCode) {
+		this.serverTruncated = 0;
+		this.serverFileByteLimited = false;
 		this.lastPollError = true;
 		this.lastPollErrorCode = typeof errorCode === 'string' ? errorCode : null;
 		this.lastBatchNewIdCount = 0;
@@ -1280,6 +1301,7 @@ return view.extend({
 		else if (reply.adaptive === 1 || reply.adaptive === true) this.serverAdaptive = 1;
 		else this.serverAdaptive = undefined;
 		this.serverTruncated = reply.truncated ? 1 : 0;
+		this.serverFileByteLimited = reply.file_byte_limited === 1;
 		this.serverShed =
 			reply.shed && typeof reply.shed === 'object' && !Array.isArray(reply.shed)
 				? reply.shed
@@ -1419,11 +1441,10 @@ return view.extend({
 			bits.push(
 				_('display limited to %d rows').format(constants.WEAK_DEVICE_DISPLAY_ROW_CAP)
 			);
-		if (this.diagnosticMode) {
-			if (this.degradedSampling) bits.push(_('polling slowed'));
-			if (this.serverTruncated) bits.push(_('server limited fetch'));
-			if (this.resolveLoadShed) bits.push(_('hostname lookup paused'));
-		}
+		if (this.diagnosticMode && this.degradedSampling) bits.push(_('polling slowed'));
+		if (this.serverFileByteLimited || (this.diagnosticMode && this.serverTruncated))
+			bits.push(_('server limited fetch'));
+		if (this.diagnosticMode && this.resolveLoadShed) bits.push(_('hostname lookup paused'));
 		if (!this.tablePaused && !this.followLive)
 			bits.push(_('scroll frozen — scroll to top to follow live'));
 		return bits.length ? ' — ' + bits.join(', ') : '';
@@ -1544,6 +1565,9 @@ return view.extend({
 
 	disposeView() {
 		this.viewDisposed = true;
+		this.lastPaintedEntries = null;
+		this.pausedEntries = null;
+		this.invalidateFilteredRows();
 		if (this.pollCoordinator) this.pollCoordinator.dispose();
 		if (this.renderScheduler) this.renderScheduler.dispose();
 		this.resolveGeneration = (this.resolveGeneration || 0) + 1;
@@ -1594,13 +1618,25 @@ return view.extend({
 			parts.push(
 				_('Polling slowed: the router is responding slowly, so polls run less often.')
 			);
+		if (this.serverFileByteLimited)
+			parts.push(
+				_(
+					'Configured System Log file exceeded the byte limit. Only its most recent bytes were read.'
+				)
+			);
 		if (this.serverShed && this.serverShed.limit)
 			parts.push(
 				_(
 					'Server limited fetch: the router is under load; at most %d log lines per poll.'
 				).format(this.serverShed.limit)
 			);
-		else if (this.serverTruncated)
+		else if (
+			this.serverTruncated &&
+			(!this.serverFileByteLimited ||
+				(this.lastPollEffectiveLimit !== null &&
+					this.lastPollRequestedLines !== null &&
+					this.lastPollEffectiveLimit < this.lastPollRequestedLines))
+		)
 			parts.push(
 				_('Server limited fetch: this poll returned fewer lines to protect the router.')
 			);
@@ -1775,18 +1811,23 @@ return view.extend({
 	invalidateFilteredRows() {
 		/* Use after in-place edits: free-text query matching reads every row field. */
 		this.filteredRowsCache = null;
+		this.bufferRowsCache = null;
 	},
 
 	/* Internal shared result: consumers must treat the state and rows as read-only.
 	 * filteredRows() provides an array copy for callers that need to mutate it. */
-	filteredRowsState() {
+	filteredRowsState(bufferOnly) {
 		/* Poll ingest and limit trimming replace the array, even at equal length.
 		 * Rule-label edits invalidate explicitly because query matches all fields. */
 		const filters = this.readFilters();
 		const filterKey = JSON.stringify(filters);
 		const rowCap = this.displayRowCap();
-		const entries = this.entries;
-		const cached = this.filteredRowsCache;
+		const entries =
+			!bufferOnly && this.tablePaused && this.pausedEntries !== null
+				? this.pausedEntries
+				: this.entries;
+		const useBufferCache = !!bufferOnly && entries !== this.pausedEntries;
+		const cached = useBufferCache ? this.bufferRowsCache : this.filteredRowsCache;
 
 		if (
 			cached &&
@@ -1808,7 +1849,8 @@ return view.extend({
 			matchCount: matching.length,
 			rows: matching.slice(-rowCap).reverse()
 		};
-		this.filteredRowsCache = state;
+		if (useBufferCache) this.bufferRowsCache = state;
+		else this.filteredRowsCache = state;
 		return state;
 	},
 
@@ -1852,13 +1894,16 @@ return view.extend({
 		 * paused status can report matches beyond the display cap without rescanning. */
 		const state =
 			filtered && Array.isArray(filtered.rows) ? filtered : this.filteredRowsState();
-		const shown = this.tablePaused ? state.matchCount : state.rows.length;
+		const shown = this.tablePaused
+			? (this.pausedEntries !== null ? this.filteredRowsState(true) : state).matchCount
+			: state.rows.length;
 
 		if (this.pauseBufferLoading && stored === 0) return _('loading…') + suffix;
 
 		if (shown) return _('%d matching · %d/%d stored').format(shown, stored, limit) + suffix;
 
-		if (stored) return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
+		if (stored || this.serverFileByteLimited)
+			return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
 
 		return '';
 	},
@@ -1993,6 +2038,9 @@ return view.extend({
 		this.updateStreamControlsUi();
 
 		if (!wasPaused && this.tablePaused) {
+			/* Freeze the population actually used by the last paint, not a poll
+			 * that may have completed while its animation frame was still queued. */
+			this.pausedEntries = this.lastPaintedEntries || [];
 			this.pauseBufferLoading = true;
 			this.updateStatus();
 			this.requestPoll()
@@ -2008,6 +2056,8 @@ return view.extend({
 		}
 
 		if (wasPaused && !this.tablePaused) {
+			this.pausedEntries = null;
+			this.bufferRowsCache = null;
 			this.pauseBufferLoading = false;
 			this.fillingBuffer = false;
 			this.followLive = true;
@@ -2037,6 +2087,8 @@ return view.extend({
 			if (key) this.clearedEntryKeys.add(key);
 		}
 		this.entries = [];
+		this.lastPaintedEntries = this.entries;
+		if (this.tablePaused) this.pausedEntries = this.entries;
 		this.expandedRowId = null;
 		this.lastBatchNewIdCount = 0;
 		this.fillingBuffer = false;
@@ -2443,6 +2495,7 @@ return view.extend({
 		}
 
 		this.ensureRenderScheduler().markRendered(rows);
+		if (!this.tablePaused) this.lastPaintedEntries = filtered.entries;
 
 		if (rows.length && this.rowTintEnabled() && !this.tintProbeDone) {
 			const runProbe = () => {
