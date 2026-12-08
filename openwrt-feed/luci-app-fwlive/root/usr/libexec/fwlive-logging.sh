@@ -1178,7 +1178,7 @@ wan_log_snapshot_fast_current() {
 	return 0
 }
 
-# Read the mutating Enable value only from the captured WAN identity. A failed
+# Read the current value only from the captured WAN identity. A failed
 # get must not be mistaken for an unset option, which also reads as empty.
 wan_log_snapshot_read_current() {
 	_snapshot_selector="$1"
@@ -1379,7 +1379,7 @@ restore_wan_log_baseline() {
 	fi
 	_commit_rc=0
 	commit_wan_log_change "$zone" "$zone_json" "$baseline" \
-		"$write_zone" baseline_identity || _commit_rc=$?
+		"$write_zone" baseline_identity "$current" || _commit_rc=$?
 	if [ "$_commit_rc" -eq 2 ]; then
 		# Commit landed; live fw4 still needs a reload. Baseline file
 		# stays so a later restore can retry — read-back was not ours.
@@ -1808,6 +1808,13 @@ commit_wan_log_change() {
 	write_zone="${4:-$zone}"
 	verify_mode="${5:-}"
 	WAN_LOG_COMMIT_GENERATION='unavailable'
+	# The caller must provide the exact raw mask used to compute the target;
+	# an empty sixth argument is a meaningful, unset value.
+	if [ "$#" -lt 6 ]; then
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 1
+	fi
+	_gate_expected="$6"
 
 	# Last-moment guard: runs before OUR delta is staged, so a
 	# non-empty changes list here can only be a foreign writer's race.
@@ -1817,20 +1824,21 @@ commit_wan_log_change() {
 		return 1
 	fi
 
-	# Advance the shared volatile revision before the UCI write. A later
-	# reload-failure rollback may restore only if this exact revision is still
-	# current. Failing closed here avoids a commit that other in-flight callers
-	# cannot detect. A failed UCI operation can leave a harmless revision gap.
-	_generation=$(wan_log_generation_bump) || {
-		wan_log_tracking_failed_json "$zone_json"
-		return 1
-	}
-	WAN_LOG_COMMIT_GENERATION="$_generation"
-
-	# Staging is empty here — capture the committed value for verification and
-	# recovery. A post-stage abort uses option-scoped revert, not a compensating
-	# set to the old value (which leaves another staged delta in real UCI).
+	# Refuse a mask changed since the caller computed its target. In particular,
+	# an external commit is invisible to the pending-changes check above.
 	previous=$(wan_zone_log_value "$write_zone")
+	if [ -z "$previous" ] && [ "$verify_mode" = operation_identity ]; then
+		if ! wan_log_snapshot_read_current "$zone"; then
+			wan_log_error_json "$zone_json" wan_zone_identity_changed
+			return 1
+		fi
+		previous="$current"
+	fi
+	if [ "$previous" != "$_gate_expected" ]; then
+		logger -t fwlive "WAN log toggle aborted: current log value changed before staging" 2>/dev/null || true
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 1
+	fi
 	if [ "$verify_mode" = operation_identity ]; then
 		wan_log_operation_attest "$write_zone"
 		if [ "${WAN_LOG_OPERATION_RACED:-0}" = 1 ]; then
@@ -1846,6 +1854,13 @@ commit_wan_log_change() {
 			return 1
 		fi
 	fi
+
+	# Advance the revision only after the pre-stage checks have succeeded.
+	_generation=$(wan_log_generation_bump) || {
+		wan_log_tracking_failed_json "$zone_json"
+		return 1
+	}
+	WAN_LOG_COMMIT_GENERATION="$_generation"
 
 	if [ -n "$target" ]; then
 		if ! uci set "firewall.${write_zone}.log=${target}"; then
@@ -2176,7 +2191,7 @@ enable_wan_logging() {
 	wan_log_operation_capture "$zone" || true
 	target=$(wan_filter_log_target_value "$current")
 	_commit_rc=0
-	commit_wan_log_change "$zone" "$zone_json" "$target" "$zone" operation_identity || _commit_rc=$?
+	commit_wan_log_change "$zone" "$zone_json" "$target" "$zone" operation_identity "$current" || _commit_rc=$?
 	release_wan_log_lock
 	report_wan_log_after_commit "$_commit_rc" "$zone_json" \
 		"$zone" "$current" "$target" \
@@ -2202,6 +2217,17 @@ disable_wan_logging() {
 	fi
 
 	current=$(wan_zone_log_value "$zone")
+	if [ -z "$current" ]; then
+		# A failed get also looks empty. Verify the selected identity and prove
+		# absence before advancing the generation or retiring its baseline.
+		if [ "$WAN_LOG_DISABLE_IDENTITY_READY" != 1 ] \
+			|| ! wan_log_snapshot_read_current "$zone"; then
+			release_wan_log_lock
+			logger -t fwlive "WAN log disable aborted: current value could not be verified" 2>/dev/null || true
+			wan_log_error_json "$zone_json" wan_zone_identity_changed
+			return 0
+		fi
+	fi
 	if [ -z "$current" ] || ! wan_filter_log_enabled "$current"; then
 		_disable_generation=$(wan_log_generation_bump) || {
 			release_wan_log_lock
@@ -2238,7 +2264,7 @@ disable_wan_logging() {
 	wan_log_operation_capture "$zone" || true
 	target=$(wan_filter_log_clear_value "$current")
 	_commit_rc=0
-	commit_wan_log_change "$zone" "$zone_json" "$target" "$zone" operation_identity || _commit_rc=$?
+	commit_wan_log_change "$zone" "$zone_json" "$target" "$zone" operation_identity "$current" || _commit_rc=$?
 	release_wan_log_lock
 	report_wan_log_after_commit "$_commit_rc" "$zone_json" \
 		"$zone" "$current" "$target" \
