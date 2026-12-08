@@ -610,6 +610,21 @@ function testSameSecondGroupOrderSurvivesEviction() {
 		'evicting the first file row does not flip same-second source groups');
 }
 
+function testSameSecondFileGroupsStayOrderedOnRepeatPoll() {
+	const buffer = loadFwliveModule('buffer');
+	const row = id => ({ id: id, log_id: NaN, timestamp: 1 });
+	const a0 = row('log:file:8:1:9:0');
+	const b100 = row('log:file:8:1:10:100');
+	const b0 = row('log:file:8:1:10:0');
+	const opts = { paused: true, rowLimit: 3, fetchLinesMax: 3 };
+	let rows = buffer.applyFetchedEntries([], [a0, b100], opts);
+	rows = buffer.applyFetchedEntries(rows, [b0, b100], opts);
+	assert.deepStrictEqual(rows.map(row => row.id), [a0.id, b0.id, b100.id]);
+	rows = buffer.applyFetchedEntries(rows, [b0, b100], opts);
+	assert.deepStrictEqual(rows.map(row => row.id), [a0.id, b0.id, b100.id],
+		'keeping the same widened file sample must not flip generation order');
+}
+
 function testOverlappingWindowAfterSeenRollover() {
 	const v = loadFwliveView().view;
 	v.rowLimit = 3;
@@ -881,6 +896,7 @@ async function main() {
 	testWiderLogdWindowKeepsPostClearArrivals();
 	testLimitShrinkKeepsNewestIngestedRows();
 	testSameSecondGroupOrderSurvivesEviction();
+	testSameSecondFileGroupsStayOrderedOnRepeatPoll();
 	testOverlappingWindowAfterSeenRollover();
 	testClearRestoresHistoryWhenCapacityGrows();
 	testRepeatedPollsKeepPausedRowsAtCapacity();
