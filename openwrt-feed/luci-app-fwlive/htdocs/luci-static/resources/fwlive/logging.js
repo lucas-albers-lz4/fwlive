@@ -68,7 +68,9 @@ function toggleFailureNotice(code, fallback) {
 		case 'no_wan_zone':
 			return _('No WAN zone found; cannot toggle logging without one.');
 		case 'wan_zone_identity_changed':
-			return _('WAN zone verification failed. Review pending firewall changes before retrying.');
+			return _(
+				'WAN zone verification failed. Review pending firewall changes before retrying.'
+			);
 		case 'lock_failed':
 			return _('Could not acquire the logging lock.');
 		case 'rollback_tracking_failed':
