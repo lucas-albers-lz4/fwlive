@@ -436,6 +436,8 @@ find_wan_zone_section_state() {
 	# cannot apply to this pipeline.
 	WAN_ZONE_DIAGNOSTIC_JSON=''
 	WAN_ZONE_FOUND=''
+	WAN_ZONE_FOUND_NAME=''
+	WAN_ZONE_SELECTION_FAST=0
 	_firewall_show=$(uci -q show firewall 2>/dev/null || true)
 	if wan_log_scan_firewall "$_firewall_show"; then
 		_scan_stale=0
@@ -466,6 +468,8 @@ find_wan_zone_section_state() {
 					break
 				fi
 				WAN_ZONE_FOUND="$zone"
+				WAN_ZONE_FOUND_NAME="$_name"
+				WAN_ZONE_SELECTION_FAST=1
 				return 0
 			fi
 		done <<EOF
@@ -519,6 +523,7 @@ EOF
 		esac
 		if [ "$_is_wan" = 1 ]; then
 			WAN_ZONE_FOUND="$zone"
+			WAN_ZONE_FOUND_NAME="$_name"
 			return 0
 		fi
 	done <<EOF
@@ -2229,6 +2234,21 @@ wan_log_toggle_preamble() {
 	fi
 }
 
+wan_log_enable_selection_matches() {
+	_enable_expected_zone="$1"
+	find_wan_zone_section_state selection_only
+	# The selector alone is not an identity: a reordered anonymous WAN can
+	# still be the new @zone[0]. Restore the caller's zone after the lookup.
+	zone="$_enable_expected_zone"
+	[ "${WAN_LOG_OPERATION_READY:-0}" = 1 ] \
+		&& [ "$WAN_ZONE_FOUND" = "$_enable_expected_zone" ] \
+		&& [ "$WAN_ZONE_FOUND_NAME" = "$WAN_LOG_OPERATION_NAME" ] || return 1
+	_enable_selected_id=$(uci_canonical_firewall_section "$WAN_ZONE_FOUND") || return 1
+	[ "$_enable_selected_id" = "$WAN_LOG_OPERATION_WRITE_ID" ] || return 1
+	# Unsupported whole-firewall output takes the conservative identity path.
+	[ "$WAN_ZONE_SELECTION_FAST" = 1 ] || wan_log_operation_matches "$WAN_ZONE_FOUND"
+}
+
 enable_wan_logging() {
 	wan_log_toggle_preamble enable || return 0
 	# Both the already-on marker and a mutating Enable belong to the selected
@@ -2238,10 +2258,7 @@ enable_wan_logging() {
 		wan_log_error_json "$zone_json" baseline_snapshot_failed
 		return 0
 	fi
-	_enable_zone="$zone"
-	find_wan_zone_section_state selection_only
-	zone="$_enable_zone"
-	if [ "$WAN_ZONE_FOUND" != "$zone" ]; then
+	if ! wan_log_enable_selection_matches "$zone"; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
@@ -2258,6 +2275,19 @@ enable_wan_logging() {
 		maybe_snapshot_wan_log_baseline "$zone" "$baseline" || _snapshot_rc=$?
 		WAN_LOG_EXPECTED_WRITE_ID=''
 		if [ "$_snapshot_rc" -ne 0 ] && ! wan_log_operation_matches "$zone"; then
+			release_wan_log_lock
+			wan_log_error_json "$zone_json" wan_zone_identity_changed
+			return 0
+		fi
+		if ! wan_log_enable_selection_matches "$zone"; then
+			release_wan_log_lock
+			wan_log_error_json "$zone_json" wan_zone_identity_changed
+			return 0
+		fi
+		# This no-op path has no commit gate. Revalidate the pinned section
+		# after marker publication before claiming that Enable is unchanged.
+		wan_log_operation_attest "$WAN_LOG_OPERATION_WRITE_ID"
+		if [ "${WAN_LOG_OPERATION_RACED:-0}" = 1 ]; then
 			release_wan_log_lock
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 0
@@ -2292,6 +2322,14 @@ enable_wan_logging() {
 		|| [ "$WAN_LOG_BASELINE_NETWORK" != "$WAN_LOG_OPERATION_NETWORK" ] \
 		|| [ "$WAN_LOG_BASELINE_DEVICE" != "$WAN_LOG_OPERATION_DEVICE" ] \
 		|| [ "$WAN_LOG_BASELINE_SECTION" != "$WAN_LOG_OPERATION_SECTION" ]; then
+		release_wan_log_lock
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 0
+	fi
+	# The marker was published only for the originally selected WAN. Another
+	# privileged writer can commit a reorder during its atomic rename; do not
+	# write the former WAN when a different section now wins selection.
+	if ! wan_log_enable_selection_matches "$zone"; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0

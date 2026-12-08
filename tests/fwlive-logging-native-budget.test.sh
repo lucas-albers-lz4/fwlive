@@ -62,7 +62,8 @@ if [ "${1-}" = empty ]; then
 fi
 case "$result" in *'"ok":true'*'"changed":true'*) ;; *) echo "FAIL: $result" >&2; exit 1 ;; esac
 calls=$(wc -l <"$WORK/calls")
-# The commit gate and pinned operation identity add bounded reads to the
-# whole-firewall WAN snapshot path. The quoted 32-LAN fixture measures 67.
-[ "$calls" -le 68 ] || { echo "FAIL: ${1:-unset} Enable used $calls locked UCI calls (limit 68)" >&2; exit 1; }
+# The commit gate, pinned operation identity, and post-marker selection check
+# add bounded reads to the whole-firewall WAN path. The quoted 32-LAN fixture
+# measures 73; keep one call of headroom for the supported native variants.
+[ "$calls" -le 74 ] || { echo "FAIL: ${1:-unset} Enable used $calls locked UCI calls (limit 74)" >&2; exit 1; }
 echo "native ${1:-unset} Enable: $calls locked UCI calls"

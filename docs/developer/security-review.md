@@ -5,8 +5,14 @@ reproduction showed that an ordinal could resolve to a named replacement
 during failed-reload compensation, or to LAN after Enable published its
 baseline marker. The operation now distinguishes named and anonymous section
 identity from a validated whole-firewall snapshot, pins a canonical write id
-before Enable can publish a marker, rechecks WAN selection, and requires the
-marker identity to match the pinned operation before the forward commit.
+before Enable can publish a marker, rechecks the selected WAN before and after
+marker handling, and requires the marker identity to match the pinned operation
+before the forward commit. The post-marker check compares selector, effective
+name, and canonical id; unsupported whole-firewall output takes the bounded
+identity fallback. The already-on path also attests the pinned section's
+identity and non-log snapshot after publication, since it has no commit gate.
+A change detected by these checks aborts before staging and preserves the
+published marker for recovery.
 Unsupported snapshot output keeps the legacy baseline read path, while an
 unproved anonymous section cannot authorize compensation. The selected
 section remains subject to the existing pre/post-stage attestation, generation,
@@ -14,13 +20,18 @@ and pending-change guards. A framed whole-section comparison suppresses
 failed-reload compensation after a same-ID replacement with changed non-log
 options; unsupported multiline output keeps forward Enable available but makes
 compensation ineligible. Host proof: zone-baseline and native libuci fixtures
-cover named replacement, anonymous reorder, two WAN candidates, and multiline
-output.
-The native quoted 32-LAN fixture uses 67 locked UCI calls with the #1467
+cover named replacement, anonymous reorder, two WAN candidates, post-marker
+selection or device changes, and multiline output.
+An isolated OpenWrt 25.12.5 x86 guest with the source-overlay helper passed
+normal Enable, Disable, direct baseline restore, and already-on marker
+creation; this did not inject the reorder race or install a package artifact.
+The native quoted 32-LAN fixture uses 73 locked UCI calls with the #1467
 commit gate on this stacked head, independent of zone count. A section
 replaced under the same named or generated cfg ID with byte-identical non-log
 options is indistinguishable to failed-reload rollback, and the V2 uninstall
 marker can match a replacement after publication; #1479 tracks both gaps.
+A later privileged on-mask edit can also leave the V2 marker eligible to
+restore an older mask on uninstall; #1482 tracks that separate ownership gap.
 No ACL, DOM sink, command interpretation, or new temporary path changed.
 Installed-router timing remains unmeasured. This is a scoped shell
 audit; a full surface pass is deferred because the demonstrated defects are
@@ -1560,7 +1571,7 @@ change. This scoped smoke review is not a full security audit.
 | Shell helpers and frontend — versioned baseline mismatch diagnostic | 2026-12-05 | Scoped delta + host proof | #1419: a valid v2 record and captured unique identity mismatch produce the distinct notice before UCI staging after a successful section listing confirms any failed optional reads are absent. Configured fields with failed reads, unsuccessful listings, unreadable records and ambiguous identity use the generic notice. Legacy and already-on paths retain their existing behavior. Static translated notices use the existing text-node sink. Host zone-baseline and view tests cover the outcomes; installed-router UI verification remains open. Full surface pass deferred for this diagnostic-only delta. |
 | Untrusted-input trace (log fields, PTR, URL hash, UCI) | 2026-10-01 | Full source + scoped fresh proof | Full source-to-sink trace across parser, view, chips, links, labels, caches and summaries. Host hostile-input checks passed; no new injection mechanism confirmed. Backend reply-size dependence remains an explicit limit. |
 | rpcd plugin + ACL scope | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1372: display-only UCI target overflow omits remaining suffixes and does not set `truncated`; that flag remains a rule-label cap. Host: `tests/fwlive-rules-map.test.js` `testRulesReplyByteBoundWithTargets`. No method, ACL, or session `log.read` change. The 2026-10-01 full input/output/method/tempfile/control review remains the baseline (matched real jshn on all three supported pins; #1059 resolver fixtures; 24.10 grant/all-six-deny/read-only and 25.12 read-only/all-six-deny; #1054 native `ubus -t 5`; #1053 GNU-timeout removal). Direct-helper residual retained. |
-| Shell helpers — WAN selection and identity reads | 2026-12-08 | Scoped source + host/native proof | #1437 and the #1470–#1472 audit: Mutating Enable checks firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence. Native escaped apostrophes decode as data; malformed or multiline records remain ambiguous. The per-option fallback is capped at eight zones and fails closed above that. Forward Enable pins a canonical write id before marker publication; rollback requires proved anonymous/named class and a framed non-log section match. Host tests cover failed reads, changed snapshots, fallback, absent fields, malformed framing, named replacement, anonymous reorder and multiline rollback suppression; the 32-LAN native quoted fixture measured 67 locked calls under dash and BusyBox ash with the #1467 commit gate on the stacked identity head. Byte-identical reuse of a named or generated cfg ID during reload and V2 uninstall marker reuse remain tracked in #1479. No installed-router proof. Full surface pass deferred: no broader class finding or full-pass gate. |
+| Shell helpers — WAN selection and identity reads | 2026-12-08 | Scoped source + host/native/lab proof | #1437 and the #1470–#1472 audit: Mutating Enable checks firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence. Native escaped apostrophes decode as data; malformed or multiline records remain ambiguous. The per-option fallback is capped at eight zones and fails closed above that. Forward Enable pins a canonical write id before marker publication and rechecks selected WAN identity after marker handling; the already-on path also attests the pinned section's non-log snapshot. Rollback requires proved anonymous/named class and a framed non-log section match. Host tests cover failed reads, changed snapshots, fallback, absent fields, malformed framing, named replacement, anonymous reorder, post-marker selection and device changes in mutating/already-on Enable, and multiline rollback suppression; the 32-LAN native quoted fixture measured 73 locked calls under dash and BusyBox ash with the #1467 commit gate on the stacked identity head. An isolated 25.12.5 guest passed normal Enable, Disable, direct restore, and already-on marker creation using the source-overlay helper; no installed race injection or package artifact proof. The marker is retained on an aborted post-marker change. Byte-identical section-ID reuse and V2 marker reuse remain tracked in #1479; later privileged on-mask edits that leave an older marker eligible for uninstall restore are tracked in #1482. Full surface pass deferred: no broader class finding or full-pass gate. |
 | Shell helpers — injection and quoting | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1371: a hot sample never holds a previous warm/hot limit above `FWLIVE_ADAPTIVE_HOT_FLOOR`. Host: `tests/fwlive-adaptive-cap.test.sh` characterization including `hot-hold-warm-then-hot` and `hot-p0-warm-prior-above`. Log/PTR/UCI values remain data; no new interpolation. The 2026-10-01 quoting/injection proof remains the baseline (guest jsonfilter fixtures, installed nft pipeline on 24.10/25.12, native `ubus -t 5` on `poll`). |
 | Lab firewall helper — ping-rule family identity | 2026-10-17 | Scoped source + host fixture | #1312 tightens the IPv4 add guard to `log prefix "fwlive-ping "`, preserving exact family identity. The stubbed helper regression checks a v6-only chain still inserts IPv4; no live-router nft run. No shipped app/ACL change. |
 | Developer tooling — AST-grep gate | 2026-10-01 | Full source + scoped fresh proof | Pinned CLI/version, rules, invocation and generated/source paths inspected; configured baseline gate passed. Dynamic identifier/call children also require source/harness review. |

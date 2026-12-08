@@ -3,8 +3,8 @@
 # Opt-in native libuci checks for committed WAN section replacement/reorder.
 set -eu
 [ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ] || { echo 'SKIP: FWLIVE_TEST_UCI_NATIVE is not set'; exit 0; }
-mode=${1:?forward-reorder, forward-wan-reorder, already-on-reorder, rollback-replacement, rollback-same-id, or rollback-multiline}
-case "$mode" in forward-reorder|forward-wan-reorder|already-on-reorder|rollback-replacement|rollback-same-id|rollback-multiline) ;; *) exit 2 ;; esac
+mode=${1:?forward-reorder, forward-wan-reorder, already-on-reorder, forward-named-after-marker, already-on-named-after-marker, already-on-device-after-marker, forward-anon-after-marker, rollback-replacement, rollback-same-id, or rollback-multiline}
+case "$mode" in forward-reorder|forward-wan-reorder|already-on-reorder|forward-named-after-marker|already-on-named-after-marker|already-on-device-after-marker|forward-anon-after-marker|rollback-replacement|rollback-same-id|rollback-multiline) ;; *) exit 2 ;; esac
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -88,6 +88,95 @@ UCI_CONFIG
 	[ ! -e "$WORK/reloaded" ] || fail 'reload ran after aborted write'
 	[ -z "$(native -q changes firewall)" ] || fail 'staged changes remained'
 	[ "$mode" = forward-reorder ] || [ ! -e "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'wrong marker published'
+elif [ "$mode" = forward-named-after-marker ] || [ "$mode" = already-on-named-after-marker ]; then
+	cat >"$WORK/config/firewall" <<'UCI_CONFIG'
+config zone 'wide'
+	option name 'wan'
+	list network 'wan'
+	option device 'eth9'
+	option log '2'
+
+config zone 'other'
+	option name 'internet'
+	list network 'wan'
+	option device 'eth8'
+	option log '2'
+UCI_CONFIG
+	_expected=2
+	if [ "$mode" = already-on-named-after-marker ]; then
+		native set firewall.wide.log=3 || fail 'already-on setup failed'
+		native commit firewall || fail 'already-on setup commit failed'
+		_expected=3
+	fi
+	mv() {
+		command mv "$@"
+		if [ "${3:-}" = "$FWLIVE_WAN_LOG_BASELINE_FILE" ]; then
+			native reorder 'firewall.other=0' || fail 'named WAN reorder failed'
+			native commit firewall || fail 'named WAN reorder commit failed'
+		fi
+	}
+	reload_firewall() { : >"$WORK/reloaded"; }
+	result=$(enable_wan_logging)
+	case "$result" in *'"error":"wan_zone_identity_changed"'*) ;; *) fail "reordered selected WAN accepted: $result" ;; esac
+	[ "$(native get 'firewall.@zone[0].name')" = internet ] || fail 'other WAN was not selected'
+	[ "$(native get firewall.wide.log)" = "$_expected" ] || fail 'former WAN mask changed'
+	[ "$(native get firewall.other.log)" = 2 ] || fail 'new WAN mask changed'
+	[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'published marker was lost'
+	[ ! -e "$WORK/reloaded" ] || fail 'reload ran after aborted write'
+	[ -z "$(native -q changes firewall)" ] || fail 'staged changes remained'
+elif [ "$mode" = already-on-device-after-marker ]; then
+	cat >"$WORK/config/firewall" <<'UCI_CONFIG'
+config zone 'wide'
+	option name 'wan'
+	list network 'wan'
+	option device 'eth9'
+	option log '3'
+UCI_CONFIG
+	mv() {
+		command mv "$@"
+		if [ "${3:-}" = "$FWLIVE_WAN_LOG_BASELINE_FILE" ]; then
+			native set firewall.wide.device=eth8 || fail 'device change failed'
+			native commit firewall || fail 'device change commit failed'
+		fi
+	}
+	reload_firewall() { : >"$WORK/reloaded"; }
+	result=$(enable_wan_logging)
+	case "$result" in *'"error":"wan_zone_identity_changed"'*) ;; *) fail "changed device accepted: $result" ;; esac
+	[ "$(native get firewall.wide.device)" = eth8 ] || fail 'operator device change was lost'
+	[ "$(native get firewall.wide.log)" = 3 ] || fail 'already-on mask changed'
+	[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'published marker was lost'
+	[ ! -e "$WORK/reloaded" ] || fail 'reload ran after aborted no-op'
+	[ -z "$(native -q changes firewall)" ] || fail 'staged changes remained'
+elif [ "$mode" = forward-anon-after-marker ]; then
+	cat >"$WORK/config/firewall" <<'UCI_CONFIG'
+config zone
+	option name 'wan'
+	list network 'wan'
+	option device 'eth9'
+	option log '2'
+
+config zone
+	option name 'internet'
+	list network 'wan'
+	option device 'eth8'
+	option log '2'
+UCI_CONFIG
+	mv() {
+		command mv "$@"
+		if [ "${3:-}" = "$FWLIVE_WAN_LOG_BASELINE_FILE" ]; then
+			native reorder 'firewall.@zone[1]=0' || fail 'anonymous WAN reorder failed'
+			native commit firewall || fail 'anonymous WAN reorder commit failed'
+		fi
+	}
+	reload_firewall() { : >"$WORK/reloaded"; }
+	result=$(enable_wan_logging)
+	case "$result" in *'"error":"wan_zone_identity_changed"'*) ;; *) fail "reordered selected WAN accepted: $result" ;; esac
+	[ "$(native get 'firewall.@zone[0].name')" = internet ] || fail 'other WAN was not selected'
+	[ "$(native get 'firewall.@zone[0].log')" = 2 ] || fail 'new WAN mask changed'
+	[ "$(native get 'firewall.@zone[1].log')" = 2 ] || fail 'former WAN mask changed'
+	[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'published marker was lost'
+	[ ! -e "$WORK/reloaded" ] || fail 'reload ran after aborted write'
+	[ -z "$(native -q changes firewall)" ] || fail 'staged changes remained'
 elif [ "$mode" = rollback-multiline ]; then
 	cat >"$WORK/config/firewall" <<'UCI_CONFIG'
 config zone 'wide'
