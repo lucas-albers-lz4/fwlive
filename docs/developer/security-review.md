@@ -1,5 +1,14 @@
 # Security review state
 
+**2026-12-07 #1460 and #1461 adaptive poll recovery.** Healthy results at a
+different line count retain the current cap and its recovery estimate. Growth
+now uses both the current sample and the previous representative sample. The
+state reader defaults the additive estimate field when reading older state
+files. The existing state directory, lock, atomic write, failed-read behavior
+and ACL checks remain in place. Host proof covers overlapping completions,
+mixed poll costs, recovery and the existing lock and JSON contracts. Full
+surface re-pass deferred for this scoped controller change.
+
 **2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
 and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
 apply the CMake policy floor for the pinned libubox sources. The browser smoke

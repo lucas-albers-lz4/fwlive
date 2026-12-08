@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
 - Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
 - Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
+- Keep healthy overlapping polls from shrinking the shared limit, and size recovery using recent poll costs (#1460, #1461).
 
 ### Changed
 - Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
