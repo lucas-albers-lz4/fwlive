@@ -110,6 +110,46 @@ An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
 
+**2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
+can report a successful partial sample. The supervisor rechecks the selected
+source before passing that status through. Direct logd and failed reads retain
+their error paths. Successful byte-limited replies carry optional source
+metadata; older clients ignore it. The view keeps the general status text and
+gives the byte cap a separate translated diagnostic; independently indicated
+adaptive limits retain their notice. Both banner messages reach the DOM via
+textContent. A failed poll clears both truncation flags so the UI cannot
+describe a stale file cap as an adaptive limit. Host tests cover short files,
+complete windows, cap-limited windows, read refusal, adaptive-on/off replies
+and a capped sample followed by `log_read_failed`. This is scoped polling and
+UI proof.
+
+**2026-12-05 #1424 legacy delegated polling.** Feed preparation enables
+the legacy source selector in 23.05 and 24.10 packages. The app ACL and
+WAN write methods retain their separate scopes. The normal polling path
+still requires `fwlive.poll` and `ubus log.read`. The compatibility path
+checks stock command permissions for the same session after an explicit
+raw-log denial. Unrecognized providers and modified wrappers are refused.
+The selector checks stock logd package ownership and version and compares
+against a matching firmware copy when available. Writable installations
+without that copy trust their installed root-managed package. The selected
+file identity is checked on the opened descriptor, and only a
+bounded suffix of complete records is sent through the shared filter. The
+file child has a native execution deadline. A changed source or read
+failure discards the sample.
+
+Host proof covers file limits, append and truncation during reads, malformed
+UTF-8, FIFO refusal and deadline, stable identities, and the view's
+Pause/Resume and Clear behavior. Stock OpenWrt userspace tests exercise actual
+CGI and HTTP RPC with separate role combinations on the three pinned release
+lines. The 24.10 tests include divergent sources, an empty configured file and
+rotation. The #1425 smoke checks its SSH staged-change query status before
+accepting an empty result, and denied CGI probes require HTTP 403 plus the
+scope-specific cgi-io denial response; its host contract test pins these
+failure paths. The adapter fixture UCI module precedes optional host libraries
+in ucode's ordered search paths. No new guest run is claimed for these test
+harness changes. This is scoped proof for the polling and payload delta.
+Full-pass gate deferred.
+
 **2026-12-05 #1419 versioned baseline mismatch diagnostic.** Mutating Enable
 reports a distinct mismatch only after a valid v2 marker is read and a unique
 current identity is captured. Failed optional name, network, or device reads
@@ -1396,6 +1436,7 @@ change. This scoped smoke review is not a full security audit.
 | Shell helpers and frontend — versioned baseline mismatch diagnostic | 2026-12-05 | Scoped delta + host proof | #1419: a valid v2 record and captured unique identity mismatch produce the distinct notice before UCI staging after a successful section listing confirms any failed optional reads are absent. Configured fields with failed reads, unsuccessful listings, unreadable records and ambiguous identity use the generic notice. Legacy and already-on paths retain their existing behavior. Static translated notices use the existing text-node sink. Host zone-baseline and view tests cover the outcomes; installed-router UI verification remains open. Full surface pass deferred for this diagnostic-only delta. |
 | Untrusted-input trace (log fields, PTR, URL hash, UCI) | 2026-10-01 | Full source + scoped fresh proof | Full source-to-sink trace across parser, view, chips, links, labels, caches and summaries. Host hostile-input checks passed; no new injection mechanism confirmed. Backend reply-size dependence remains an explicit limit. |
 | rpcd plugin + ACL scope | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1372: display-only UCI target overflow omits remaining suffixes and does not set `truncated`; that flag remains a rule-label cap. Host: `tests/fwlive-rules-map.test.js` `testRulesReplyByteBoundWithTargets`. No method, ACL, or session `log.read` change. The 2026-10-01 full input/output/method/tempfile/control review remains the baseline (matched real jshn on all three supported pins; #1059 resolver fixtures; 24.10 grant/all-six-deny/read-only and 25.12 read-only/all-six-deny; #1054 native `ubus -t 5`; #1053 GNU-timeout removal). Direct-helper residual retained. |
+| Shell helpers — WAN selection and identity reads | 2026-12-07 | Scoped source + host/native proof | #1437: Mutating Enable checks two independently read firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence; unsupported or inconsistent snapshots fall back to the existing resolver. Values stay data. Host tests exercise failed reads, changes between snapshots, fallback, absent fields and reorder guards; native libuci fixture measured unset Enable at 24 locked calls and bounds it at 48 for the related identity-verification change. No installed-router proof. Full surface pass deferred: no broader class finding or full-pass gate. |
 | Shell helpers — injection and quoting | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1371: a hot sample never holds a previous warm/hot limit above `FWLIVE_ADAPTIVE_HOT_FLOOR`. Host: `tests/fwlive-adaptive-cap.test.sh` characterization including `hot-hold-warm-then-hot` and `hot-p0-warm-prior-above`. Log/PTR/UCI values remain data; no new interpolation. The 2026-10-01 quoting/injection proof remains the baseline (guest jsonfilter fixtures, installed nft pipeline on 24.10/25.12, native `ubus -t 5` on `poll`). |
 | Lab firewall helper — ping-rule family identity | 2026-10-17 | Scoped source + host fixture | #1312 tightens the IPv4 add guard to `log prefix "fwlive-ping "`, preserving exact family identity. The stubbed helper regression checks a v6-only chain still inserts IPv4; no live-router nft run. No shipped app/ACL change. |
 | Developer tooling — AST-grep gate | 2026-10-01 | Full source + scoped fresh proof | Pinned CLI/version, rules, invocation and generated/source paths inspected; configured baseline gate passed. Dynamic identifier/call children also require source/harness review. |

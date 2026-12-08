@@ -61,6 +61,8 @@ restore_wan_log_baseline >/dev/null || logger -t fwlive "WAN log baseline restor
 exit 0
 endef
 
+-include ./legacy/prepare.mk
+
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
