@@ -1218,10 +1218,13 @@ function testAdaptiveSlowSuccessfulPollInduction() {
 	const payload = JSON.stringify({ log: [{ msg:
 		'kernel: DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.2 PROTO=TCP DPT=443' }] });
 	const durations = [900, 900, 900, 900, 20, 20, 20, 20, 20];
-	const expectedLimits = [2000, 250, 250, 250, 250, 500, 1000, 2000, 2000];
-	const expectedTruncated = [0, 1, 1, 1, 1, 1, 1, 0, 0];
+	// The first fast poll clears the hot status. The last slow poll still
+	// caps recovery until the next fast poll confirms the smaller workload.
+	const expectedLimits = [2000, 250, 250, 250, 250, 250, 500, 1000, 2000];
+	const expectedTruncated = [0, 1, 1, 1, 1, 1, 1, 1, 0];
 	const expectedShed = [false, true, true, true, true, false, false, false, false];
-	const expectedStateLimits = [250, 250, 250, 250, 500, 1000, 2000, 2000, 2000];
+	const expectedStateLimits = [250, 250, 250, 250, 250, 500, 1000, 2000, 2000];
+	const expectedRecoveryLimits = [1111, 138, 138, 138, 2000, 2000, 2000, 2000, 2000];
 	const expectedStateShed = [1, 1, 1, 1, 0, 0, 0, 0, 0];
 	const expectedBuckets = ['hot', 'hot', 'hot', 'hot', 'cold', 'cold', 'cold', 'cold', 'cold'];
 	try {
@@ -1363,6 +1366,8 @@ for (const entry of data.log)
 				`sample ${index} must record processing duration`);
 			assert.equal(state.limit, expectedStateLimits[index],
 				`sample ${index} must persist the expected next cap`);
+			assert.equal(state.recovery_limit, expectedRecoveryLimits[index],
+				`sample ${index} must persist the observed recovery estimate`);
 			assert.equal(state.bucket, expectedBuckets[index],
 				`sample ${index} must persist the expected state bucket`);
 			assert.equal(state.shed, expectedStateShed[index],
