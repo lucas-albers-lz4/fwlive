@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
 - Avoid treating verdict words inside native multiword rule names as actions (#1431).
 - Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
+- Preserve later operator WAN log-mask edits during uninstall instead of restoring an older saved mask (#1482).
 - Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
 - Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
 - Keep healthy overlapping polls from shrinking the shared limit, and size recovery using recent poll costs (#1460, #1461).

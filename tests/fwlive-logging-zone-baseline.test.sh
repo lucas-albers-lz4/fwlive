@@ -731,6 +731,44 @@ for pair in 'unset:unset' '0:unset' 'unset:0' '002:2' '2:002'; do
 done
 ok "equivalent off masks reload without rewriting UCI"
 
+# A later operator-owned on-mask must not be replaced by the older saved
+# baseline. Only fwlive's filter-log bit is covered by the marker.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
+ZONE_LOG[wan]=5
+: >"$WORK/operator-restore.log"
+logger() { printf '%s\n' "$*" >>"$WORK/operator-restore.log"; }
+if restore_wan_log_baseline; then die "operator on-mask edit was overwritten"; fi
+eval "$original_logger_function"
+[ "${ZONE_LOG[wan]}" = 5 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 0 ] \
+	&& [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] \
+	|| die "operator on-mask refusal changed UCI, reload, or marker"
+grep -q 'enabled mask differs from saved baseline' "$WORK/operator-restore.log" \
+	|| die "operator on-mask refusal lacked a diagnostic"
+ok "uninstall keeps a later operator on-mask edit and recovery marker"
+
+# Decimal spellings that describe the same non-filter bits still restore the
+# original raw baseline, while an oversized marker fails before arithmetic.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=002
+seed_baseline
+ZONE_LOG[wan]=3
+restore_wan_log_baseline || die "equivalent decimal on-mask restore failed"
+[ "${ZONE_LOG[wan]}" = 002 ] && [ "$COMMIT_COUNT" = 1 ] \
+	&& [ ! -e "$WAN_LOG_BASELINE_FILE" ] \
+	|| die "equivalent decimal on-mask did not restore raw baseline"
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=12345678901234567890
+seed_baseline
+ZONE_LOG[wan]=3
+if restore_wan_log_baseline; then die "oversized baseline authorized restore"; fi
+[ "${ZONE_LOG[wan]}" = 3 ] && [ "$COMMIT_COUNT" = 0 ] \
+	&& [ "$RELOAD_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] \
+	|| die "oversized baseline refusal changed state"
+ok "on-mask guard accepts equivalent decimals and rejects oversized baseline"
+
 original_reload=$(declare -f reload_firewall)
 reset_anonymous 'wan lan'
 ZONE_LOG[wan]=0
@@ -812,7 +850,7 @@ ok "invalid masks do not retire baseline"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 printf 'lan wan\n' >"$ORDER_FILE"
 restore_wan_log_baseline || die "same anonymous zone did not restore after selector reorder"
 [ "${ZONE_LOG[wan]}" = 2 ] || die "anonymous reorder restored the wrong WAN value"
@@ -822,7 +860,7 @@ ok "anonymous WAN identity survives @zone index reorder"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 ZONE_NAME[wan]=internet
 ZONE_NETWORK[wan]=lan
 ZONE_DEVICE[wan]=br-oldwan
@@ -833,7 +871,7 @@ ZONE_LOG[lan]=6
 if restore_wan_log_baseline; then
 	die "restore must refuse a different selected WAN zone"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "mismatched restore changed the original zone"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "mismatched restore changed the original zone"
 [ "${ZONE_LOG[lan]}" = 6 ] || die "mismatched restore changed the replacement WAN zone"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "mismatched restore discarded the marker"
 ok "restore refuses a different WAN zone and retains the marker"
@@ -1025,46 +1063,46 @@ ok "Disable on a different selected zone retains the old zone marker"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 ZONE_NAME[lan]=wan
 ZONE_NETWORK[lan]=lan
 if restore_wan_log_baseline; then
 	die "duplicate effective zone names must make restore fail closed"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "duplicate name restore changed WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "duplicate name restore changed WAN log"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "duplicate name restore discarded marker"
 ok "duplicate effective zone names fail closed"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 ZONE_DEVICE[wan]=eth1
 if restore_wan_log_baseline; then
 	die "device reassignment must make restore fail closed"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "device reassignment restore changed WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "device reassignment restore changed WAN log"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "device reassignment restore discarded marker"
 ok "device binding changes fail closed"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 ZONE_NETWORK[wan]=''
 if restore_wan_log_baseline; then
 	die "omitted network must differ from an explicit WAN network binding"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "network binding change modified the WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "network binding change modified the WAN log"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "network binding change discarded the marker"
 ok "an omitted network binding differs from a configured WAN network"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 : >"$REORDER_TRIGGER"
 if restore_wan_log_baseline; then
 	die "reorder between selector and cfg resolution must fail closed"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "cfg identity race changed original WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "cfg identity race changed original WAN log"
 [ "${ZONE_LOG[lan]}" = 7 ] || die "cfg identity race changed replacement zone log"
 [ "$COMMIT_COUNT" -eq 0 ] || die "cfg identity race committed an update"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "cfg identity race discarded marker"
@@ -1072,12 +1110,12 @@ ok "canonical-section identity check blocks an index-reorder race"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 REORDER_AFTER_STAGE=1
 if restore_wan_log_baseline >"$WORK/restore.out"; then
 	die "reorder after staging must fail closed"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "post-stage reorder changed original WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "post-stage reorder changed original WAN log"
 [ "${ZONE_LOG[lan]}" = 7 ] || die "post-stage reorder changed replacement zone log"
 [ "$COMMIT_COUNT" -eq 0 ] || die "post-stage reorder committed an update"
 [ "$STAGED" = 0 ] || die "post-stage reorder left the owned option staged"
@@ -1086,7 +1124,7 @@ ok "post-stage reorder reverts only the originally staged option"
 
 reset_anonymous 'wan lan'
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 REPLACE_MARKER_ON_RELOAD=1
 if restore_wan_log_baseline; then
 	die "restore must keep a marker replaced during unlocked reload"
@@ -1136,11 +1174,11 @@ seed_baseline
 [ ! -e "$WAN_LOG_LEGACY_BASELINE_FILE" ] || die "new record occupied the legacy filename"
 saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
 printf '4' >"$WAN_LOG_LEGACY_BASELINE_FILE"
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 if restore_wan_log_baseline; then
 	die "restore must refuse conflicting legacy and versioned markers"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "restore changed UCI with conflicting markers"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "restore changed UCI with conflicting markers"
 disable_wan_logging >"$WORK/toggle-result"
 [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "Disable lost the versioned marker"
 [ "$(cat "$WAN_LOG_LEGACY_BASELINE_FILE")" = 4 ] || die "Disable lost the legacy marker"
@@ -1160,7 +1198,7 @@ ANONYMOUS=0
 ZONE_SECTION_ID[wan]=wan
 ZONE_SECTION_ID[lan]=lan
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 restore_wan_log_baseline || die "same named zone did not restore"
 [ "${ZONE_LOG[wan]}" = 2 ] || die "named zone restore wrote the wrong value"
 [ "${ZONE_LOG[lan]}" = 7 ] || die "named zone restore changed LAN log"
@@ -1171,12 +1209,12 @@ ANONYMOUS=0
 ZONE_SECTION_ID[wan]=wan
 ZONE_SECTION_ID[lan]=lan
 seed_baseline
-ZONE_LOG[wan]=1
+ZONE_LOG[wan]=3
 ZONE_SECTION_ID[wan]=wan2
 if restore_wan_log_baseline; then
 	die "renamed named section must fail closed"
 fi
-[ "${ZONE_LOG[wan]}" = 1 ] || die "named section rename changed WAN log"
+[ "${ZONE_LOG[wan]}" = 3 ] || die "named section rename changed WAN log"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "named section rename discarded marker"
 ok "renamed named UCI section fails closed"
 
