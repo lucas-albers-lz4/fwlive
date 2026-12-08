@@ -82,16 +82,16 @@ seq backend). It does **not** feed the ECMA regexes to a solver.
 | Predicate | What is proven | Declared domain |
 | --------- | -------------- | --------------- |
 | `ACTION_RE` / `DENY_ACTION` | Whole-word match: finite Or of action/deny tokens with `Complement([A-Za-z0-9_])` flanks (length 1) or start/end. `--fast` sat/unsat pairs include ` DROP ` vs `XDROPY`. `--full` adds mutation guards (weaken a flank → unsat), `XDROPY DROP` still matches, and a symbolic lemma: no 6-char alnum string containing `DROP` except `DROP` itself is deny. | Scan length ≤ 24. Upper+lower tokens (JS is `/i`; mixed-case not enumerated). |
-| Prefix mirror (`matches_nf_prefix`) | Start-anchored daemon name + `[^A-Za-z0-9_]` or end. `dnsmasq[` sat; `dnsmasqfoo` / `xdnsmasq[` unsat. | Upper+lower names. **Boundary differs from current source:** the mirror admits hyphen after a daemon name; current `NON_FIREWALL_PREFIX` excludes it. No source-equivalence claim. |
+| Prefix mirror (`matches_nf_prefix`) | Start-anchored daemon name + `[^A-Za-z0-9_-]` or end. `dnsmasq[` sat; `dnsmasqfoo` / `dnsmasq-probe:` unsat. | Upper+lower names. This checks the daemon-name boundary with the hyphen-continuation setting. |
 | `TCP_FLAG_TAIL` | The **tail fragment** is a sequence of flag tokens (CWR ECE URG ACK PSH RST SYN FIN, matching JS `TCP_FLAG_TAIL`) separated by space/tab (`token (ws+ token)* ws*`). `SYN ACK` sat; `SYNACK` / `SYN=` unsat. Token-vs-glued shape is the proof; vocabulary is pinned in `scripts/z3-verify.py` `TCP_FLAG_TOKENS`. | Whole string is the tail — not a suffix search in a longer line. Not JS `\b` or full `\s`. Upper+lower tokens. |
 | `NETFILTER_KV_GLUE` | A non-space/tab char immediately before some `glueKeys+'='` (unrolled string-ops). `fwlive-pingIN=lo` sat; space/tab before `IN=` / `OUT=` unsat. | Scan length ≤ 24. `[^\s]` modeled as not space and not tab. The current source searches the first `KEY=` then checks its predecessor; this mirror expresses existence of a glue site, not first-match selection. Glue keys are exact-case (JS is not `/i`). |
 
 Alphabet lemmas (`=` / digit disjoint from flag and action letters in the
 case-expanded token domain; glue keys are A-Z) are length-independent supporting
-facts, not the classify predicates. Tuples in `scripts/z3-verify.py` are manually maintained from
-`core/fwlive-log.js` CLASSIFY_SPEC and the separate TCP flag vocabulary; this
-is not a full source-to-model equivalence check. The prefix boundary drift
-above is an outstanding modeling gap.
+facts for the classify predicates. Tuples in `scripts/z3-verify.py` are manually
+maintained from `core/fwlive-log.js` CLASSIFY_SPEC and the separate TCP flag
+vocabulary. The #1457 alignment covers the daemon-prefix hyphen boundary in
+the declared token domain. Full source-to-model correspondence remains open.
 Word-boundary uses `Complement([A-Za-z0-9_])` at **length 1 only** (not
 `Star(Complement)`).
 
@@ -107,6 +107,8 @@ mixed-case examples are checked by the fixed corpus, not predicate enumeration.
 F3 compares the final boolean classifier result, not individual regex captures,
 first-match positions, or flag-parser outputs. Formal ECMA `/i` proofs remain
 unresolved: [regexproof#571](https://github.com/lucas-albers-lz4/regexproof/issues/571).
+The daemon-prefix controls require `dnsmasq-probe:` to retain a complete
+firewall-shaped record and `dnsmasq[123]:` to suppress the same record.
 
 ## F4 scope note
 
@@ -145,12 +147,12 @@ witness from that research is consumed here. Its fixed native strings and
 28-row diagnostic are finite observations, separate from F3's existing
 stock-seq-generated samples and fixed parity corpus.
 
-### Current source and call-site inventory
+### October 18 source and call-site inventory
 
 Snapshot: clean fwlive base `629dd4a892194c5ab823f0722496f05060869c07`,
-2026-10-18. The core SHA-256 still matches the frozen source investigated in
-regexproof #652. These hashes identify the listed files, not every dependency
-or an installed device. A later change requires refreshing the affected map.
+2026-10-18. The core SHA-256 matches the frozen source investigated in
+regexproof #652. These hashes identify the source files at that snapshot.
+The F2 and F3 notes above describe the later bounded prefix-model update.
 
 | File | SHA-256 |
 | --- | --- |
@@ -175,7 +177,7 @@ future correspondence claim.
 | --- | --- | --- |
 | `ACTION_RE` / `wordPattern` (`:123`, `:143`; mirror `:173`) | Boolean search is insufficient for `detectAction`: after `messageForDetectAction` then `stripKvSpans`, `.match()` selects a first match and group 2, uppercased or `UNKNOWN`. Explicit ASCII flank class `[^A-Za-z0-9_]`, not JS `\b`. | F2 bounded existential token mirror; F3 final classifier parity on a finite corpus. Original `/i`, earliest match/capture and preprocessing correspondence remain unproved. |
 | `DENY_ACTION` (`:146`; mirror `:174`) | Exported whole-word regex over the deny slice, with the same explicit flanks. No direct use by the current core classifier; `inferActionRaw` returns the supplied known action or `UNKNOWN`. | F2 deny mirror and deny-subset implication concern predicates. Do not infer a full deny-classifier theorem. `DENY_ACTION_UNDERSCORE` is a separate exported boundary variant, not modeled by that implication. |
-| `NON_FIREWALL_PREFIX` (`:137`; mirror `:164`) | Start-anchored daemon rejection in `isFirewallEvent`, after normalization and `classifyTrim`. Current `nonFirewallPrefixHyphenContinuation: true` selects `[^A-Za-z0-9_-]` or end. | F2 prefix mirror has the hyphen mismatch described above. F3 remains finite final-output parity, not proof that this mirror equals the guard. |
+| `NON_FIREWALL_PREFIX` (`:137`; mirror `:164`) | Start-anchored daemon rejection in `isFirewallEvent`, after normalization and `classifyTrim`. Current `nonFirewallPrefixHyphenContinuation: true` selects `[^A-Za-z0-9_-]` or end. | F2 matches the boundary for the declared upper/lowercase tokens. F3 checks concrete final-output parity, including the hyphen and bracket cases. |
 | `TCP_FLAG_TAIL` (`:159`; mirror `:185`) | `parseFlags` first returns truthy `TCPFLAGS` or `FLAGS` KV values. Otherwise strip KV spans, search the original tail regex, take group 1, trim/uppercase and replace whitespace runs with commas. Optional `OPT (...)`, JS `\s` and `$` behavior matter. | F2 checks only a whole-tail token/space-tab language. Neither F3 classifier parity nor fixed `sYn ACK` proves this parser's capture, suffix search or KV precedence. |
 | `FIREWALL_HINT` (`:142`; mirror `:172`) | Boolean search in normalized messages during `evaluateClassifySpec`, using the same explicit word flanks; optional #571 stretch. | No dedicated F2 hint predicate. F3 checks selected final classifier outcomes. |
 | `NETFILTER_KV_GLUE`, `KV_SPAN` (`:161–162`; mirror `:180`, `:188`) | Exact-case first-key search plus predecessor whitespace check for normalization; global `\b[A-Z][A-Z0-9_]*=[^\s]+` replacement for KV removal. | F2 glue existence uses space/tab only and a bounded scan; it does not prove first-key selection, full JS whitespace or the KV-removal transformation. |
@@ -196,10 +198,9 @@ bounded symbolic predicates (F1/F2/F5), finite real-engine parity/replay (F3/F5)
 and malformed-input robustness/selftests (F4). None establishes whole-parser,
 whole-repository, installed-router or full UTF-16 regex correctness.
 
-Phase D's current disposition is inventory complete / backend consumption
-blocked by the reviewed no-go. No additional F3 witness replay is warranted
-without a faithful result and real-engine validation. The prefix-mirror drift
-needs its own scoped model-alignment change, independently of the larger proof
-route. A separate one-consumer proof pilot can evaluate the source-to-AST and
-concrete character-semantics bridge; neither an unbuilt alternative nor manual
-pattern translation is an accepted proof gate.
+Phase D completed the inventory and recorded the reviewed backend no-go.
+The #1457 prefix-mirror adjustment aligns the hyphen boundary in F2 and
+checks the final classifier output on two concrete records in F3. The larger
+proof route still needs a faithful source-to-AST and character-semantics
+bridge, with validation against the real engine. A separate one-consumer
+pilot can evaluate that bridge.

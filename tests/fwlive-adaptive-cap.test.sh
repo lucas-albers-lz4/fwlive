@@ -83,11 +83,24 @@ set -- $(fwlive_adaptive_read_state)
 [ "$2" = 1000 ] || die "first warm half limit=$2 want 1000"
 [ "$4" = 1 ] || die "warm_halved=$4"
 set -- $(fwlive_adaptive_plan 2000)
-[ "$1" = 2000 ] || die "plan after warm half probes=$1 want 2000"
-fwlive_adaptive_record 400 2000
+[ "$1" = 1000 ] || die "plan must apply the recorded warm half, got $1"
+fwlive_adaptive_record 400 1000
 set -- $(fwlive_adaptive_read_state)
-[ "$2" = 2000 ] || die "healthy warm record must probe=$2 want 2000"
-ok "warm halves once then probes on a healthy sample"
+[ "$2" = 1250 ] || die "healthy warm record should target 500ms, got $2"
+for _request in 2000 500 2000; do
+	set -- $(fwlive_adaptive_plan "$_request")
+	_want=$_request
+	[ "$_want" -le 1250 ] || _want=1250
+	[ "$1" = "$_want" ] || die "plan consumed a second probe: $1 want $_want"
+done
+ok "warm halves once then records one cost-bounded probe"
+
+# A short warm completion needs to halve the limit it actually used.
+fwlive_adaptive_write_state 40 2000 cold 0 0 1
+fwlive_adaptive_record 800 400
+set -- $(fwlive_adaptive_plan 400)
+[ "$1" = 200 ] || die "first warm short poll should reduce 400 to 200, got $1"
+ok "warm reduction reflects the effective limit of the completed poll"
 
 # Hot: floor 250 + shed; resolve gate.
 fwlive_adaptive_write_state 0 2000 cold 0 0 0
@@ -143,13 +156,37 @@ ok "hot floor + shed + min(request)"
 	set -- $(fwlive_adaptive_read_state)
 	[ "$6" = 1 ] || die "zero clock stored as fresh completed_cs=$6"
 
-	# Prior warm + healthy sample probes upward.
+	# An existing warm state already contains its cap decision.
 	fwlive_adaptive_write_state 400 1000 warm 1 0 1000
 	_probe_cs=1300
 	set -- $(fwlive_adaptive_plan 2000)
-	[ "$1" = 2000 ] || die "healthy warm plan probe=$1 want 2000"
+	[ "$1" = 1000 ] || die "legacy warm state should keep its recorded limit, got $1"
+
+	# A short healthy poll can update the bucket without granting recovery.
+	# A subsequent late completion with the old larger cap cannot grant it either.
+	fwlive_adaptive_write_state 900 250 hot 0 1 1
+	fwlive_adaptive_record 40 100
+	fwlive_adaptive_record 40 1000
+	set -- $(fwlive_adaptive_plan 2000)
+	[ "$1 $2 $3" = '250 0 cold' ] || die "mismatched completions should hold the cap, got $*"
+	fwlive_adaptive_record 150 250
+	set -- $(fwlive_adaptive_plan 2000)
+	[ "$1 $2 $3" = '500 0 cool' ] || die "a full cool poll should resume recovery, got $*"
+	fwlive_adaptive_write_state 900 250 hot 0 1 1
+	fwlive_adaptive_record 0 250
+	set -- $(fwlive_adaptive_plan 2000)
+	[ "$1 $2 $3" = '500 0 cold' ] || die "valid zero duration should earn one doubled probe, got $*"
+
+	# A cap below the initial cool cap must not inflate when a short poll is cool.
+	fwlive_adaptive_write_state 900 150 hot 0 1 1
+	fwlive_adaptive_record 150 100
+	set -- $(fwlive_adaptive_plan 2000)
+	[ "$1 $2 $3" = '150 0 cool' ] || die "short cool sample should retain reduced cap, got $*"
+	fwlive_adaptive_record 900 1000
+	set -- $(fwlive_adaptive_plan 2000)
+	[ "$1 $2 $3" = '150 1 hot' ] || die "hot sample must not raise a reduced cap, got $*"
 )
-ok "hot/warm hold while hot and probe on first healthy sample"
+ok "hot recovery requires a successful poll at the retained cap"
 
 # Cap rule on cool: request 50 stays 50.
 fwlive_adaptive_write_state 150 250 cool 0 0 "$(fwlive_adaptive_clock_cs)"
@@ -586,20 +623,20 @@ ok "record checks state dir once"
 	done <<'EOF'
 cold-p0-cold-fresh-above 40 0 500 cold 0 0 2000 1000
 cold-p0-cold-fresh-below 40 0 500 cold 0 0 100 100
-cold-p0-cold-prior-above 40 0 500 cold 0 1000 2000 1000
-cold-p0-cold-prior-below 40 0 500 cold 0 1000 100 100
+cold-p0-cold-prior-above 40 0 500 cold 0 1000 2000 500
+cold-p0-cold-prior-below 40 0 500 cold 0 1000 100 500
 cold-p0-cool-fresh-above 40 0 500 cool 0 0 2000 1000
 cold-p0-cool-fresh-below 40 0 500 cool 0 0 100 100
-cold-p0-cool-prior-above 40 0 500 cool 0 1000 2000 1000
-cold-p0-cool-prior-below 40 0 500 cool 0 1000 100 100
+cold-p0-cool-prior-above 40 0 500 cool 0 1000 2000 500
+cold-p0-cool-prior-below 40 0 500 cool 0 1000 100 500
 cold-p0-warm-fresh-above 40 0 500 warm 0 0 2000 1000
 cold-p0-warm-fresh-below 40 0 500 warm 0 0 100 100
-cold-p0-warm-prior-above 40 0 500 warm 0 1000 2000 1000
-cold-p0-warm-prior-below 40 0 500 warm 0 1000 100 1000
+cold-p0-warm-prior-above 40 0 500 warm 0 1000 2000 500
+cold-p0-warm-prior-below 40 0 500 warm 0 1000 100 500
 cold-p0-hot-fresh-above 40 0 500 hot 0 0 2000 1000
 cold-p0-hot-fresh-below 40 0 500 hot 0 0 100 100
-cold-p0-hot-prior-above 40 0 500 hot 0 1000 2000 1000
-cold-p0-hot-prior-below 40 0 500 hot 0 1000 100 1000
+cold-p0-hot-prior-above 40 0 500 hot 0 1000 2000 500
+cold-p0-hot-prior-below 40 0 500 hot 0 1000 100 500
 cold-p1-cold-fresh-above 40 1 500 cold 0 0 2000 500
 cold-p1-cold-fresh-below 40 1 500 cold 0 0 100 100
 cold-p1-cold-prior-above 40 1 500 cold 0 1000 2000 500
@@ -610,28 +647,28 @@ cold-p1-cool-prior-above 40 1 500 cool 0 1000 2000 500
 cold-p1-cool-prior-below 40 1 500 cool 0 1000 100 100
 cold-p1-warm-fresh-above 40 1 500 warm 0 0 2000 500
 cold-p1-warm-fresh-below 40 1 500 warm 0 0 100 100
-cold-p1-warm-prior-above 40 1 500 warm 0 1000 2000 1000
+cold-p1-warm-prior-above 40 1 500 warm 0 1000 2000 500
 cold-p1-warm-prior-below 40 1 500 warm 0 1000 100 100
 cold-p1-hot-fresh-above 40 1 500 hot 0 0 2000 500
 cold-p1-hot-fresh-below 40 1 500 hot 0 0 100 100
-cold-p1-hot-prior-above 40 1 500 hot 0 1000 2000 1000
+cold-p1-hot-prior-above 40 1 500 hot 0 1000 2000 500
 cold-p1-hot-prior-below 40 1 500 hot 0 1000 100 100
 cool-p0-cold-fresh-above 150 0 500 cold 0 0 2000 250
 cool-p0-cold-fresh-below 150 0 500 cold 0 0 100 100
 cool-p0-cold-prior-above 150 0 500 cold 0 1000 2000 500
-cool-p0-cold-prior-below 150 0 500 cold 0 1000 100 100
+cool-p0-cold-prior-below 150 0 500 cold 0 1000 100 500
 cool-p0-cool-fresh-above 150 0 500 cool 0 0 2000 250
 cool-p0-cool-fresh-below 150 0 500 cool 0 0 100 100
 cool-p0-cool-prior-above 150 0 500 cool 0 1000 2000 500
-cool-p0-cool-prior-below 150 0 500 cool 0 1000 100 100
+cool-p0-cool-prior-below 150 0 500 cool 0 1000 100 500
 cool-p0-warm-fresh-above 150 0 500 warm 0 0 2000 250
 cool-p0-warm-fresh-below 150 0 500 warm 0 0 100 100
-cool-p0-warm-prior-above 150 0 500 warm 0 1000 2000 1000
-cool-p0-warm-prior-below 150 0 500 warm 0 1000 100 1000
+cool-p0-warm-prior-above 150 0 500 warm 0 1000 2000 500
+cool-p0-warm-prior-below 150 0 500 warm 0 1000 100 500
 cool-p0-hot-fresh-above 150 0 500 hot 0 0 2000 250
 cool-p0-hot-fresh-below 150 0 500 hot 0 0 100 100
-cool-p0-hot-prior-above 150 0 500 hot 0 1000 2000 1000
-cool-p0-hot-prior-below 150 0 500 hot 0 1000 100 1000
+cool-p0-hot-prior-above 150 0 500 hot 0 1000 2000 500
+cool-p0-hot-prior-below 150 0 500 hot 0 1000 100 500
 cool-p1-cold-fresh-above 150 1 500 cold 0 0 2000 250
 cool-p1-cold-fresh-below 150 1 500 cold 0 0 100 100
 cool-p1-cold-prior-above 150 1 500 cold 0 1000 2000 500
@@ -642,28 +679,28 @@ cool-p1-cool-prior-above 150 1 500 cool 0 1000 2000 500
 cool-p1-cool-prior-below 150 1 500 cool 0 1000 100 100
 cool-p1-warm-fresh-above 150 1 500 warm 0 0 2000 250
 cool-p1-warm-fresh-below 150 1 500 warm 0 0 100 100
-cool-p1-warm-prior-above 150 1 500 warm 0 1000 2000 1000
+cool-p1-warm-prior-above 150 1 500 warm 0 1000 2000 500
 cool-p1-warm-prior-below 150 1 500 warm 0 1000 100 100
 cool-p1-hot-fresh-above 150 1 500 hot 0 0 2000 250
 cool-p1-hot-fresh-below 150 1 500 hot 0 0 100 100
-cool-p1-hot-prior-above 150 1 500 hot 0 1000 2000 1000
+cool-p1-hot-prior-above 150 1 500 hot 0 1000 2000 500
 cool-p1-hot-prior-below 150 1 500 hot 0 1000 100 100
 warm-p0-cold-fresh-above 400 0 500 cold 0 0 2000 250
-warm-p0-cold-fresh-below 400 0 500 cold 0 0 100 100
+warm-p0-cold-fresh-below 400 0 500 cold 0 0 100 50
 warm-p0-cold-prior-above 400 0 500 cold 0 1000 2000 250
-warm-p0-cold-prior-below 400 0 500 cold 0 1000 100 100
+warm-p0-cold-prior-below 400 0 500 cold 0 1000 100 50
 warm-p0-cool-fresh-above 400 0 500 cool 0 0 2000 250
-warm-p0-cool-fresh-below 400 0 500 cool 0 0 100 100
+warm-p0-cool-fresh-below 400 0 500 cool 0 0 100 50
 warm-p0-cool-prior-above 400 0 500 cool 0 1000 2000 250
-warm-p0-cool-prior-below 400 0 500 cool 0 1000 100 100
+warm-p0-cool-prior-below 400 0 500 cool 0 1000 100 50
 warm-p0-warm-fresh-above 400 0 500 warm 0 0 2000 250
-warm-p0-warm-fresh-below 400 0 500 warm 0 0 100 100
-warm-p0-warm-prior-above 400 0 500 warm 0 1000 2000 1000
-warm-p0-warm-prior-below 400 0 500 warm 0 1000 100 1000
+warm-p0-warm-fresh-below 400 0 500 warm 0 0 100 50
+warm-p0-warm-prior-above 400 0 500 warm 0 1000 2000 500
+warm-p0-warm-prior-below 400 0 500 warm 0 1000 100 500
 warm-p0-hot-fresh-above 400 0 500 hot 0 0 2000 250
-warm-p0-hot-fresh-below 400 0 500 hot 0 0 100 100
-warm-p0-hot-prior-above 400 0 500 hot 0 1000 2000 1000
-warm-p0-hot-prior-below 400 0 500 hot 0 1000 100 1000
+warm-p0-hot-fresh-below 400 0 500 hot 0 0 100 50
+warm-p0-hot-prior-above 400 0 500 hot 0 1000 2000 500
+warm-p0-hot-prior-below 400 0 500 hot 0 1000 100 500
 warm-p1-cold-fresh-above 400 1 500 cold 0 0 2000 250
 warm-p1-cold-fresh-below 400 1 500 cold 0 0 100 100
 warm-p1-cold-prior-above 400 1 500 cold 0 1000 2000 250
@@ -674,11 +711,11 @@ warm-p1-cool-prior-above 400 1 500 cool 0 1000 2000 250
 warm-p1-cool-prior-below 400 1 500 cool 0 1000 100 100
 warm-p1-warm-fresh-above 400 1 500 warm 0 0 2000 250
 warm-p1-warm-fresh-below 400 1 500 warm 0 0 100 100
-warm-p1-warm-prior-above 400 1 500 warm 0 1000 2000 1000
+warm-p1-warm-prior-above 400 1 500 warm 0 1000 2000 500
 warm-p1-warm-prior-below 400 1 500 warm 0 1000 100 100
 warm-p1-hot-fresh-above 400 1 500 hot 0 0 2000 250
 warm-p1-hot-fresh-below 400 1 500 hot 0 0 100 100
-warm-p1-hot-prior-above 400 1 500 hot 0 1000 2000 1000
+warm-p1-hot-prior-above 400 1 500 hot 0 1000 2000 500
 warm-p1-hot-prior-below 400 1 500 hot 0 1000 100 100
 hot-p0-cold-fresh-above 900 0 500 cold 0 0 2000 250
 hot-p0-cold-fresh-below 900 0 500 cold 0 0 100 100
@@ -716,8 +753,8 @@ edge-prev0-cold-full 40 0 0 cold 0 0 2000 2000
 edge-prev0-cold-short 40 0 0 cold 0 0 100 100
 edge-prev0-plan 40 1 0 cold 0 0 2000 2000
 edge-prev1-double 40 0 1 cold 0 0 250 2
-edge-warm-healthy-probe 400 0 1000 warm 1 1000 2000 2000
-edge-warm-healthy-probe-plan 400 1 1000 warm 1 1000 2000 2000
+edge-warm-healthy-probe 400 0 1000 warm 1 1000 1000 1250
+edge-warm-healthy-probe-plan 400 1 1000 warm 1 1000 2000 1000
 edge-cool-retain 150 0 500 cool 0 1000 2000 500
 edge-req-eq-prev 40 0 500 cold 0 0 500 1000
 hot-hold-warm-then-hot 1500 0 1000 warm 1 1 1000 250

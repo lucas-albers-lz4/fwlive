@@ -1,5 +1,25 @@
 # Security review state
 
+**2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
+and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
+apply the CMake policy floor for the pinned libubox sources. The browser smoke
+uses its lockfile-pinned Playwright release. Checkout pins, token permissions,
+release-tag checks, signing-key handling and the deployment guard are
+preserved. Static workflow lint and the release-tag and checkout-pin host tests
+cover the workflow delta. The hosted release preflight checks stop before
+signing or publishing.
+
+**2026-12-05 #1445 duplicate UCI rule targets.** The bounded UCI snapshot is
+aggregated by exact rule name in first-seen order before targets are emitted.
+Any conflicting, missing, or invalid target for a duplicate name suppresses
+that name's suffix and every alias sharing its folded key; a truncated UCI
+walk suppresses all target suffixes because later duplicate names cannot be ruled out. First-wins labels,
+alias ownership, payload caps, and the separate target-overflow contract remain
+unchanged. Host proof: rules-map and view fixtures exercise anonymous/named
+rules, alias collisions, both sides of the UCI cap, and target-byte limits on
+dash and BusyBox ash. This scoped rpcd delta adds no ACL or shell interpolation;
+the full-pass gate is not triggered. Independent final-head review is required.
+
 **2026-12-05 #1434 generated classifier scan.** The AWK classifier skips a
 whole nonempty uppercase `KEY=value` span at once. It retains the preceding
 separator byte, uses the existing ASCII word boundary and whitespace rules,
@@ -323,9 +343,14 @@ fixtures, modeled shell helpers, hostname/poll sources and tests, tool pins,
 and the workflow gate. `scripts/formal-tlc.sh` and
 `scripts/formal-rollback-trace-replay.sh` are separate CI invocations; the
 default runner does not set `FWLIVE_TLC_REPLAY_CASES`. TLC uses one worker and
-the job has a 30-minute timeout. The exact current suite has 20 configs: ten
-passing models and ten expected counterexamples (seven invariant and three
-temporal-property violations), correcting older three-counterexample notes.
+the job has a 30-minute timeout. The suite runs eleven passing configurations
+and eleven expected counterexamples (eight invariants and three temporal
+properties). The #1444 model describes the proposed #1449 toggle rollback
+guard in `reload_and_report_wan_log` and `wan_log_operation_rollback_id`.
+Its two zones share a mask across a committed reorder. The value-only
+negative control violates zone isolation. This finite check treats the
+identity check and UCI write as a single action. The #1449 shell fixtures
+cover the concrete Enable and Disable paths.
 The TLA+ v1.7.4 jar remains SHA-256 pinned. Host proof:
 `tests/formal-ci-paths.test.sh`, `tests/formal-tlc-tooling.test.sh`, and
 `tests/formal-rollback-trace-pilot.test.sh`; actual TLC 2.19 run passed all 20
@@ -1371,6 +1396,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Shared adaptive poll cap | 2026-12-05 | Scoped source + host shell regressions | #1440 makes warm/hot recovery a record-time decision, bounded by the observed duration and the existing poll maximum. Planning clamps the retained cap to the current request. The adaptive state keeps its numeric fields and atomic write under the existing sibling-lock policy. Host tests cover repeated planning, retained legacy state, unequal in-flight limits and mixed requesters, including hot floor and failure retention. Arithmetic uses the validated effective limit and measured duration, with a separate zero-duration path. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
 | Release pipeline — release assets and SDK secret mounts | 2026-12-02 | Scoped source + host tests + read-only API shape | #1398 rejects missing, malformed or wrong-repository pins before all three SDK secret mounts while preserving metadata fallback; #1399 rejects extra draft packages and compares the complete published package name/digest set after release publication and before feed deployment. Workflow helpers are selected from the immutable workflow revision. Host fixtures cover the three key paths, old-tag overlay, API failures, mismatches and publication branches. No live signing or deployment; full pass deferred. |
@@ -1480,7 +1506,7 @@ change. This scoped smoke review is not a full security audit.
 | Hot shed surfaces `shed` + `truncated`; `resolve` returns `disabled:load` when previous poll was hot; failed `log.read` or filter/classifier output does not clear prior bucket; a healthy sample probes upward and a still-hot sample holds the previous limit capped at the hot floor, with no poll-spacing window | `host` | `tests/fwlive-rpcd-security.test.js` `testAdaptiveHotSurvivesFailedPoll` / `testAdaptiveHotSurvivesFilterFailures`; `tests/fwlive-adaptive-cap.test.sh`; `tests/fwlive-adaptive-trajectory.test.sh` |
 | Forwarding-SLO lab topology owns only `fwlive-slo-*` network namespaces, bridges, TAPs, and veths; teardown validates the prefix before removing them; setup rollback is prefix-scoped; no shipped surface or runtime ACL is changed | `host + manual` | `scripts/qemu-forwarding-slo-net.sh` / `scripts/lib/qemu-forwarding-slo-net.sh`; static shell checks cover names/MAC/model and manual lab verification covers setup/rollback/teardown in #344 |
 | Forwarding-SLO guest helper resolves a unique interface by caller-supplied MAC, snapshots/restores test-link and IPv4-forwarding state, uses fixed temporary forwarding/logging rule comments, validates all four rules, validates rule handles as digits during cleanup, and changes no shipped package or ACL | `host + manual` | `scripts/qemu-forwarding-slo-guest.sh`; shell syntax/ShellCheck plus manual armsr/x86 verification in #344 |
-| Forwarding-SLO traffic probe requires root-owned named namespaces, validates positive bounded duration/count/stream inputs and a safe label, treats `--bitrate` as aggregate across streams, uses an absolute `iperf3` path, verifies protected temporary-parent ownership, and emits raw iperf/ping artifacts for valid and invalid samples without changing runtime state | `host + manual` | `scripts/qemu-forwarding-slo-traffic.sh`; ShellCheck and stubbed traffic tests cover aggregate stream-rate calculation and retained raw output; routed qualification remains manual |
+| Forwarding-SLO traffic probe requires root-owned named namespaces, validates positive bounded duration/count/stream inputs and a safe label, treats `--bitrate` as aggregate across streams, uses an absolute `iperf3` path, verifies protected temporary-parent ownership, emits raw iperf/ping artifacts for valid and invalid samples, and exits on HUP/INT/TERM after marking an in-progress sample stopped and reaping owned client/server/ping processes | `host + manual` | `scripts/qemu-forwarding-slo-traffic.sh`; ShellCheck and stubbed traffic tests cover aggregate stream-rate calculation, retained raw output, group and helper-only cancellation, cancellation before PID capture, and pre-start marker absence. The owned client timeout wraps Bash timing around the full iperf process. A delayed-wait fixture retains the measurement after client exit, and a real two-stream loopback run verifies CPU timing and process cleanup. Routed qualification remains manual |
 | Forwarding-SLO snapshot helper is read-only and records host/guest `/proc` counters, console policy, queue/offload and affinity metadata; it reports console-file byte deltas only when the selected capture is readable and distinguishes dmesg ring occupancy from emitted volume | `host + manual` | `scripts/qemu-forwarding-slo-snapshot.sh`, `tests/lib/fwlive-forwarding-slo-telemetry.mjs`; ShellCheck and synthetic counter-delta tests; lab measurement validates actual host/guest fields |
 | Forwarding-SLO paired runner scopes and restores the adaptive sentinel, uses a separate local Playwright worker with traffic-bound marker-file IPC, records response-side details from existing polls without starting another poller, tracks requests through drain, and atomically publishes caller-selected reports with raw traffic and telemetry | `host + manual` | `scripts/qemu-forwarding-slo-run.sh`, `tests/fwlive-forwarding-slo-viewer.mjs`, `tests/lib/fwlive-forwarding-slo-viewer.mjs`, `tests/lib/fwlive-forwarding-slo-report.mjs`; ShellCheck, Node behavior tests and stubbed traffic checks, plus manual paired runs |
 | Adaptive poll reply carries accurate `messages_received` (all entries enumerated by `jsonfilter`, before firewall classification); failed reads fall back to `0` | `host` | `tests/fwlive-shell-filter.test.js`, `tests/fwlive-rpcd-security.test.js`, and adaptive merge test |
@@ -2773,9 +2799,12 @@ regexproof #652 research result is a route-local no-go, not product proof.
 Existing bounded Z3 predicates, finite JS/shell replay and robustness evidence
 retain their distinct limits in the owning
 [Z3 verification guide](z3-verification.md#phase-d-disposition-1322).
-The inventory records a prefix-mirror hyphen-boundary mismatch and unproved
-first-match/capture, preprocessing, case and UTF-16 correspondence; no universal
-classifier correctness or new witness is claimed.
+The October inventory recorded a prefix-mirror hyphen-boundary mismatch.
+#1457 aligns that boundary for the bounded F2 token domain and adds concrete
+JS and BusyBox controls in F3. First-match/capture, preprocessing, general
+case and UTF-16 correspondence remain open. The
+[F2 scope note](z3-verification.md#f2-scope-note) and
+[F3 scope note](z3-verification.md#f3-scope-note) describe the current evidence.
 
 **Boundary.** No new local test run or installed-device evidence is claimed for
 this documentation delta. The original as-written goal remains open, with U9
@@ -2824,6 +2853,19 @@ permissions are unchanged. Full security-surface re-pass deferred because the
 change affects only test evidence and its ledger entry.
 
 
+### Native multiword prefix verdict detection (issue #1431)
+
+For timestamped native nft prefixes, the classifier skips a multiword name
+before scanning for verdict words, unless its first token is itself a verdict.
+The generated AWK classifier follows the same rule. An IN/OUT-only line whose
+only apparent verdict came from the name is now rejected because it has no
+known action or qualifying packet-field combination. With that same prefix,
+lines with SRC and DST still pass with an unknown action.
+Prefix text remains data and shell invocation is unchanged. Host parser parity
+and shell summary fixtures cover embedded words and existing fw4 and
+verdict-first forms. The full-pass gate is not triggered by this delta;
+independent final-head review remains due.
+
 ### 2026-10-21 — #1366 SDK index-filter failure oracle
 
 **Scope.** `tests/feed-publish-copy-keys.test.sh` now calls the production
@@ -2854,3 +2896,16 @@ or publication trust boundary was introduced; the focused review checked the
 existing key ignores, pinned workflow actions, and secret wiring. Full
 security-surface re-pass deferred because the change adds only a host test and
 its evidence record. Independent review and CI belong to the PR record.
+
+### Rule target alias ownership (issue #1432)
+
+The rpcd target map emits a case-folded alias only when the bounded rule-label
+map assigns that alias to the same UCI rule. The view also stops target lookup
+when an exact label has no exact target. This prevents an unrelated rule's
+verdict from appearing beside a resolved label after a case collision. The
+change preserves first-wins map limits and does not alter ACLs or rule actions.
+Rule-label deduplication and target ownership use complete JSON member
+boundaries, so a quoted nft prefix cannot masquerade as another member. Proof:
+host fixtures exercise quoted prefixes, colliding names, missing targets, map
+caps and view lookup. No new trust boundary or HTML sink was introduced. The full-pass
+gate is not triggered by this delta; independent final-head review remains due.
