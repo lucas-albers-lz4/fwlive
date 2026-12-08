@@ -83,6 +83,80 @@ function testObservedFileShrinkStartsNewIncarnation() {
 	console.log('fwlive-view clear: observed file shrink separates reused offsets OK');
 }
 
+function testClearedFileIdentitySurvivesSnapshotChurn() {
+	const v = loadFwliveView().view;
+	const id = '8:1:1024';
+	const row = { ...logLine(1, '203.0.113.7'), id: 'file:' + id + ':0' };
+	const snapshot = size => ({ id: id, size: String(size) });
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	v.onClearEntriesClick();
+	for (let i = 0; i < 16; i++)
+		applyPoll(v, [], 20, undefined, false, { id: '8:1:' + (2000 + i), size: '100' });
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(v.entries.length, 0, 'snapshot churn cannot resurrect a cleared row');
+	applyPoll(v, [], 20, undefined, false, snapshot(0));
+	applyPoll(v, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(v.entries.length, 1, 'a later observed shrink admits the reused offset');
+	assert.ok(v.fileSnapshots.size <= 9, 'referenced identity adds at most one pinned slot');
+
+	/* Metadata can arrive after rows from an older server response. */
+	const w = loadFwliveView().view;
+	applyPoll(w, [], 20, undefined, false, { id: '8:1:9', size: '100' });
+	applyPoll(w, [row]);
+	w.onClearEntriesClick();
+	applyPoll(w, [row], 20, undefined, false, snapshot(100));
+	assert.strictEqual(w.entries.length, 0, 'late metadata preserves an already-cleared row identity');
+}
+
+function testFileOffsetRecencyPreservesHighWater() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const id = '8:1:1024';
+	const row = (identity, offset) => ({
+		...logLine(100, '203.0.113.7'), id: 'file:' + identity + ':' + offset
+	});
+	const pollFile = (identity, offset) => applyPoll(v, [row(identity, offset)]);
+	pollFile(id, 100);
+	for (let i = 0; i < 4; i++) pollFile('8:1:' + (2000 + i), 100);
+	pollFile(id, 50);
+	for (let i = 4; i < 8; i++) pollFile('8:1:' + (2000 + i), 100);
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0').offset, '100',
+		'a lower re-observation refreshes recency without lowering the maximum');
+	v.onClearEntriesClick();
+	const logd = [logLine(1, '192.0.2.1'), logLine(2, '192.0.2.1'), logLine(3, '192.0.2.1')];
+	applyPoll(v, logd);
+	applyPoll(v, [row(id, 25)]);
+	assert.deepStrictEqual(v.entries.map(entry => entry.id), logd.map(entry => 'log:' + entry.id),
+		'a lower file offset cannot displace a full post-Clear logd buffer');
+	assert.ok(v.fileOffsetHighWater.size <= v.recentEntryKeys.size + 8);
+}
+
+function testPinnedFileHighWaterSurvivesStaleReturn() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const id = '8:1:1024';
+	const file = (identity, offset) => ({
+		...logLine(100, '203.0.113.7'), id: 'file:' + identity + ':' + offset
+	});
+	const pollFile = (identity, offset) => applyPoll(v, [file(identity, offset)], 20, undefined,
+		false, { id: identity, size: '200' });
+	pollFile(id, 100);
+	v.onClearEntriesClick();
+	for (let i = 0; i < 8; i++) pollFile('8:1:' + (2000 + i), 100);
+	const logd = [logLine(1, '192.0.2.1'), logLine(2, '192.0.2.1'), logLine(3, '192.0.2.1')];
+	applyPoll(v, logd);
+	pollFile(id, 25);
+	assert.deepStrictEqual(v.entries.map(entry => entry.id), logd.map(entry => 'log:' + entry.id),
+		'a stale return to a pinned file cannot displace the full post-Clear buffer');
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0').offset, '100');
+	assert.ok(v.fileSnapshots.size > 8 && v.fileOffsetHighWater.size > 8);
+	const collect = v.referencedFileHistory;
+	let scans = 0;
+	v.referencedFileHistory = function () { scans++; return collect.call(this); };
+	pollFile(id, 25);
+	assert.strictEqual(scans, 0, 'steady file polls do not scan bounded history');
+}
+
 function testClearButtonSitsBesidePause() {
 	const h = loadFwliveView();
 	const pause = h.document.getElementById('fwlive-pause');
@@ -493,7 +567,35 @@ function testOverlappingWindowAfterSeenRollover() {
 		'an unchanged overlapping window must not reinsert evicted rows after seen-cache rollover');
 }
 
-function testObservationMarkerOnlyAfterClear() {
+function testRepeatedPollsKeepPausedRowsAtCapacity() {
+	const v = loadFwliveView().view;
+	const cap = 2000;
+	const logd = Array.from({ length: cap }, (_, i) => logLine(i + 1, '192.0.2.1'));
+	const fileId = 'file:8:1:1024:0';
+	const file = { ...logLine(cap + 1, '192.0.2.2'), id: fileId };
+	const ids = () => v.entries.map(row => row.id);
+	const poll = (rows, fileSnapshot) => v.applyPollReply(
+		{ rtt: 20, reply: { log: rows, adaptive: 1, file_snapshot: fileSnapshot } },
+		{ pausedAtStart: true, resumeMerge: false, fetchLines: cap, beforeLength: v.entries.length }
+	);
+
+	v.tablePaused = true;
+	poll(logd);
+	poll([file], { id: '8:1:1024', size: '100' });
+	const retained = logd.slice(1).map(row => 'log:' + row.id).concat('log:' + fileId);
+	assert.deepStrictEqual(ids(), retained, 'a new file row evicts the oldest logd row');
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained, 'returning to logd must not restore evicted rows');
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained, 'repeating the same poll must keep the paused buffer stable');
+
+	v.tablePaused = false;
+	v.rowLimit = 3;
+	poll(logd);
+	assert.deepStrictEqual(ids(), retained.slice(-3), 'a reply requested while paused honors resume retention');
+}
+
+function testOrdinaryLiveNormalizationSkipsHistoryMarker() {
 	const v = loadFwliveView().view;
 	const line = logLine(1, '192.0.2.1');
 	assert.strictEqual(Object.hasOwn(v.normalizePollBatch([line]).rows[0], '_previouslyObserved'), false);
@@ -586,7 +688,120 @@ async function testClearDuringInflightPoll() {
 	console.log('fwlive-view clear: in-flight, paused and resumed replies respect Clear OK');
 }
 
+function testSourceScopedClearAndReplayRetention() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const file = n => ({ ...logLine(n, '192.0.2.1'), id: 'file:8:1:7:' + n });
+	const logd = n => logLine(n, '192.0.2.2');
+	applyPoll(v, [file(1)]);
+	v.onClearEntriesClick();
+	applyPoll(v, Array.from({ length: 2000 }, (_, i) => logd(i + 1)));
+	v.onClearEntriesClick();
+	applyPoll(v, [file(1)]);
+	assert.equal(v.entries.length, 0, 'repeated Clear preserves suppression across sources');
+
+	const w = loadFwliveView().view;
+	w.rowLimit = 3;
+	w.onClearEntriesClick();
+	const logs = Array.from({ length: 2000 }, (_, i) => logd(i + 1));
+	const files = Array.from({ length: 2000 }, (_, i) => file(i + 1));
+	applyPoll(w, logs);
+	applyPoll(w, files);
+	const retained = w.entries.map(row => row.id);
+	applyPoll(w, logs);
+	assert.deepEqual(w.entries.map(row => row.id), retained, 'live post-Clear source return does not evict newer rows');
+	assert.ok(w.recentEntryKeys.size <= 4000);
+
+	const x = loadFwliveView().view;
+	x.rowLimit = 2;
+	x.onClearEntriesClick();
+	applyPoll(x, [file(100)]);
+	applyPoll(x, [logd(5), logd(6)]);
+	/* Force the exact identity out of ordinary recent history via file churn. */
+	applyPoll(x, Array.from({ length: 2000 }, (_, i) => file(i + 101)));
+	applyPoll(x, Array.from({ length: 2000 }, (_, i) => file(i)));
+	applyPoll(x, [logd(7), logd(8)]);
+	assert.equal(x.recentEntryKeys.has(JSON.stringify([
+		'log:file:8:1:7:2100', file(2100).time, file(2100).msg, 0
+	])), false, 'the high-water event has left ordinary recent history');
+	const before = x.entries.map(row => row.id);
+	applyPoll(x, [file(2100)]);
+	assert.deepEqual(x.entries.map(row => row.id), before, 'exact high-water replay is history');
+	applyPoll(x, [{ ...file(2100), msg: file(2100).msg + ' LEN=64' }]);
+	assert.ok(x.entries.some(row => row.message.includes('LEN=64')), 'changed record at equal offset is admitted');
+}
+
+function testClearIncludesFrozenAndPaintedRows() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 1;
+	applyPoll(v, [logLine(1, '192.0.2.1')]);
+	v.renderRows(true);
+	v.tablePaused = true;
+	v.pausedEntries = v.lastPaintedEntries;
+	applyPoll(v, Array.from({ length: 2100 }, (_, i) => logLine(i + 2, '192.0.2.2')));
+	v.onClearEntriesClick();
+	applyPoll(v, [logLine(1, '192.0.2.1')]);
+	assert.equal(v.entries.length, 0, 'Clear hides the frozen painted row after history churn');
+}
+
+function testIndependentSourceHistoryBounds() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const key = (source, n) => JSON.stringify([source === 'file' ? 'log:file:8:1:1:' + n : 'log:' + n, n, 'event', 0]);
+	const logd = Array.from({ length: 2001 }, (_, i) => key('logd', i));
+	const file = Array.from({ length: 2001 }, (_, i) => key('file', i));
+	v.rememberRecentEntryKeys(new Set(logd));
+	v.rememberRecentEntryKeys(new Set(file));
+	assert.equal(v.recentEntryKeys.size, 4000);
+	assert.equal(v.recentEntryKeys.has(logd[0]), false);
+	assert.equal(v.recentEntryKeys.has(file[0]), false);
+	assert.ok(v.recentEntryKeys.has(logd[1]), 'file churn does not evict retained logd history');
+	v.onClearEntriesClick();
+	assert.equal(v.clearedEntryKeys.size, 4000);
+	v.onClearEntriesClick();
+	assert.equal(v.clearedEntryKeys.size, 4000, 'repeated Clear remains bounded per source');
+}
+
+function testFrozenFileMetadataSurvivesChurn() {
+	const v = loadFwliveView().view;
+	const line = { ...logLine(1, '192.0.2.1'), id: 'file:8:1:1:0' };
+	const snapshot = size => ({ id: '8:1:1', size: String(size) });
+	applyPoll(v, [], 20, undefined, false, snapshot(100));
+	applyPoll(v, [], 20, undefined, false, snapshot(0));
+	applyPoll(v, [line], 20, undefined, false, snapshot(100));
+	v.renderRows(true);
+	v.tablePaused = true;
+	v.pausedEntries = v.lastPaintedEntries;
+	v.entries = [];
+	v.recentEntryKeys.clear();
+	for (let i = 2; i < 20; i++)
+		applyPoll(v, [], 20, undefined, false, { id: '8:1:' + i, size: '100' });
+	v.onClearEntriesClick();
+	applyPoll(v, [line], 20, undefined, false, snapshot(100));
+	assert.equal(v.entries.length, 0, 'frozen file incarnation remains pinned through metadata churn');
+}
+
+function testUnpinnedLowerOffsetRefreshesLru() {
+	const v = loadFwliveView().view;
+	const item = (id, offset) => ({ id: 'file:8:1:' + id + ':' + offset, msg: 'not a firewall event', time: 1 });
+	v.observeFileRows([item(1, 100)]);
+	const highWater = v.fileOffsetHighWater.get('8:1:1:0');
+	v.observeFileRows([item(1, 100)]);
+	assert.strictEqual(v.fileOffsetHighWater.get('8:1:1:0'), highWater, 'exact replay reuses the state');
+	for (let i = 2; i <= 8; i++) v.observeFileRows([item(i, 100)]);
+	v.observeFileRows([item(1, 50)]);
+	assert.strictEqual(v.fileOffsetHighWater.get('8:1:1:0'), highWater, 'lower offset reuses the state');
+	v.observeFileRows([item(9, 100)]);
+	assert.equal(v.fileOffsetHighWater.get('8:1:1:0').offset, '100');
+	assert.equal(v.fileOffsetHighWater.has('8:1:2:0'), false, 'least recently observed unpinned identity is evicted');
+}
+
 async function main() {
+	testSourceScopedClearAndReplayRetention();
+	testClearIncludesFrozenAndPaintedRows();
+	testUnpinnedLowerOffsetRefreshesLru();
+	testFrozenFileMetadataSurvivesChurn();
+	testIndependentSourceHistoryBounds();
 	testClearButtonSitsBesidePause();
 	testClearDropsRowsAndKeepsSeenHidden();
 	testClearLeavesSummaryMode();
@@ -598,6 +813,9 @@ async function main() {
 	testReusedIdsStayDistinctAcrossPausedBatches();
 	testFileOffsetsSurvivePauseResumeAndClear();
 	testObservedFileShrinkStartsNewIncarnation();
+	testClearedFileIdentitySurvivesSnapshotChurn();
+	testFileOffsetRecencyPreservesHighWater();
+	testPinnedFileHighWaterSurvivesStaleReturn();
 	testFileOffsetsOrderWiderLookbackAndCap();
 	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
@@ -605,7 +823,8 @@ async function main() {
 	testEarlierArrivalsAfterClearAtCapacity();
 	testOverlappingWindowAfterSeenRollover();
 	testClearRestoresHistoryWhenCapacityGrows();
-	testObservationMarkerOnlyAfterClear();
+	testRepeatedPollsKeepPausedRowsAtCapacity();
+	testOrdinaryLiveNormalizationSkipsHistoryMarker();
 	testMixedFileGenerationsStayBounded();
 	testClearDoesNotRepublishServerSummary();
 	await testClearDuringInflightPoll();

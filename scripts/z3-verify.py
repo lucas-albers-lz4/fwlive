@@ -96,7 +96,7 @@ GLUE_KEYS = (
 	"PREC",
 	"DF",
 )
-# wordPattern / NON_FIREWALL_PREFIX boundary class: [^A-Za-z0-9_]
+# wordPattern boundary class: [^A-Za-z0-9_]. Daemon names also continue on '-'.
 ALNUM_US = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 # Declared domain for unrolled whole-word / glue scans (not all-length).
 WORD_SCAN_MAX = 24
@@ -113,6 +113,10 @@ MIXED_CASE_PARITY_CORPUS = (
 	"dnsMasq[1]: query noise",
 	"fw4: aCcEpT without key values",
 )
+DAEMON_PREFIX_FIREWALL_CASES = {
+	"dnsmasq-probe: DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.4 PROTO=TCP DPT=22": True,
+	"dnsmasq[123]: DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.4 PROTO=TCP DPT=22": False,
+}
 
 
 def _alphabet_of(words) -> str:
@@ -256,7 +260,11 @@ def matches_nf_prefix(s):
 				PrefixOf(StringVal(p), s),
 				Or(
 					Length(s) == plen,
-					And(Length(s) > plen, _non_word_char_at(s, plen)),
+					And(
+						Length(s) > plen,
+						_non_word_char_at(s, plen),
+						SubString(s, plen, 1) != StringVal("-"),
+					),
 				),
 			)
 		)
@@ -466,6 +474,7 @@ def run_f2_fast() -> int:
 		("F2 prefix dnsmasq at end", "dnsmasq", True),
 		("F2 prefix DNSMASQ (upper)", "DNSMASQ ", True),
 		("F2 prefix no-over-match dnsmasqfoo", "dnsmasqfoo", False),
+		("F2 prefix treats hyphen as continuation", "dnsmasq-probe:", False),
 		("F2 prefix reject dollar-paren", "$(reboot)", False),
 	):
 		formula = _lit(s, matches_nf_prefix, lit)
@@ -703,6 +712,7 @@ def _z3_adversarial_corpus() -> list[str]:
 		]
 	)
 	corpus.extend(MIXED_CASE_PARITY_CORPUS)
+	corpus.extend(DAEMON_PREFIX_FIREWALL_CASES)
 
 	# Dedupe preserving order.
 	seen: set[str] = set()
@@ -768,6 +778,9 @@ def run_f3_full() -> int:
 			print(f"FAIL: F3 JS classify — {exc!r} for {msg!r}", file=sys.stderr)
 			fail += 1
 			continue
+		if msg in DAEMON_PREFIX_FIREWALL_CASES and js != DAEMON_PREFIX_FIREWALL_CASES[msg]:
+			print(f"FAIL: F3 daemon-prefix boundary js={js} msg={msg!r}", file=sys.stderr)
+			fail += 1
 		for sh in shells:
 			try:
 				shell = _shell_is_firewall(msg, sh)

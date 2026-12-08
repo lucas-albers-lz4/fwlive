@@ -178,6 +178,10 @@ return view.extend({
 	rpcPreferencesResolved: false,
 	entries: [],
 	filteredRowsCache: null,
+	bufferRowsCache: null,
+	/* A paint and a later poll may refer to different immutable entry arrays. */
+	lastPaintedEntries: null,
+	pausedEntries: null,
 	sessionSeen: null,
 	/* Recent identities follow poll recency, independently of session-new counts.
 	 * Clear snapshots them so counter-cache eviction cannot resurrect rows. */
@@ -1165,6 +1169,8 @@ return view.extend({
 		const own = Object.prototype.hasOwnProperty;
 		if (own.call(this.ruleTargets, hint) && typeof this.ruleTargets[hint] === 'string')
 			return this.ruleTargets[hint];
+		/* An exact label must not inherit a different rule's case-folded target. */
+		if (own.call(this.rulesMap, hint) && typeof this.rulesMap[hint] === 'string') return '';
 
 		const slug = hint.toLowerCase();
 		if (own.call(this.ruleTargets, slug) && typeof this.ruleTargets[slug] === 'string')
@@ -1181,17 +1187,29 @@ return view.extend({
 
 	refreshBufferedRuleLabels() {
 		let changed = false;
-		for (let i = 0; i < this.entries.length; i++) {
-			const row = this.entries[i];
-			const label = this.resolveRuleLabel(row.rule_hint);
-			const target = this.resolveRuleTarget(row.rule_hint);
-			if (row.rule_label !== label) {
-				row.rule_label = label;
-				changed = true;
-			}
-			if (row.rule_target !== target) {
-				row.rule_target = target;
-				changed = true;
+		const populations = [this.entries];
+		if (this.lastPaintedEntries && this.lastPaintedEntries !== this.entries)
+			populations.push(this.lastPaintedEntries);
+		if (
+			this.pausedEntries &&
+			this.pausedEntries !== this.entries &&
+			this.pausedEntries !== this.lastPaintedEntries
+		)
+			populations.push(this.pausedEntries);
+		for (let p = 0; p < populations.length; p++) {
+			const entries = populations[p];
+			for (let i = 0; i < entries.length; i++) {
+				const row = entries[i];
+				const label = this.resolveRuleLabel(row.rule_hint);
+				const target = this.resolveRuleTarget(row.rule_hint);
+				if (row.rule_label !== label) {
+					row.rule_label = label;
+					changed = true;
+				}
+				if (row.rule_target !== target) {
+					row.rule_target = target;
+					changed = true;
+				}
 			}
 		}
 
@@ -1203,11 +1221,11 @@ return view.extend({
 		return changed;
 	},
 
-	normalizePollBatch(raw, fileLookbackRows) {
+	normalizePollBatch(raw, fileLookbackRows, mergePausedRows = false) {
 		const normalized = [];
 		const seen = new Set();
-		/* Snapshot before touching keys: this poll must not evict its own overlap. */
-		const previousKeys = this.clearedEntryKeys ? new Set(this.recentEntryKeys || []) : null;
+		const trackHistory = mergePausedRows || !!this.clearedEntryKeys;
+		const previousKeys = this.recentEntryKeys;
 		let pollNew = 0;
 
 		for (let i = 0; i < raw.length; i++) {
@@ -1228,6 +1246,7 @@ return view.extend({
 				: JSON.stringify([row.id, raw[i].time, row.message]);
 			if (seen.has(clearKey)) continue;
 			seen.add(clearKey);
+			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			/* Free-text search enumerates row fields; this identity is private. */
 			const pollTimeMs = Number(raw[i].time);
 			const privateProperties = {
@@ -1238,19 +1257,54 @@ return view.extend({
 			};
 			if (isFileRow) privateProperties._fileIncarnation = { value: incarnation };
 			if (isLookback) privateProperties._fileLookback = { value: true };
+			if (trackHistory)
+				privateProperties._previouslyObserved = { value: !!previousKeys?.has(clearKey) };
 			Object.defineProperties(row, privateProperties);
-			this.rememberRecentEntryKey(clearKey);
-			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
 			const sessionNew = this.rememberSessionEvent(clearKey);
-			if (previousKeys)
-				Object.defineProperty(row, '_previouslyObserved', {
-					value: previousKeys.has(clearKey)
-				});
 			if (sessionNew) pollNew++;
 			normalized.push(row);
 		}
 
+		/* Update only after checking overlap against the pre-poll history. */
+		this.rememberRecentEntryKeys(seen);
 		return { rows: normalized, pollNew: pollNew };
+	},
+
+	/* File metadata and offset history must outlive the bounded event histories
+	 * that refer to them. Collect references only when admitting cache entries. */
+	referencedFileHistory() {
+		const ids = new Set();
+		const incarnations = new Set();
+		const addKey = (key) => {
+			if (typeof key !== 'string' || !key.startsWith('["log:file:')) return;
+			let parts;
+			try {
+				parts = JSON.parse(key);
+			} catch (_e) {
+				return;
+			}
+			const match = /^log:file:([0-9]+:[0-9]+:[0-9]+):(0|[1-9][0-9]*)$/.exec(parts[0]);
+			if (!match || !Number.isSafeInteger(parts[3]) || parts[3] < 0) return;
+			ids.add(match[1]);
+			incarnations.add(match[1] + ':' + parts[3]);
+		};
+		if (this.recentEntryKeys) for (const key of this.recentEntryKeys) addKey(key);
+		if (this.clearedEntryKeys) for (const key of this.clearedEntryKeys) addKey(key);
+		for (const rows of [this.entries, this.lastPaintedEntries, this.pausedEntries])
+			if (rows) for (const row of rows) addKey(row._clearKey);
+		return { ids: ids, incarnations: incarnations };
+	},
+
+	pruneFileHistory(cache, pinned) {
+		let spare = 0;
+		for (const id of cache.keys()) if (!pinned.has(id)) spare++;
+		for (const id of cache.keys()) {
+			if (spare <= 8) break;
+			if (!pinned.has(id)) {
+				cache.delete(id);
+				spare--;
+			}
+		}
 	},
 
 	observeFileSnapshot(snapshot) {
@@ -1266,8 +1320,15 @@ return view.extend({
 
 		if (!this.fileSnapshots) this.fileSnapshots = new Map();
 		let previous = this.fileSnapshots.get(snapshot.id);
+		const admitted = !previous;
 		if (!previous) {
-			previous = { size: snapshot.size, incarnation: this.nextFileIncarnation++ };
+			/* Rows observed without metadata use incarnation zero. Preserve that
+			 * identity when metadata first becomes available for a retained row. */
+			const incarnation =
+				this.nextFileIncarnation && this.referencedFileHistory().ids.has(snapshot.id)
+					? 0
+					: this.nextFileIncarnation++;
+			previous = { size: snapshot.size, incarnation: incarnation };
 			this.fileSnapshots.set(snapshot.id, previous);
 		} else {
 			const shrank = compareDecimalStrings(snapshot.size, previous.size) < 0;
@@ -1277,8 +1338,8 @@ return view.extend({
 			this.fileSnapshots.delete(snapshot.id);
 			this.fileSnapshots.set(snapshot.id, previous);
 		}
-		while (this.fileSnapshots.size > 8)
-			this.fileSnapshots.delete(this.fileSnapshots.keys().next().value);
+		if (admitted && this.fileSnapshots.size > 8)
+			this.pruneFileHistory(this.fileSnapshots, this.referencedFileHistory().ids);
 	},
 
 	fileIncarnationForId(id) {
@@ -1289,6 +1350,7 @@ return view.extend({
 	observeFileRows(raw) {
 		const lookbackRows = new WeakSet();
 		if (!this.fileOffsetHighWater) this.fileOffsetHighWater = new Map();
+		let admitted = false;
 		for (let i = 0; i < raw.length; i++) {
 			const item = raw[i];
 			if (!item || typeof item.id !== 'string') continue;
@@ -1299,15 +1361,23 @@ return view.extend({
 			const key = identity + ':' + incarnation;
 			const offset = match[2];
 			const highWater = this.fileOffsetHighWater.get(key);
-			if (highWater != null && compareDecimalStrings(offset, highWater) < 0)
-				lookbackRows.add(item);
-			if (highWater == null || compareDecimalStrings(offset, highWater) > 0) {
-				this.fileOffsetHighWater.delete(key);
-				this.fileOffsetHighWater.set(key, offset);
-			}
+			const order = highWater == null ? 1 : compareDecimalStrings(offset, highWater.offset);
+			if (highWater == null) admitted = true;
+			const replay =
+				order === 0 && item.time === highWater.time && item.msg === highWater.msg;
+			if (order < 0 || replay) lookbackRows.add(item);
+			const current =
+				order > 0 || (order === 0 && !replay)
+					? { offset: offset, time: item.time, msg: item.msg }
+					: highWater;
+			this.fileOffsetHighWater.delete(key);
+			this.fileOffsetHighWater.set(key, current);
 		}
-		while (this.fileOffsetHighWater.size > 8)
-			this.fileOffsetHighWater.delete(this.fileOffsetHighWater.keys().next().value);
+		if (admitted && this.fileOffsetHighWater.size > 8)
+			this.pruneFileHistory(
+				this.fileOffsetHighWater,
+				this.referencedFileHistory().incarnations
+			);
 		return lookbackRows;
 	},
 
@@ -1410,7 +1480,12 @@ return view.extend({
 			}
 		}
 
-		const batch = this.normalizePollBatch(raw, fileLookbackRows);
+		const resumeBufferedRows = resumeMerge || context.pausedAtStart;
+		const batch = this.normalizePollBatch(
+			raw,
+			fileLookbackRows,
+			this.tablePaused || resumeBufferedRows
+		);
 		this.lastBatchNewIdCount = batch.pollNew;
 		this.lastSuccessfulBatchEmpty = batch.rows.length === 0;
 		if (batch.rows.length) this.lastNonEmptyBatchAt = this.nowMs();
@@ -1419,8 +1494,7 @@ return view.extend({
 		this.entries = buffer.applyFetchedEntries(this.entries, batch.rows, {
 			/* buffer.js retains its public paused option; this is the view's table state. */
 			paused: this.tablePaused,
-			resumeMerge: resumeMerge || context.pausedAtStart || !!this.clearedEntryKeys,
-			ignoreEvicted: !!this.clearedEntryKeys,
+			resumeMerge: resumeBufferedRows || !!this.clearedEntryKeys,
 			rowLimit: this.rowLimit,
 			fetchLinesMax: constants.FETCH_LINES_MAX
 		});
@@ -1464,16 +1538,26 @@ return view.extend({
 		}
 	},
 
-	rememberRecentEntryKey(key) {
+	/* Each backend gets a full bounded window, including during live merge
+	 * after Clear. Touching a key updates its source's eviction order. */
+	rememberRecentEntryKeys(keys) {
+		if (!keys.size) return;
 		if (!this.recentEntryKeys) this.recentEntryKeys = new Set();
-		/* logd returns oldest first. Touch hits as well as misses so a wider
-		 * lookback cannot make still-reachable recent events the first evicted.
-		 * The cache covers at least the maximum raw poll window. */
-		this.recentEntryKeys.delete(key);
-		this.recentEntryKeys.add(key);
+		if (!this.recentKeysBySource) this.recentKeysBySource = [new Set(), new Set()];
 		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
-		while (this.recentEntryKeys.size > cap)
-			this.recentEntryKeys.delete(this.recentEntryKeys.values().next().value);
+		for (const key of keys) {
+			const source = key.startsWith('["log:file:') ? 1 : 0;
+			const history = this.recentKeysBySource[source];
+			this.recentEntryKeys.delete(key);
+			history.delete(key);
+			this.recentEntryKeys.add(key);
+			history.add(key);
+			while (history.size > cap) {
+				const oldest = history.values().next().value;
+				history.delete(oldest);
+				this.recentEntryKeys.delete(oldest);
+			}
+		}
 	},
 
 	rememberSessionEvent(key) {
@@ -1640,6 +1724,9 @@ return view.extend({
 
 	disposeView() {
 		this.viewDisposed = true;
+		this.lastPaintedEntries = null;
+		this.pausedEntries = null;
+		this.invalidateFilteredRows();
 		if (this.pollCoordinator) this.pollCoordinator.dispose();
 		if (this.renderScheduler) this.renderScheduler.dispose();
 		this.resolveGeneration = (this.resolveGeneration || 0) + 1;
@@ -1883,18 +1970,23 @@ return view.extend({
 	invalidateFilteredRows() {
 		/* Use after in-place edits: free-text query matching reads every row field. */
 		this.filteredRowsCache = null;
+		this.bufferRowsCache = null;
 	},
 
 	/* Internal shared result: consumers must treat the state and rows as read-only.
 	 * filteredRows() provides an array copy for callers that need to mutate it. */
-	filteredRowsState() {
+	filteredRowsState(bufferOnly) {
 		/* Poll ingest and limit trimming replace the array, even at equal length.
 		 * Rule-label edits invalidate explicitly because query matches all fields. */
 		const filters = this.readFilters();
 		const filterKey = JSON.stringify(filters);
 		const rowCap = this.displayRowCap();
-		const entries = this.entries;
-		const cached = this.filteredRowsCache;
+		const entries =
+			!bufferOnly && this.tablePaused && this.pausedEntries !== null
+				? this.pausedEntries
+				: this.entries;
+		const useBufferCache = !!bufferOnly && entries !== this.pausedEntries;
+		const cached = useBufferCache ? this.bufferRowsCache : this.filteredRowsCache;
 
 		if (
 			cached &&
@@ -1916,7 +2008,8 @@ return view.extend({
 			matchCount: matching.length,
 			rows: matching.slice(-rowCap).reverse()
 		};
-		this.filteredRowsCache = state;
+		if (useBufferCache) this.bufferRowsCache = state;
+		else this.filteredRowsCache = state;
 		return state;
 	},
 
@@ -1960,13 +2053,16 @@ return view.extend({
 		 * paused status can report matches beyond the display cap without rescanning. */
 		const state =
 			filtered && Array.isArray(filtered.rows) ? filtered : this.filteredRowsState();
-		const shown = this.tablePaused ? state.matchCount : state.rows.length;
+		const shown = this.tablePaused
+			? (this.pausedEntries !== null ? this.filteredRowsState(true) : state).matchCount
+			: state.rows.length;
 
 		if (this.pauseBufferLoading && stored === 0) return _('loading…') + suffix;
 
 		if (shown) return _('%d matching · %d/%d stored').format(shown, stored, limit) + suffix;
 
-		if (stored) return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
+		if (stored || this.serverFileByteLimited)
+			return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
 
 		return '';
 	},
@@ -2101,6 +2197,9 @@ return view.extend({
 		this.updateStreamControlsUi();
 
 		if (!wasPaused && this.tablePaused) {
+			/* Freeze the population actually used by the last paint, not a poll
+			 * that may have completed while its animation frame was still queued. */
+			this.pausedEntries = this.lastPaintedEntries || [];
 			this.pauseBufferLoading = true;
 			this.updateStatus();
 			this.requestPoll()
@@ -2116,6 +2215,8 @@ return view.extend({
 		}
 
 		if (wasPaused && !this.tablePaused) {
+			this.pausedEntries = null;
+			this.bufferRowsCache = null;
 			this.pauseBufferLoading = false;
 			this.fillingBuffer = false;
 			this.followLive = true;
@@ -2139,12 +2240,27 @@ return view.extend({
 	},
 
 	onClearEntriesClick() {
-		this.clearedEntryKeys = new Set(this.recentEntryKeys || []);
-		for (let i = 0; i < this.entries.length; i++) {
-			const key = this.entries[i]._clearKey;
-			if (key) this.clearedEntryKeys.add(key);
-		}
+		/* Preserve earlier suppression across source changes and repeated Clear,
+		 * bounded separately for each backend. Include what was actually painted
+		 * or frozen as well as the current live buffer. */
+		const histories = [new Set(), new Set()];
+		const add = (key) => {
+			if (!key) return;
+			const history = histories[key.startsWith('["log:file:') ? 1 : 0];
+			history.delete(key);
+			history.add(key);
+		};
+		if (this.clearedEntryKeys) for (const key of this.clearedEntryKeys) add(key);
+		if (this.recentEntryKeys) for (const key of this.recentEntryKeys) add(key);
+		for (const rows of [this.entries, this.lastPaintedEntries, this.pausedEntries])
+			if (rows) for (const row of rows) add(row._clearKey);
+		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
+		for (const history of histories)
+			while (history.size > cap) history.delete(history.values().next().value);
+		this.clearedEntryKeys = new Set([...histories[0], ...histories[1]]);
 		this.entries = [];
+		this.lastPaintedEntries = this.entries;
+		if (this.tablePaused) this.pausedEntries = this.entries;
 		this.expandedRowId = null;
 		this.lastBatchNewIdCount = 0;
 		this.fillingBuffer = false;
@@ -2551,6 +2667,7 @@ return view.extend({
 		}
 
 		this.ensureRenderScheduler().markRendered(rows);
+		if (!this.tablePaused) this.lastPaintedEntries = filtered.entries;
 
 		if (rows.length && this.rowTintEnabled() && !this.tintProbeDone) {
 			const runProbe = () => {

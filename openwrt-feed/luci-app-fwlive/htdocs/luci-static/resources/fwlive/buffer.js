@@ -64,7 +64,7 @@ function newestByIngest(rows, cap) {
 		.slice(-cap);
 }
 
-function mergeById(entries, normalized, cap, ignoreEvicted) {
+function mergeById(entries, normalized, cap) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
 		/* Initialize priority for rows supplied by callers outside this module. */
@@ -107,9 +107,7 @@ function mergeById(entries, normalized, cap, ignoreEvicted) {
 		 * unused slot, but cannot displace a retained row or current arrival. */
 		if (
 			!previous &&
-			((ignoreEvicted && row._previouslyObserved === true) ||
-				row._fileLookback === true ||
-				lowerLookback)
+			(row._previouslyObserved === true || row._fileLookback === true || lowerLookback)
 		) {
 			if (!historyKeys.has(key)) {
 				historyKeys.add(key);
@@ -229,7 +227,7 @@ function applyFetchedEntries(entries, normalized, opts) {
 	const merge = paused || resumeMerge;
 
 	let next;
-	if (merge) next = mergeById(entries, normalized, cap, !!(opts && opts.ignoreEvicted));
+	if (merge) next = mergeById(entries, normalized, cap);
 	else if (!normalized || !normalized.length)
 		next = entries && entries.length ? entries.slice(-cap) : [];
 	else next = normalized.slice(-cap);

@@ -80,6 +80,12 @@ export { cursor };
         assert empty['file_snapshot'] == {'id': ':'.join(ident(log)), 'size': '0'}
         log.write_bytes(b'good before\nbad\xffbytes\ngood after\n')
         assert [row['msg'] for row in run(['10'] + ident(log))['log']] == ['good before', 'good after']
+        log.write_bytes(
+            b'good before\nembedded\x00zero\n'
+            b'Sat Dec  5 10:00:00 2026 daemon.info service started\x00incomplete\n'
+            b'good after\n'
+        )
+        assert [row['msg'] for row in run(['10'] + ident(log))['log']] == ['good before', 'good after']
         log.write_text('valid UTF-8: café ☀\n')
         assert run(['10'] + ident(log))['log'][0]['msg'] == 'valid UTF-8: café ☀'
         log.write_text('x' * 524288 + '\n' + entry)

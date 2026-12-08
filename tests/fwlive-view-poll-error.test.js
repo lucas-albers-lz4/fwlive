@@ -291,6 +291,12 @@ async function testConstructorHintDoesNotPaintObjectSource() {
 		action: 'unknown',
 		action_raw: 'UNKNOWN'
 	};
+	// A missing exact target must not fall back to a different rule's alias.
+	h.view.rulesMap = { QuietGuest: 'QuietGuest', quietguest: 'QUIETGUEST', QUIETGUEST: 'QUIETGUEST' };
+	h.view.ruleTargets = { quietguest: 'DROP', QUIETGUEST: 'DROP' };
+	assert.equal(h.view.resolveRuleTarget('QuietGuest'), '');
+	assert.equal(h.view.resolveRuleTarget('QUIETGUEST'), 'DROP');
+	assert.equal(h.view.resolveRuleTarget('QuietGUEST'), 'DROP');
 	h.view.ruleTargets = { 'Kids-Bedtime': 'REJECT' };
 	h.view.enrichEntry(row);
 	assert.equal(row.rule_target, 'REJECT');

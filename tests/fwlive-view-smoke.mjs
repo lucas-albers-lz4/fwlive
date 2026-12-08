@@ -878,6 +878,42 @@ async function isFocused(locator) {
 	return locator.evaluate((element) => element === document.activeElement);
 }
 
+async function testPausedExpansionKeepsSnapshot(browser) {
+	const page = await browser.newPage();
+	try {
+		await waitForHarness(page);
+		await page.evaluate(() => {
+			const view = window.fwliveView;
+			const row = (i) => ({
+				id: 'log:' + i, log_id: i, timestamp: 1717675740 + i,
+				action: 'drop', action_raw: 'DROP', proto: 'TCP',
+				src: '192.0.2.' + i, dst: '198.51.100.1', message: 'DROP SRC=192.0.2.' + i
+			});
+			view.rowLimit = 25;
+			view.entries = Array.from({ length: 25 }, (_, i) => row(i + 1));
+			view.renderRows(true);
+			view.onPauseClick();
+			view.entries = view.entries.concat(Array.from({ length: 35 }, (_, i) => row(i + 26)));
+		});
+		const target = await expansionButtonByRowId(page, 'log:10', 'Show full message');
+		await target.focus();
+		await page.keyboard.press('Enter');
+		const result = await page.evaluate(() => ({
+			focus: document.activeElement._fwliveRowId,
+			expanded: document.activeElement.getAttribute('aria-expanded'),
+			ids: Array.from(document.querySelectorAll('#fwlive-table tbody tr'))
+				.map((row) => row._fwliveRowId).filter(Boolean),
+			stored: window.fwliveView.entries.length
+		}));
+		if (result.focus !== 'log:10' || result.expanded !== 'true' || result.stored < 60 ||
+			result.ids.length !== 25 || !result.ids.includes('log:10') || result.ids.includes('log:60'))
+			throw new Error(`paused expansion lost its snapshot or focus: ${JSON.stringify(result)}`);
+		console.log('OK: paused expansion retains snapshot and keyboard focus as buffer grows');
+	} finally {
+		await page.close();
+	}
+}
+
 async function testSimpleExpansionKeyboard(page) {
 	await clearFilters(page);
 	await ensureSimpleView(page);
@@ -1993,6 +2029,7 @@ async function runSmoke(browser) {
 		await testSimpleActionLayout(page);
 		await testSimpleFlowColumnLayout(page);
 		await testSimpleExpansionKeyboard(page);
+		await testPausedExpansionKeepsSnapshot(browser);
 		await testChipCallbacksAfterDisposal(page);
 
 		if (pageErrors.length)
