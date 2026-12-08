@@ -1,5 +1,20 @@
 # Security review state
 
+**2026-12-06 #1452 native UCI fixture comparison.** An opt-in host test
+compares the replay provider's anonymous and canonical reads, absence versus
+zero, staged changes and failed-reload outcomes with a real UCI CLI in isolated
+configuration directories. A deliberately stale canonical read fails the
+comparison. A separate existing zone fixture and native libuci agree on a
+failed-reload reorder. Before and after every native invocation, a guarded
+wrapper refuses an ambient `/tmp/.uci/firewall`; a scratch marker detects even
+a read failure masked by the helper, and an exit check repeats the precondition.
+The fixture assumes a disposable host without concurrent UCI writers. Reload
+is stubbed in both comparisons. The whole-firewall comparison covers zone
+identity fields. The `-X show` check compares the first line consumed by the
+helper, with normalized section IDs. This evidence covers the opt-in host
+test. Binary provenance and the optional command are recorded in
+build-and-test.md. Full security-surface re-pass deferred.
+
 **2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
 and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
 apply the CMake policy floor for the pinned libubox sources. The browser smoke

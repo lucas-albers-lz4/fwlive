@@ -128,6 +128,50 @@ Set `FWLIVE_ROLLBACK_TRACE_DIAGNOSTICS_DIR=/path/to/diagnostics` to retain its
 raw observations, projection output, generated replay `.cfg` files, and nested
 TLC stdout. Temporary TLC state files are still removed at exit.
 
+An opt-in native UCI comparison checks selected replay-provider observations
+against a real libuci CLI in temporary configuration directories. It compares
+anonymous and canonical reads, absent and explicit-zero values, staged and
+reverted changes, ordinary failed-reload restoration, and one committed
+reorder during a failed reload. It also confirms that the old missing
+canonical-read handler fails the comparison. It uses the existing zone fixture
+for the reorder comparison; it does not run TLC or a firewall reload.
+
+```sh
+FWLIVE_NATIVE_UCI=/absolute/path/to/uci python3 tests/fwlive-rollback-native-uci.test.py
+```
+
+For reproducible host evidence, one tested build uses OpenWrt UCI commit
+`74f6277aabffc943d026f406df57c22595134c42`. In a disposable directory with
+Git and a C compiler, its CLI can be built without libubox as follows:
+
+```sh
+git clone https://git.openwrt.org/project/uci.git uci-src
+git -C uci-src checkout --detach 74f6277aabffc943d026f406df57c22595134c42
+touch uci-src/uci_config.h
+cc -O2 -std=gnu99 -DUCI_PREFIX='"/usr"' -Iuci-src \
+  uci-src/cli.c uci-src/libuci.c uci-src/file.c uci-src/util.c \
+  uci-src/delta.c uci-src/parse.c -o uci
+FWLIVE_NATIVE_UCI="$PWD/uci" python3 /absolute/path/to/fwlive/tests/fwlive-rollback-native-uci.test.py
+```
+
+On the development x86-64 host this build's CLI SHA-256 was
+`fcd3d2e91e5ebbabd60f585a13a05808b180277c88d2137b1bb9cb48e313dc7b`;
+the guarded comparison took 3.68 seconds. Binary hashes depend on compiler
+and host.
+The check requires Bash, dash, Python, `flock` and the supplied CLI, and bounds
+each subprocess to 30 seconds. The per-PR replay continues to use its existing
+fixtures. This opt-in comparison normalizes canonical IDs and checks the first
+`-X show` line consumed by the production helper. Its scope is the listed
+behaviors on the tested host CLI.
+
+Use the pinned stock CLI on a disposable host without concurrent UCI writers
+or `/tmp/.uci/firewall`. Stock libuci still searches its default delta path
+when `-t` changes the save directory.
+The comparison checks the default delta path before and after every native CLI
+invocation and at exit. A scratch marker makes a detected violation fail even
+when the helper masks a failed read. Its own config and deltas live in scratch
+directories. The absence checks sample the host path at command boundaries.
+
 The **formal TLC** Actions workflow runs on pull requests and pushes to
 `master`/`main`, and remains available through `workflow_dispatch`. Its
 always-reporting `formal-tlc` job uses `scripts/ci-formal-paths.sh` to skip TLC
