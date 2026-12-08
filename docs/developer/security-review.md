@@ -155,6 +155,22 @@ empty-snapshot shrink and regrowth, Clear identity, and
 same-incarnation appends. This is scoped browser buffer and legacy file metadata
 review; installed router proof remains separate.
 
+**2026-12-06 #1453 native file-to-view integration.** The targeted host
+fixture uses the pinned OpenWrt 24.10 ucode build and matching jshn pair to
+run the real configured-file worker, then the shipped rpcd filter, classifier,
+and reply merge, followed by the host-loaded LuCI view. Authorization, source
+resolution/supervision, and jsonfilter extraction are host stubs; they do not
+replace the worker, filter/classifier, reply decoration, or view. The full
+window plus intact wider lookback stays bounded; an observed empty shrink and
+regrowth retains the new offset-zero event at capacity. Dropping only the
+empty-shrink snapshot makes the same arrival drop out. The
+[native configured-file integration](build-and-test.md#native-configured-file-integration)
+instructions pin the source archive and invocation.
+With the existing cached runtime and jshn pair, both positive and negative
+sequences complete in under one second as an optional host integration check.
+A truncate followed by regrowth to the previous size or larger
+between polls remains undetectable.
+
 **2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
 can report a successful partial sample. The supervisor rechecks the selected
 source before passing that status through. Direct logd and failed reads retain
