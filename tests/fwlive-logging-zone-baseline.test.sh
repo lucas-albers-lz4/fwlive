@@ -343,26 +343,26 @@ for toggle in enable disable; do
 	done
 done
 # A known identity mismatch at the final pre-stage read must abort before
-# either staging or committing the forward mutation.
+# either staging or committing the forward mutation. Give both zones the
+# same mask so a value-only check cannot detect the reorder.
 reset_anonymous 'wan lan'
 ZONE_LOG[wan]=2
-ZONE_LOG[lan]=3
-original_read_before_stage=$(declare -f wan_zone_log_value)
-printf '0\n' >"$WORK/pre-stage-read-count"
-wan_zone_log_value() {
-	_read_number=$(cat "$WORK/pre-stage-read-count")
-	printf '%s\n' "$((_read_number + 1))" >"$WORK/pre-stage-read-count"
-	[ "$_read_number" != 2 ] || printf 'lan wan\n' >"$ORDER_FILE"
-	uci -q get "firewall.$1.log" 2>/dev/null || true
+ZONE_LOG[lan]=2
+original_commit_before_stage=$(declare -f commit_wan_log_change)
+eval "${original_commit_before_stage/commit_wan_log_change/commit_after_test_reorder}"
+commit_wan_log_change() {
+	printf 'lan wan\n' >"$ORDER_FILE"
+	commit_after_test_reorder "$@"
 }
 enable_wan_logging >"$WORK/rollback.out"
-eval "$original_read_before_stage"
+eval "$original_commit_before_stage"
+unset -f commit_after_test_reorder
 case "$(cat "$WORK/rollback.out")" in
 	*'"error":"wan_zone_identity_changed"'*) ;;
 	*) die "pre-stage identity race did not abort" ;;
 esac
 [ "$STAGED" = 0 ] && [ "$COMMIT_COUNT" = 0 ] || die "pre-stage identity race wrote UCI"
-[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 3 ] || die "pre-stage identity race changed a zone"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 2 ] || die "pre-stage identity race changed a zone"
 
 # A known identity mismatch after staging must not commit even when the
 # ordinary staged-option guard would otherwise accept its exact delta.
