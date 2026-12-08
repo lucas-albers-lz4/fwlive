@@ -11,7 +11,23 @@ mkdir -p "$WORK/config" "$WORK/overrides" "$WORK/delta" "$WORK/state"
 export FWLIVE_WAN_LOG_LOCK_FILE="$WORK/state/lock"
 export FWLIVE_WAN_LOG_BASELINE_FILE="$WORK/state/baseline"
 export FWLIVE_WAN_LOG_GENERATION_FILE="$WORK/state/generation"
-printf "config zone\n\toption name 'wan'\n\tlist network 'wan'\n" >"$WORK/config/firewall"
+if [ "${1-}" = quoted ]; then
+	printf "config rule 'quoted'\n\toption name \"Guest's access\"\n" >"$WORK/config/firewall"
+	i=0
+	while [ "$i" -lt 32 ]; do
+		printf "config zone 'lan%s'\n\toption name 'lan%s'\n\tlist network 'lan%s'\n" "$i" "$i" "$i" >>"$WORK/config/firewall"
+		if [ "$i" -eq 0 ]; then
+			printf "\toption description \"Guest's access\"\n" >>"$WORK/config/firewall"
+		fi
+		i=$((i + 1))
+	done
+else
+	: >"$WORK/config/firewall"
+fi
+printf "config zone\n\toption name 'wan'\n\tlist network 'wan'\n" >>"$WORK/config/firewall"
+if [ "${1-}" = quoted ]; then
+	printf "\toption description \"Guest's access\"\n" >>"$WORK/config/firewall"
+fi
 if [ "${1-}" = empty ]; then printf "\toption log ''\n" >>"$WORK/config/firewall"; fi
 . "$ROOT/openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh"
 flock() {
@@ -25,6 +41,13 @@ uci() {
 	[ ! -e "$WORK/held" ] || printf '.\n' >>"$WORK/calls"
 	"$FWLIVE_TEST_UCI_NATIVE" -c "$WORK/config" -C "$WORK/overrides" -t "$WORK/delta" "$@"
 }
+if [ "${1-}" = quoted ]; then
+	show=$(uci -q show firewall)
+	printf '%s\n' "$show" | grep -Fqx "firewall.quoted.name='Guest'\\''s access'" \
+		|| { echo 'FAIL: native UCI did not emit the quoted rule fixture' >&2; exit 1; }
+	printf '%s\n' "$show" | grep -Fqx "firewall.@zone[32].description='Guest'\\''s access'" \
+		|| { echo 'FAIL: native UCI did not emit the quoted WAN fixture' >&2; exit 1; }
+fi
 compute_nf_log_state() { NF_LOG_IPV4_READY=true; NF_LOG_IPV6_READY=true; }
 reload_firewall() { :; }
 logger() { :; }
@@ -39,5 +62,7 @@ if [ "${1-}" = empty ]; then
 fi
 case "$result" in *'"ok":true'*'"changed":true'*) ;; *) echo "FAIL: $result" >&2; exit 1 ;; esac
 calls=$(wc -l <"$WORK/calls")
-[ "$calls" -le 48 ] || { echo "FAIL: unset Enable used $calls locked UCI calls (limit 48)" >&2; exit 1; }
-echo "native unset Enable: $calls locked UCI calls"
+# Keep a fixed budget across large configs; additional identity guard reads
+# can vary by branch, but the count must not grow with the number of zones.
+[ "$calls" -le 64 ] || { echo "FAIL: Enable used $calls locked UCI calls (limit 64)" >&2; exit 1; }
+echo "native ${1:-unset} Enable: $calls locked UCI calls"

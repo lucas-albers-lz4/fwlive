@@ -1160,19 +1160,45 @@ find_wan_zone_section_state
 [ "$WAN_ZONE_FOUND" = '@zone[24]' ] || die "large scan did not select the WAN zone"
 wan_log_zone_name_unique internet || die "large scan rejected a unique name"
 [ "$(wc -l <"$CALL_FILE")" -eq 5 ] || die "large scan exceeded five UCI calls"
-# Shell-escaped values and line-spanning values must not be decoded by the
-# fast path; the existing per-option UCI path handles them instead.
+# Native UCI escapes an apostrophe as a closed quote, a backslash and two
+# quotes. Decode that exact sequence, including in otherwise unused options.
+wan_log_scan_firewall "firewall.foo=zone
+firewall.foo.name='a'\\''b'
+firewall.foo.description='other'\\''s value'" || die "native apostrophe rejected"
+[ "$WAN_LOG_SCAN" = "foo|a'b|" ] || die "native apostrophe decoded incorrectly"
 if wan_log_scan_firewall "firewall.foo=zone
-firewall.foo.name='a'\\''b'"; then
-	die "scan accepted shell-escaped UCI quoting"
-fi
+firewall.foo.name='a'\\'b'"; then die "non-native quote escape accepted"; fi
 if wan_log_scan_firewall "firewall.foo=zone
 firewall.foo.name='a
 firewall.bar=zone
 b'"; then
 	die "scan accepted a line-spanning UCI value"
 fi
-ok "25-zone selection and uniqueness use five UCI calls; unsafe encodings fall back"
+if wan_log_scan_firewall "firewall.foo=zone
+firewall.foo.name='a'
+firewall.bar.name='wan'"; then die "orphan record accepted"; fi
+ok "25-zone selection and uniqueness use five UCI calls; native quoting is framed"
+
+# If a value cannot be framed, a large configuration fails closed before the
+# per-zone resolver. This also bounds lock time for malformed UCI output.
+: >"$CALL_FILE"
+uci() {
+	printf '.\n' >>"$CALL_FILE"
+	case "$*" in
+		'-q show firewall')
+			printf "firewall.rule=rule\nfirewall.rule.name='unfinished\n"
+			for ((i = 0; i < 32; i++)); do
+				printf "firewall.@zone[%s]=zone\nfirewall.@zone[%s].name='lan%s'\n" "$i" "$i" "$i"
+			done
+			;;
+		*) return 1 ;;
+	esac
+}
+find_wan_zone_section_state selection_only
+[ -z "$WAN_ZONE_FOUND" ] || die "unframed scan selected a zone"
+if wan_log_zone_name_unique lan0; then die "unframed scan accepted uniqueness"; fi
+[ "$(wc -l <"$CALL_FILE")" -eq 2 ] || die "unframed scan started per-zone UCI reads"
+ok "unframed large scans fail closed after two UCI calls"
 
 # The selector can move to a different zone between enumeration and the
 # fresh candidate reads. A second enumeration must select the new ordinal.
@@ -1210,9 +1236,13 @@ firewall.other.name='wan'"; then die "foreign section accepted"; fi
 if wan_log_scan_section wan "firewall.wan=zone
 firewall.wan.name='wan'
 firewall.wan.name='lan'"; then die "duplicate option accepted"; fi
+wan_log_scan_section wan "firewall.wan=zone
+firewall.wan.name='a'\\''b'
+firewall.wan.description='other'\\''s value'" || die "native section quote rejected"
+[ "$WAN_LOG_SECTION_NAME" = "a'b" ] || die "native section quote decoded incorrectly"
 if wan_log_scan_section wan "firewall.wan=zone
-firewall.wan.name='a'\\''b'"; then die "ambiguous quote accepted"; fi
-ok "section parser validates identity, lists and ambiguous output"
+firewall.wan.name='a'\\'b'"; then die "non-native section quote accepted"; fi
+ok "section parser validates identity, lists and native quoting"
 
 # Exercise the two coherent reads directly, including changes between them.
 WAN_LOG_BASELINE_NAME=wan
