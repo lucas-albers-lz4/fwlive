@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Omit rule targets when duplicate UCI names have conflicting targets (#1445).
 - Keep rule targets aligned with labels when rule names differ only by case (#1432).
 - Distinguish colliding shortened rule names in the sample summary (#1418).
+- Avoid restoring WAN logging settings to a different zone after a failed reload (#1444).
+- Preserve operator WAN logging settings when a saved backup cannot be removed (#1433).
 - Keep new events visible after Clear when log timestamps arrive out of order (#1430).
 - Keep paused log rows stable during source switches and distinguish observed file truncation from intact-file history (#1438).
 - Preserve cleared and newer rows across repeated Clear operations and source switches (#1463).
