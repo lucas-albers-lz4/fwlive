@@ -124,6 +124,36 @@ fixture the median longest restore lock hold fell from 1.63 s to 0.57 s.
 An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
+**2026-12-06 #1430 configured-file snapshot metadata.** The legacy file reader
+reports device, inode and byte size from its validated open descriptor. rpcd
+validates the bounded decimal header and publishes it only after a successful
+file read and filter, including an empty filtered sample. It carries no file
+path, does not change the ACL checks and needs no additional parse of the log
+array. Host ucode and rpcd fixtures cover byte size and identity, capped and
+uncapped replies, empty samples and metadata omission on failure. Installed
+router proof remains separate.
+
+**2026-12-06 #1438 configured-file retention.** The view compares decimal
+snapshot sizes per device/inode and starts a new in-memory incarnation only
+after observing a smaller size. It keeps per-incarnation offset high-water
+state so an intact-file lower-offset lookback cannot evict retained arrivals;
+buffer retention uses first-seen priority independently of paint order.
+Snapshot state retains identities referenced by bounded retained, recent, or
+cleared event histories plus eight spare identities. Offset high-water state retains referenced file incarnations plus eight
+spare incarnations; repeated and lower offsets refresh recency without lowering
+the maximum. Pruning scans event histories only when admitting cache entries. The review follow-up keeps up to two poll windows of observed identities during
+Pause and Resume so switching between the file and logd sources cannot
+immediately reinsert evicted rows. The legacy worker validates complete records
+as UTF-8 and rejects embedded NUL before syslog parsing or JSON serialization.
+The file limit, descriptor check and authorization path are unchanged. Pinned
+host ucode fixtures cover malformed records, valid Unicode and neighboring
+records after a rejection. Host view tests cover overlap at the full Pause
+limit and a reply arriving after Resume. Without a smaller observed size, a
+truncate followed by regrowth to the previous size or larger between polls
+cannot be distinguished from intact history. Host tests cover intact lookback,
+empty-snapshot shrink and regrowth, Clear identity, and
+same-incarnation appends. This is scoped browser buffer and legacy file metadata
+review; installed router proof remains separate.
 
 **2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
 can report a successful partial sample. The supervisor rechecks the selected

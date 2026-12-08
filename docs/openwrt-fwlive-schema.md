@@ -51,6 +51,10 @@ Shipped as feed package [`openwrt-feed/luci-app-fwlive`](../openwrt-feed/luci-ap
 - Successful 24.10 configured-file replies include `file_byte_limited: 1` and
   `truncated: 1` when the 512 KiB suffix cannot fill the requested source window.
   These fields report the file cap even with adaptive protection disabled.
+- Successful 24.10 configured-file replies can include `file_snapshot`, even
+  when filtering leaves no firewall rows. It contains a device-and-inode
+  `id` in `major:minor:inode` form and a captured byte `size`. Both are strings
+  so offsets and sizes retain their full precision.
 - `messages_received` is the pre-filter count of raw entries read from the source. The
   returned message count in the UI is `reply.log.length` after classification
   and before client deduplication; it is not a raw-line count or a displayed
