@@ -296,7 +296,11 @@ async function testConstructorHintDoesNotPaintObjectSource() {
 	h.view.ruleTargets = { quietguest: 'DROP', QUIETGUEST: 'DROP' };
 	assert.equal(h.view.resolveRuleTarget('QuietGuest'), '');
 	assert.equal(h.view.resolveRuleTarget('QUIETGUEST'), 'DROP');
-	assert.equal(h.view.resolveRuleTarget('QuietGUEST'), 'DROP');
+	assert.equal(h.view.resolveRuleTarget('QuietGUEST'), 'DROP', 'legacy map retains folded lookup');
+	h.view.ruleTargetFolds = {};
+	assert.equal(h.view.resolveRuleTarget('QuietGUEST'), '', 'new map requires an authorized fold');
+	h.view.ruleTargetFolds = { quietguest: true };
+	assert.equal(h.view.resolveRuleTarget('QuietGUEST'), 'DROP', 'new map accepts an authorized fold');
 	h.view.ruleTargets = { 'Kids-Bedtime': 'REJECT' };
 	h.view.enrichEntry(row);
 	assert.equal(row.rule_target, 'REJECT');

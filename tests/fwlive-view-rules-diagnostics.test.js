@@ -58,16 +58,21 @@ async function testOutcomesAndRecovery() {
 async function testRefreshRetainsSnapshot() {
 	for (const rules of [{ 'allow-ssh': 'Allow SSH' }, {}]) {
 		const targets = Object.keys(rules).length ? { 'allow-ssh': 'ACCEPT' } : {};
+		const targetFolds = Object.keys(rules).length ? { 'allow-ssh': true } : {};
 		const h = loadFwliveView({ rpcMocks: {
-			'fwlive.rules': async () => ({ backend: 'unknown', rules, targets, truncated: true, error: 'no_backend' })
+			'fwlive.rules': async () => ({ backend: 'unknown', rules, targets,
+				target_folds: targetFolds, truncated: true, error: 'no_backend' })
 		} });
 		await h.view.loadRulesMap();
 		const map = h.view.rulesMap;
 		const targetMap = h.view.ruleTargets;
+		const foldMap = h.view.ruleTargetFolds;
+		assert.strictEqual(foldMap, targetFolds, 'new reply must load fold markers');
 		h.setRpcMock('fwlive.rules', async () => { throw new Error('transport failed'); });
 		await h.view.loadRulesMap();
 		assert.strictEqual(h.view.rulesMap, map, 'failed refresh must retain the map object');
 		assert.strictEqual(h.view.ruleTargets, targetMap, 'failed refresh must retain targets');
+		assert.strictEqual(h.view.ruleTargetFolds, foldMap, 'failed refresh must retain fold markers');
 		assert.equal(h.view.firewallBackend, 'unknown');
 		assert.equal(h.view.rulesMapTruncated, true, 'even an empty map retains its limit state');
 		assert.equal(h.view.lastRulesError, 'rules_unavailable');
@@ -77,6 +82,7 @@ async function testRefreshRetainsSnapshot() {
 		assert.equal(/previously loaded names are still shown/.test(body.textContent), !!Object.keys(rules).length);
 		h.setRpcMock('fwlive.rules', async () => ({ backend: 'nft', rules: { fresh: 'Fresh' }, truncated: false }));
 		await h.view.loadRulesMap();
+		assert.equal(h.view.ruleTargetFolds, null, 'legacy reply has no fold markers');
 		assert.equal(h.view.rulesMapTruncated, false);
 		assert.equal(h.view.lastRulesError, null);
 		assert.equal(ui(h).details.style.display, 'none');

@@ -1411,6 +1411,7 @@ fi
 			assert.equal(Array.isArray(res.targets), false, `[${shell}] targets is not an array`);
 			assert.equal(res.targets['Kids-Bedtime'], 'REJECT', `[${shell}] name-then-target`);
 			assert.equal(res.targets['kids-bedtime'], 'REJECT', `[${shell}] Kids-Bedtime slug key`);
+			assert.equal(res.target_folds['kids-bedtime'], true, `[${shell}] unique fold is authorized`);
 			assert.equal(res.targets['Allow-Ping'], 'ACCEPT', `[${shell}] target-then-name`);
 			assert.equal(res.targets['Allow-SSH'], 'ACCEPT', `[${shell}] named section target`);
 			assert.equal(res.rules['Kids-Bedtime'], 'Kids-Bedtime');
@@ -1465,14 +1466,14 @@ NFT
 			assert.equal(result.rules.fw, 'Fw', `[${shell}] first folded label wins`);
 			assert.equal(result.targets.FW, 'DROP', `[${shell}] exact owner retained`);
 			assert.equal(result.targets.fw, undefined, `[${shell}] quoted nft key cannot own folded target`);
-			assert.equal(result.rules.key, 'Key', `[${shell}] exact key label remains first winner`);
-			assert.equal(result.targets.key, undefined, `[${shell}] quoted nft key cannot own exact target`);
+			assert.equal(result.rules.key, 'key', `[${shell}] exact UCI key beats folded alias`);
+			assert.equal(result.targets.key, 'REJECT', `[${shell}] exact UCI key retains its target`);
 			assert.equal(result.rules.tail, 'tail', `[${shell}] complete key is not hidden by quoted suffix`);
 			const view = createFwliveView().view;
 			view.rulesMap = result.rules;
 			view.ruleTargets = result.targets;
 			assert.equal(view.resolveRuleTarget('fw'), '', `[${shell}] folded row has no foreign target`);
-			assert.equal(view.resolveRuleTarget('key'), '', `[${shell}] exact row has no foreign target`);
+			assert.equal(view.resolveRuleTarget('key'), 'REJECT', `[${shell}] exact row uses its own target`);
 			assert.equal(view.resolveRuleTarget('FW'), 'DROP', `[${shell}] valid exact target remains`);
 		}
 	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
@@ -1514,7 +1515,7 @@ function testDuplicateRuleTargets() {
 				assert.equal(res.targets[alias], undefined, `[${shell}] ambiguous alias ${alias} omitted`);
 			assert.equal(res.rules.caserule, 'CaseRule', `[${shell}] alias keeps first label`);
 			assert.equal(res.targets.CASERULE, 'REJECT', `[${shell}] separate exact name remains eligible`);
-			assert.equal(res.rules.aliasowner, 'AliasOwner', `[${shell}] first label alias remains`);
+			assert.equal(res.rules.aliasowner, 'aliasowner', `[${shell}] exact label beats folded alias`);
 			assert.equal(res.targets.AliasOwner, 'ACCEPT', `[${shell}] unambiguous exact owner remains`);
 			assert.equal(res.targets.aliasowner, undefined, `[${shell}] ambiguous exact name blocks earlier alias`);
 			assert.equal(res.targets.Same_Rule, 'REJECT', `[${shell}] identical duplicates retained`);
@@ -1531,6 +1532,7 @@ function testDuplicateRuleTargets() {
 			}
 			assert.equal(res.targets['Same-Fold'], 'REJECT');
 			assert.equal(res.targets['same-fold'], 'REJECT', `[${shell}] consistent folded alias retained`);
+			assert.equal(res.target_folds['same-fold'], true, `[${shell}] consistent fold is authorized`);
 			assert.equal(res.truncated, false);
 			const view = createFwliveView().view;
 			view.rulesMap = res.rules;
@@ -1545,6 +1547,44 @@ function testDuplicateRuleTargets() {
 			assert.equal(view.resolveRuleTarget('Same_Rule'), 'REJECT');
 		}
 	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
+}
+
+function testExactTargetDoesNotAuthorizeAmbiguousFold() {
+	for (const lowerFirst of [false, true]) {
+		const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-target-fold-'));
+		try {
+			const entries = lowerFirst
+				? [['guest', 'REJECT'], ['Guest', 'ACCEPT'], ['Guest', 'DROP']]
+				: [['Guest', 'ACCEPT'], ['Guest', 'DROP'], ['guest', 'REJECT']];
+			entries.push(['allow_ping', 'REJECT'], ['mixed_net', 'DROP'], ['Mixed-Net', 'ACCEPT']);
+			const show = entries.flatMap(([name, target], i) => [
+				`firewall.@rule[${i}].name='${name}'`,
+				`firewall.@rule[${i}].target='${target}'`
+			]).join('\n');
+			makeStub(stubDir, 'uci', `#!/bin/sh\ncat <<'UCI'\n${show}\nUCI\n`);
+			makeStub(stubDir, 'nft', '#!/bin/sh\nprintf "table inet fw4 {}\\n"\n');
+			const env = { ...process.env, PATH: `${stubDir}:${process.env.PATH}` };
+			for (const shell of posixShells()) {
+				const res = JSON.parse(runWithShell(shell, env));
+				const view = createFwliveView().view;
+				view.rulesMap = res.rules;
+				view.ruleTargets = res.targets;
+				view.ruleTargetFolds = res.target_folds;
+				assert.equal(res.targets.guest, 'REJECT', `[${shell}] exact lowercase target survives`);
+				assert.equal(res.targets.Guest, undefined, `[${shell}] repeated exact name is ambiguous`);
+				assert.equal(res.target_folds.guest, undefined, `[${shell}] fold is not authorized`);
+				assert.equal(view.resolveRuleTarget('guest'), 'REJECT', `[${shell}] exact lowercase hint`);
+				assert.equal(view.resolveRuleTarget('Guest'), '', `[${shell}] ambiguous exact hint`);
+				assert.equal(view.resolveRuleTarget('GuEsT'), '', `[${shell}] unmatched fold hint`);
+				assert.equal(res.targets.allow_ping, 'REJECT');
+				assert.equal(res.target_folds['allow-ping'], true);
+				assert.equal(view.resolveRuleTarget('ALLOW_PING'), 'REJECT', `[${shell}] authorized underscore hint`);
+				assert.equal(res.targets.mixed_net, 'DROP');
+				assert.equal(res.target_folds['mixed-net'], undefined);
+				assert.equal(view.resolveRuleTarget('MIXED_NET'), '', `[${shell}] conflicting underscore/hyphen fold`);
+			}
+		} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
+	}
 }
 
 function testTruncatedUciSuppressesTargets() {
@@ -1564,6 +1604,7 @@ function testTruncatedUciSuppressesTargets() {
 				assert.equal(res.truncated, count === 513);
 				assert.equal(res.targets.Same, count === 512 ? 'ACCEPT' : undefined);
 				assert.equal(res.targets.same, count === 512 ? 'ACCEPT' : undefined);
+				assert.equal(res.target_folds.same, count === 512 ? true : undefined);
 			}
 		}
 	} finally { fs.rmSync(stubDir, { recursive: true, force: true }); }
@@ -1663,7 +1704,7 @@ function testRulesReplyByteBoundWithTargets() {
 		`rule-${String(i).padStart(3, '0')}-${'x'.repeat(290)}`, 'DROP'
 	]);
 	const edgeLength = maxBytes - Buffer.byteLength(JSON.stringify({
-		backend: 'unknown', rules: { edge: 'edge' }, targets: { edge: '' },
+		backend: 'unknown', rules: { edge: 'edge' }, targets: { edge: '' }, target_folds: {},
 		truncated: false, error: 'mktemp_failed'
 	}));
 	const cases = [
@@ -2104,6 +2145,7 @@ async function run() {
 	testUciTargetsMap();
 	testQuotedRuleMemberBoundaries();
 	testDuplicateRuleTargets();
+	testExactTargetDoesNotAuthorizeAmbiguousFold();
 	testTruncatedUciSuppressesTargets();
 	testUciNameWalkBound();
 	testRulesMapByteBound();

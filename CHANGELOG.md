@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reduce the CPU time needed to scan packet fields during live polling (#1434).
 
 ### Fixed
+- Keep exact lowercase rule targets separate from ambiguous folded aliases (Refs #1445).
 - Keep the paused table snapshot stable while changing filters or display controls (#1439).
 - Omit rule targets when duplicate UCI names have conflicting targets (#1445).
 - Keep rule targets aligned with labels when rule names differ only by case (#1432).
