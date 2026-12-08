@@ -417,9 +417,11 @@ fwlive_adaptive_compute_limit() {
 }
 
 # Apply cap using *previous* poll duration. Prints: lines shed_flag bucket
+# With optional second argument 1, append the retained cap observed by the plan.
 # Unlocked read (stale OK) — flock reserved for record().
 fwlive_adaptive_plan() {
 	_req=$1
+	_include_cap=${2:-0}
 	_max="${POLL_LINES_MAX:-2000}"
 	if ! fwlive_adaptive_enabled; then
 		_l=$_req
@@ -440,12 +442,17 @@ fwlive_adaptive_plan() {
 	_shed=0
 	[ "$_nb" = hot ] && _shed=1
 	[ "$_s" = 1 ] && [ "$_b" = hot ] && _shed=1
-	printf '%s %s %s\n' "$_l" "$_shed" "$_nb"
+	if [ "$_include_cap" = 1 ]; then
+		printf '%s %s %s %s\n' "$_l" "$_shed" "$_nb" "$_prev_l"
+	else
+		printf '%s %s %s\n' "$_l" "$_shed" "$_nb"
+	fi
 }
 
 fwlive_adaptive__record_body() {
 	_ms=$1
 	_served=$2
+	_planned_cap=${3:-}
 	# shellcheck disable=SC2046
 	set -- $(fwlive_adaptive_read_state)
 	_prev_l=$2
@@ -455,6 +462,13 @@ fwlive_adaptive__record_body() {
 	_recovery_limit=$7
 	_max="${POLL_LINES_MAX:-2000}"
 	_bucket=$(fwlive_adaptive_bucket_for_ms "$_ms")
+	if [ -n "$_planned_cap" ] && [ "$_prev_c" -gt 0 ] &&
+		[ "$_planned_cap" -ne "$_prev_l" ] && [ "$_served" -ne "$_prev_l" ] &&
+		[ "$_bucket" != hot ]; then
+		# This completion did not probe the current cap. Do not rewrite
+		# its phase or estimate, including when the lock is busy.
+		return 0
+	fi
 	if [ "$_prev_c" -gt 0 ] && [ "$_served" -ne "$_prev_l" ] &&
 		[ "$_ms" -le "$FWLIVE_ADAPTIVE_HOT_EXIT_MS" ]; then
 		# A short request or late completion can update load feedback. It
@@ -470,11 +484,18 @@ fwlive_adaptive__record_body() {
 			_limit=$_recovery_limit
 			[ "$_limit" -lt "$_prev_l" ] && _limit=$_prev_l
 		fi
-		_recovery_limit=$_max
+		_estimate=$_max
 		if [ "$_ms" -gt 0 ]; then
-			_recovery_limit=$((_served * FWLIVE_ADAPTIVE_HOT_EXIT_MS / _ms))
-			[ "$_recovery_limit" -lt 1 ] && _recovery_limit=1
-			[ "$_recovery_limit" -gt "$_max" ] && _recovery_limit=$_max
+			_estimate=$((_served * FWLIVE_ADAPTIVE_HOT_EXIT_MS / _ms))
+			[ "$_estimate" -lt 1 ] && _estimate=1
+			[ "$_estimate" -gt "$_max" ] && _estimate=$_max
+		fi
+		# A hot completion at a different size may tighten, but cannot
+		# relax, the last representative estimate.
+		if [ "$_bucket" != hot ] || [ "$_prev_c" -eq 0 ] ||
+			[ "$_served" -eq "$_prev_l" ] || [ "$_recovery_limit" -eq 0 ] ||
+			[ "$_estimate" -lt "$_recovery_limit" ]; then
+			_recovery_limit=$_estimate
 		fi
 	fi
 	_warm=0
@@ -492,7 +513,7 @@ fwlive_adaptive_record() {
 	_ms=$1
 	_served=$2
 	fwlive_adaptive_enabled || return 0
-	fwlive_adaptive_with_lock fwlive_adaptive__record_body "$_ms" "$_served"
+	fwlive_adaptive_with_lock fwlive_adaptive__record_body "$_ms" "$_served" "${3:-}"
 }
 
 fwlive_adaptive_is_hot() {

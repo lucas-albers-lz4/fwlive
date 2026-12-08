@@ -1,5 +1,18 @@
 # Security review state
 
+**2026-12-07 #1466 adaptive overlap delta.** The poll carries the retained
+cap from the planning read to the record step. A completion from a changed cap
+that did not serve the current cap cannot reset its non-hot phase or estimate;
+hot feedback still sheds and can tighten, but not relax, the last representative
+recovery bound. Fresh short warm and hot requests retain their load response.
+Host proof: dash and BusyBox overlap trajectories and the production rpcd poll
+fixture; the latter checks the planned cap passed to record. The cap comparison
+cannot detect an intervening change that returns to the same value, and busy
+locks retain the existing last-writer-wins policy. Scoped shell delta: no new
+command interpolation, state path, ACL, or input boundary. Full surface re-pass
+deferred because this change does not trigger the full-pass gate; independent
+final-head review remains required.
+
 **2026-12-07 #1460 and #1461 adaptive poll recovery.** Healthy results at a
 different line count retain the current cap and its recovery estimate. Growth
 now uses both the current sample and the previous representative sample. The

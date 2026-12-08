@@ -214,6 +214,14 @@ t2_stable "post-hot-500us" "$_rec_mid_band" 6
 	ok 'mixed-cost polls settle and recover when both get faster'
 )
 
+# Exercise plan/record overlap with the real POSIX shells used by the helper.
+for _shell in dash 'busybox ash'; do
+	command -v "${_shell%% *}" >/dev/null || continue
+	# shellcheck disable=SC2086
+	$_shell "$ROOT/tests/fixtures/adaptive-overlap.sh" "$ADAPTIVE_SH" "$WORKDIR"
+	ok "overlap and short-request feedback ($_shell)"
+done
+
 # T3 — a faster sample never yields a smaller cap than a slower one at the
 # same retained limit.
 (

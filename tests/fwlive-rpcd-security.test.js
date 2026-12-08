@@ -1232,7 +1232,14 @@ function testAdaptiveSlowSuccessfulPollInduction() {
 		const fixtureRpcd = path.join(libexec, 'rpcd', 'fwlive');
 		fs.writeFileSync(fixtureRpcd, rpcSourceText, { mode: 0o755 });
 		fs.chmodSync(fixtureRpcd, 0o755);
-		fs.appendFileSync(path.join(libexec, 'fwlive-adaptive-cap.sh'), `
+		const adaptiveFile = path.join(libexec, 'fwlive-adaptive-cap.sh');
+		fs.writeFileSync(adaptiveFile, fs.readFileSync(adaptiveFile, 'utf8').replace(
+			'fwlive_adaptive_record() {', 'fwlive_adaptive_record_original() {'));
+		fs.appendFileSync(adaptiveFile, `
+fwlive_adaptive_record() {
+	printf '%s %s %s\\n' "$1" "$2" "$3" >>"$PROBE_RECORD_LOG"
+	fwlive_adaptive_record_original "$@"
+}
 fwlive_adaptive_clock_cs() {
 	_probe_calls=0
 	if [ -f "$PROBE_CLOCK_CALLS" ]; then read -r _probe_calls <"$PROBE_CLOCK_CALLS"; fi
@@ -1271,6 +1278,7 @@ for (const entry of data.log)
 		const stateFile = path.join(stateDir, 'state.json');
 		const clockCalls = path.join(stateDir, 'clock-calls');
 		const ubusLog = path.join(stateDir, 'ubus-calls');
+		const recordLog = path.join(stateDir, 'record-calls');
 		const env = {
 			...process.env,
 			PATH: `${toolDir}:${path.dirname(jshn)}:${process.env.PATH || '/usr/bin:/bin'}`,
@@ -1280,6 +1288,7 @@ for (const entry of data.log)
 			FWLIVE_ADAPTIVE_OFF_FILE: path.join(stateDir, 'adaptive-off-absent'),
 			PROBE_CLOCK_CALLS: clockCalls,
 			PROBE_UBUS_LOG: ubusLog,
+			PROBE_RECORD_LOG: recordLog,
 			PROBE_LOG_INPUT: logInput
 		};
 		let ubusCallCount = 0;
@@ -1336,6 +1345,10 @@ for (const entry of data.log)
 				{ encoding: 'utf8', env: callEnv });
 			const reply = JSON.parse(raw);
 			assert.equal(reply.error, undefined, `sample ${index}: ${raw}`);
+			const records = fs.readFileSync(recordLog, 'utf8').trim().split('\n');
+			const expectedPlanCap = index === 0 ? 2000 : expectedStateLimits[index - 1];
+			assert.equal(records.at(-1), `${durationMs} ${expectedLimits[index]} ${expectedPlanCap}`,
+				`sample ${index} must record the cap observed when planning`);
 			assert.equal(reply.adaptive, 1);
 			assert.equal(reply.effective_limit, expectedLimits[index],
 				`sample ${index} must expose the expected cap`);
