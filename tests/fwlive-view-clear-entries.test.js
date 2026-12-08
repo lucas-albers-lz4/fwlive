@@ -120,7 +120,7 @@ function testFileOffsetRecencyPreservesHighWater() {
 	for (let i = 0; i < 4; i++) pollFile('8:1:' + (2000 + i), 100);
 	pollFile(id, 50);
 	for (let i = 4; i < 8; i++) pollFile('8:1:' + (2000 + i), 100);
-	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0'), '100',
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0').offset, '100',
 		'a lower re-observation refreshes recency without lowering the maximum');
 	v.onClearEntriesClick();
 	const logd = [logLine(1, '192.0.2.1'), logLine(2, '192.0.2.1'), logLine(3, '192.0.2.1')];
@@ -148,7 +148,7 @@ function testPinnedFileHighWaterSurvivesStaleReturn() {
 	pollFile(id, 25);
 	assert.deepStrictEqual(v.entries.map(entry => entry.id), logd.map(entry => 'log:' + entry.id),
 		'a stale return to a pinned file cannot displace the full post-Clear buffer');
-	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0'), '100');
+	assert.strictEqual(v.fileOffsetHighWater.get(id + ':0').offset, '100');
 	assert.ok(v.fileSnapshots.size > 8 && v.fileOffsetHighWater.size > 8);
 	const collect = v.referencedFileHistory;
 	let scans = 0;
@@ -688,7 +688,120 @@ async function testClearDuringInflightPoll() {
 	console.log('fwlive-view clear: in-flight, paused and resumed replies respect Clear OK');
 }
 
+function testSourceScopedClearAndReplayRetention() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const file = n => ({ ...logLine(n, '192.0.2.1'), id: 'file:8:1:7:' + n });
+	const logd = n => logLine(n, '192.0.2.2');
+	applyPoll(v, [file(1)]);
+	v.onClearEntriesClick();
+	applyPoll(v, Array.from({ length: 2000 }, (_, i) => logd(i + 1)));
+	v.onClearEntriesClick();
+	applyPoll(v, [file(1)]);
+	assert.equal(v.entries.length, 0, 'repeated Clear preserves suppression across sources');
+
+	const w = loadFwliveView().view;
+	w.rowLimit = 3;
+	w.onClearEntriesClick();
+	const logs = Array.from({ length: 2000 }, (_, i) => logd(i + 1));
+	const files = Array.from({ length: 2000 }, (_, i) => file(i + 1));
+	applyPoll(w, logs);
+	applyPoll(w, files);
+	const retained = w.entries.map(row => row.id);
+	applyPoll(w, logs);
+	assert.deepEqual(w.entries.map(row => row.id), retained, 'live post-Clear source return does not evict newer rows');
+	assert.ok(w.recentEntryKeys.size <= 4000);
+
+	const x = loadFwliveView().view;
+	x.rowLimit = 2;
+	x.onClearEntriesClick();
+	applyPoll(x, [file(100)]);
+	applyPoll(x, [logd(5), logd(6)]);
+	/* Force the exact identity out of ordinary recent history via file churn. */
+	applyPoll(x, Array.from({ length: 2000 }, (_, i) => file(i + 101)));
+	applyPoll(x, Array.from({ length: 2000 }, (_, i) => file(i)));
+	applyPoll(x, [logd(7), logd(8)]);
+	assert.equal(x.recentEntryKeys.has(JSON.stringify([
+		'log:file:8:1:7:2100', file(2100).time, file(2100).msg, 0
+	])), false, 'the high-water event has left ordinary recent history');
+	const before = x.entries.map(row => row.id);
+	applyPoll(x, [file(2100)]);
+	assert.deepEqual(x.entries.map(row => row.id), before, 'exact high-water replay is history');
+	applyPoll(x, [{ ...file(2100), msg: file(2100).msg + ' LEN=64' }]);
+	assert.ok(x.entries.some(row => row.message.includes('LEN=64')), 'changed record at equal offset is admitted');
+}
+
+function testClearIncludesFrozenAndPaintedRows() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 1;
+	applyPoll(v, [logLine(1, '192.0.2.1')]);
+	v.renderRows(true);
+	v.tablePaused = true;
+	v.pausedEntries = v.lastPaintedEntries;
+	applyPoll(v, Array.from({ length: 2100 }, (_, i) => logLine(i + 2, '192.0.2.2')));
+	v.onClearEntriesClick();
+	applyPoll(v, [logLine(1, '192.0.2.1')]);
+	assert.equal(v.entries.length, 0, 'Clear hides the frozen painted row after history churn');
+}
+
+function testIndependentSourceHistoryBounds() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 3;
+	const key = (source, n) => JSON.stringify([source === 'file' ? 'log:file:8:1:1:' + n : 'log:' + n, n, 'event', 0]);
+	const logd = Array.from({ length: 2001 }, (_, i) => key('logd', i));
+	const file = Array.from({ length: 2001 }, (_, i) => key('file', i));
+	v.rememberRecentEntryKeys(new Set(logd));
+	v.rememberRecentEntryKeys(new Set(file));
+	assert.equal(v.recentEntryKeys.size, 4000);
+	assert.equal(v.recentEntryKeys.has(logd[0]), false);
+	assert.equal(v.recentEntryKeys.has(file[0]), false);
+	assert.ok(v.recentEntryKeys.has(logd[1]), 'file churn does not evict retained logd history');
+	v.onClearEntriesClick();
+	assert.equal(v.clearedEntryKeys.size, 4000);
+	v.onClearEntriesClick();
+	assert.equal(v.clearedEntryKeys.size, 4000, 'repeated Clear remains bounded per source');
+}
+
+function testFrozenFileMetadataSurvivesChurn() {
+	const v = loadFwliveView().view;
+	const line = { ...logLine(1, '192.0.2.1'), id: 'file:8:1:1:0' };
+	const snapshot = size => ({ id: '8:1:1', size: String(size) });
+	applyPoll(v, [], 20, undefined, false, snapshot(100));
+	applyPoll(v, [], 20, undefined, false, snapshot(0));
+	applyPoll(v, [line], 20, undefined, false, snapshot(100));
+	v.renderRows(true);
+	v.tablePaused = true;
+	v.pausedEntries = v.lastPaintedEntries;
+	v.entries = [];
+	v.recentEntryKeys.clear();
+	for (let i = 2; i < 20; i++)
+		applyPoll(v, [], 20, undefined, false, { id: '8:1:' + i, size: '100' });
+	v.onClearEntriesClick();
+	applyPoll(v, [line], 20, undefined, false, snapshot(100));
+	assert.equal(v.entries.length, 0, 'frozen file incarnation remains pinned through metadata churn');
+}
+
+function testUnpinnedLowerOffsetRefreshesLru() {
+	const v = loadFwliveView().view;
+	const item = (id, offset) => ({ id: 'file:8:1:' + id + ':' + offset, msg: 'not a firewall event', time: 1 });
+	v.observeFileRows([item(1, 100)]);
+	const highWater = v.fileOffsetHighWater.get('8:1:1:0');
+	v.observeFileRows([item(1, 100)]);
+	assert.strictEqual(v.fileOffsetHighWater.get('8:1:1:0'), highWater, 'exact replay reuses the state');
+	for (let i = 2; i <= 8; i++) v.observeFileRows([item(i, 100)]);
+	v.observeFileRows([item(1, 50)]);
+	assert.strictEqual(v.fileOffsetHighWater.get('8:1:1:0'), highWater, 'lower offset reuses the state');
+	v.observeFileRows([item(9, 100)]);
+	assert.equal(v.fileOffsetHighWater.get('8:1:1:0').offset, '100');
+	assert.equal(v.fileOffsetHighWater.has('8:1:2:0'), false, 'least recently observed unpinned identity is evicted');
+}
+
 async function main() {
+	testSourceScopedClearAndReplayRetention();
+	testClearIncludesFrozenAndPaintedRows();
+	testUnpinnedLowerOffsetRefreshesLru();
+	testFrozenFileMetadataSurvivesChurn();
+	testIndependentSourceHistoryBounds();
 	testClearButtonSitsBesidePause();
 	testClearDropsRowsAndKeepsSeenHidden();
 	testClearLeavesSummaryMode();

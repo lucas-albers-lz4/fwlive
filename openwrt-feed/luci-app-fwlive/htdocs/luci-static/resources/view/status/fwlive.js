@@ -1266,7 +1266,7 @@ return view.extend({
 		}
 
 		/* Update only after checking overlap against the pre-poll history. */
-		this.rememberRecentEntryKeys(seen, mergePausedRows);
+		this.rememberRecentEntryKeys(seen);
 		return { rows: normalized, pollNew: pollNew };
 	},
 
@@ -1290,7 +1290,8 @@ return view.extend({
 		};
 		if (this.recentEntryKeys) for (const key of this.recentEntryKeys) addKey(key);
 		if (this.clearedEntryKeys) for (const key of this.clearedEntryKeys) addKey(key);
-		for (const row of this.entries) addKey(row._clearKey);
+		for (const rows of [this.entries, this.lastPaintedEntries, this.pausedEntries])
+			if (rows) for (const row of rows) addKey(row._clearKey);
 		return { ids: ids, incarnations: incarnations };
 	},
 
@@ -1360,11 +1361,17 @@ return view.extend({
 			const key = identity + ':' + incarnation;
 			const offset = match[2];
 			const highWater = this.fileOffsetHighWater.get(key);
-			const order = highWater == null ? 1 : compareDecimalStrings(offset, highWater);
+			const order = highWater == null ? 1 : compareDecimalStrings(offset, highWater.offset);
 			if (highWater == null) admitted = true;
-			if (order < 0) lookbackRows.add(item);
+			const replay =
+				order === 0 && item.time === highWater.time && item.msg === highWater.msg;
+			if (order < 0 || replay) lookbackRows.add(item);
+			const current =
+				order > 0 || (order === 0 && !replay)
+					? { offset: offset, time: item.time, msg: item.msg }
+					: highWater;
 			this.fileOffsetHighWater.delete(key);
-			this.fileOffsetHighWater.set(key, order > 0 ? offset : highWater);
+			this.fileOffsetHighWater.set(key, current);
 		}
 		if (admitted && this.fileOffsetHighWater.size > 8)
 			this.pruneFileHistory(
@@ -1531,21 +1538,26 @@ return view.extend({
 		}
 	},
 
-	rememberRecentEntryKeys(keys, mergePausedRows) {
+	/* Each backend gets a full bounded window, including during live merge
+	 * after Clear. Touching a key updates its source's eviction order. */
+	rememberRecentEntryKeys(keys) {
 		if (!keys.size) return;
 		if (!this.recentEntryKeys) this.recentEntryKeys = new Set();
-		/* logd returns oldest first. Touch hits as well as misses so a wider
-		 * lookback cannot make still-reachable recent events the first evicted. */
+		if (!this.recentKeysBySource) this.recentKeysBySource = [new Set(), new Set()];
+		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
 		for (const key of keys) {
+			const source = key.startsWith('["log:file:') ? 1 : 0;
+			const history = this.recentKeysBySource[source];
 			this.recentEntryKeys.delete(key);
+			history.delete(key);
 			this.recentEntryKeys.add(key);
+			history.add(key);
+			while (history.size > cap) {
+				const oldest = history.values().next().value;
+				history.delete(oldest);
+				this.recentEntryKeys.delete(oldest);
+			}
 		}
-		/* A source change during Pause or Resume can leave two overlapping
-		 * histories. Keep room for a full window from each source. */
-		const windows = mergePausedRows ? 2 : 1;
-		const cap = Math.max(this.rowLimit * 2, windows * constants.FETCH_LINES_MAX);
-		while (this.recentEntryKeys.size > cap)
-			this.recentEntryKeys.delete(this.recentEntryKeys.values().next().value);
 	},
 
 	rememberSessionEvent(key) {
@@ -2228,11 +2240,24 @@ return view.extend({
 	},
 
 	onClearEntriesClick() {
-		this.clearedEntryKeys = new Set(this.recentEntryKeys || []);
-		for (let i = 0; i < this.entries.length; i++) {
-			const key = this.entries[i]._clearKey;
-			if (key) this.clearedEntryKeys.add(key);
-		}
+		/* Preserve earlier suppression across source changes and repeated Clear,
+		 * bounded separately for each backend. Include what was actually painted
+		 * or frozen as well as the current live buffer. */
+		const histories = [new Set(), new Set()];
+		const add = (key) => {
+			if (!key) return;
+			const history = histories[key.startsWith('["log:file:') ? 1 : 0];
+			history.delete(key);
+			history.add(key);
+		};
+		if (this.clearedEntryKeys) for (const key of this.clearedEntryKeys) add(key);
+		if (this.recentEntryKeys) for (const key of this.recentEntryKeys) add(key);
+		for (const rows of [this.entries, this.lastPaintedEntries, this.pausedEntries])
+			if (rows) for (const row of rows) add(row._clearKey);
+		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
+		for (const history of histories)
+			while (history.size > cap) history.delete(history.values().next().value);
+		this.clearedEntryKeys = new Set([...histories[0], ...histories[1]]);
 		this.entries = [];
 		this.lastPaintedEntries = this.entries;
 		if (this.tablePaused) this.pausedEntries = this.entries;
