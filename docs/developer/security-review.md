@@ -10,8 +10,7 @@ fixture; the latter checks the planned cap passed to record. The cap comparison
 cannot detect an intervening change that returns to the same value, and busy
 locks retain the existing last-writer-wins policy. Scoped shell delta: no new
 command interpolation, state path, ACL, or input boundary. Full surface re-pass
-deferred because this change does not trigger the full-pass gate; independent
-final-head review remains required.
+deferred because this delta does not trigger the full-pass gate.
 
 **2026-12-07 #1460 and #1461 adaptive poll recovery.** Healthy results at a
 different line count retain the current cap and its recovery estimate. Growth
@@ -21,6 +20,21 @@ files. The existing state directory, lock, atomic write, failed-read behavior
 and ACL checks remain in place. Host proof covers overlapping completions,
 mixed poll costs, recovery and the existing lock and JSON contracts. Full
 surface re-pass deferred for this scoped controller change.
+
+**2026-12-06 #1452 native UCI fixture comparison.** An opt-in host test
+compares the replay provider's anonymous and canonical reads, absence versus
+zero, staged changes and failed-reload outcomes with a real UCI CLI in isolated
+configuration directories. A deliberately stale canonical read fails the
+comparison. A separate existing zone fixture and native libuci agree on a
+failed-reload reorder. Before and after every native invocation, a guarded
+wrapper refuses an ambient `/tmp/.uci/firewall`; a scratch marker detects even
+a read failure masked by the helper, and an exit check repeats the precondition.
+The fixture assumes a disposable host without concurrent UCI writers. Reload
+is stubbed in both comparisons. The whole-firewall comparison covers zone
+identity fields. The `-X show` check compares the first line consumed by the
+helper, with normalized section IDs. This evidence covers the opt-in host
+test. Binary provenance and the optional command are recorded in
+build-and-test.md. Full security-surface re-pass deferred.
 
 **2026-12-06 #1386 hosted runner update.** Host tests, the Chromium smoke,
 and the publish build use the Ubuntu 26.04 image. The two jshn setup steps
@@ -65,6 +79,60 @@ Host proof: filter fixtures cover three colliding long keys, a short lookalike,
 counts, input-order independence and the summary bound. Full surface re-pass
 is deferred because this delta does not alter a trust boundary.
 
+**2026-12-05 #1444 toggle rollback identity.** Mutating WAN toggles capture
+an operation-specific zone identity independently of the uninstall marker.
+They check it around forward staging and after commit; a detected pre-stage
+race aborts before writing, and a detected post-stage race aborts before commit.
+That identity-drift path retains staged state for operator review: the old
+ordinal may now refer to another zone, so a single matching delta cannot prove
+ownership. LuCI asks the operator to review pending firewall changes if the
+toggle reports an identity verification failure. The same preservation
+applies when rollback loses identity after staging, including a single
+matching runtime-ID delta. Existing option-scoped
+cleanup remains for other aborts. Post-commit
+races prevent compensation. On reload failure, rollback requires the original
+selector still to match, pins and rechecks its canonical section, and verifies
+the restored value before logging success. Unavailable identity leaves the
+forward operation unchanged and makes rollback ineligible. The generation,
+pending-change and option-scoped staging guards remain. Host zone and native
+libuci scratch cases with stubbed reload cover Enable and Disable, same-value
+LAN displacement, and ordinary rollback; the lock and replay tests cover
+existing generation and staging behavior. This is a scoped shell-helper delta;
+no installed-router proof was run. Separate UCI commands still leave a narrow
+race with non-cooperating privileged writers; a full surface pass is deferred.
+Independent final-head review remains required.
+
+**2026-12-05 #1433 off-mask equivalence.** A valid current off mask and saved
+baseline with the same numeric value retry reload without rewriting UCI, even
+when their raw forms differ. The marker remains bound to its original raw
+value and identity, and both post-reload reads must match the original current
+spelling. A no-write restore with an unset value requires a section listing to
+confirm absence before and after reload, including when the saved value is also
+unset. Host fixtures cover spelling and marker races, configured options whose
+reads fail before or after reload, invalid masks and different masks. Native libuci scratch tests under dash and BusyBox ash cover
+equivalent forms and an unreadable configured log option with stubbed reload.
+No installed-router proof was run; full surface pass remains deferred. Separate
+UCI commands retain the existing privileged-writer race.
+
+**2026-12-05 #1433 retained WAN baseline.** When Disable commits and reloads
+but marker removal fails, the reply reports the applied change and cleanup
+failure; an already-off retry reports no change. A mutating Enable refuses a
+matching-identity marker whose saved mask differs from the current off mask.
+Unset and numeric zero compare as the same mask, while the marker retains its
+raw value for restore.
+Uninstall likewise preserves an already-off differing mask and marker; an equal
+value still retries reload. Mutating Enable rereads the mask after identity
+capture, including when reusing a marker, so the snapshot guard uses that
+fresher value. The existing identity, pending-change, generation
+and post-reload checks remain in place. Static notices use the existing text
+sink. Host zone and view fixtures cover the failure, retry, equivalent masks and
+intervening committed mask edit. The rollback replay fixture now models the
+identity reads needed for marker retirement; all 57 observed traces and three
+mutation rejections passed TLC. A scratch native-libuci fixture with stubbed reload passed under
+dash and BusyBox ash. No installed-router proof was
+run. This is a scoped helper and notice review; full surface pass is deferred,
+and independent final-head review remains required.
+
 **2026-12-05 #1426 restore diagnostics.** The restore resolver asks for zone
 selection without formatting a candidate list. Both the snapshot and per-option
 lookups still run the same selection and freshness checks. Canonical validation,
@@ -77,6 +145,52 @@ fixture the median longest restore lock hold fell from 1.63 s to 0.57 s.
 An Enable contending with restore succeeded and preserved its fresh baseline
 in all three matched runs. Router timing remains unmeasured. This is a scoped
 shell-helper review.
+**2026-12-06 #1430 configured-file snapshot metadata.** The legacy file reader
+reports device, inode and byte size from its validated open descriptor. rpcd
+validates the bounded decimal header and publishes it only after a successful
+file read and filter, including an empty filtered sample. It carries no file
+path, does not change the ACL checks and needs no additional parse of the log
+array. Host ucode and rpcd fixtures cover byte size and identity, capped and
+uncapped replies, empty samples and metadata omission on failure. Installed
+router proof remains separate.
+
+**2026-12-06 #1438 configured-file retention.** The view compares decimal
+snapshot sizes per device/inode and starts a new in-memory incarnation only
+after observing a smaller size. It keeps per-incarnation offset high-water
+state so an intact-file lower-offset lookback cannot evict retained arrivals;
+buffer retention uses first-seen priority independently of paint order.
+Snapshot state retains identities referenced by bounded retained, recent, or
+cleared event histories plus eight spare identities. Offset high-water state retains referenced file incarnations plus eight
+spare incarnations; repeated and lower offsets refresh recency without lowering
+the maximum. Pruning scans event histories only when admitting cache entries. The review follow-up keeps up to two poll windows of observed identities during
+Pause and Resume so switching between the file and logd sources cannot
+immediately reinsert evicted rows. The legacy worker validates complete records
+as UTF-8 and rejects embedded NUL before syslog parsing or JSON serialization.
+The file limit, descriptor check and authorization path are unchanged. Pinned
+host ucode fixtures cover malformed records, valid Unicode and neighboring
+records after a rejection. Host view tests cover overlap at the full Pause
+limit and a reply arriving after Resume. Without a smaller observed size, a
+truncate followed by regrowth to the previous size or larger between polls
+cannot be distinguished from intact history. Host tests cover intact lookback,
+empty-snapshot shrink and regrowth, Clear identity, and
+same-incarnation appends. This is scoped browser buffer and legacy file metadata
+review; installed router proof remains separate.
+
+**2026-12-06 #1453 native file-to-view integration.** The targeted host
+fixture uses the pinned OpenWrt 24.10 ucode build and matching jshn pair to
+run the real configured-file worker, then the shipped rpcd filter, classifier,
+and reply merge, followed by the host-loaded LuCI view. Authorization, source
+resolution/supervision, and jsonfilter extraction are host stubs; they do not
+replace the worker, filter/classifier, reply decoration, or view. The full
+window plus intact wider lookback stays bounded; an observed empty shrink and
+regrowth retains the new offset-zero event at capacity. Dropping only the
+empty-shrink snapshot makes the same arrival drop out. The
+[native configured-file integration](build-and-test.md#native-configured-file-integration)
+instructions pin the source archive and invocation.
+With the existing cached runtime and jshn pair, both positive and negative
+sequences complete in under one second as an optional host integration check.
+A truncate followed by regrowth to the previous size or larger
+between polls remains undetectable.
 
 **2026-12-05 #1428 legacy file byte-limit reporting.** The bounded file child
 can report a successful partial sample. The supervisor rechecks the selected
@@ -1388,7 +1502,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
-| Shared adaptive poll cap | 2026-12-05 | Scoped source + host shell regressions | #1440 makes warm/hot recovery a record-time decision, bounded by the observed duration and the existing poll maximum. Planning clamps the retained cap to the current request. The adaptive state keeps its numeric fields and atomic write under the existing sibling-lock policy. Host tests cover repeated planning, retained legacy state, unequal in-flight limits and mixed requesters, including hot floor and failure retention. Arithmetic uses the validated effective limit and measured duration, with a separate zero-duration path. |
+| Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
 | Release pipeline — release assets and SDK secret mounts | 2026-12-02 | Scoped source + host tests + read-only API shape | #1398 rejects missing, malformed or wrong-repository pins before all three SDK secret mounts while preserving metadata fallback; #1399 rejects extra draft packages and compares the complete published package name/digest set after release publication and before feed deployment. Workflow helpers are selected from the immutable workflow revision. Host fixtures cover the three key paths, old-tag overlay, API failures, mismatches and publication branches. No live signing or deployment; full pass deferred. |
@@ -1404,13 +1518,17 @@ change. This scoped smoke review is not a full security audit.
 | Shell helpers and frontend — versioned baseline mismatch diagnostic | 2026-12-05 | Scoped delta + host proof | #1419: a valid v2 record and captured unique identity mismatch produce the distinct notice before UCI staging after a successful section listing confirms any failed optional reads are absent. Configured fields with failed reads, unsuccessful listings, unreadable records and ambiguous identity use the generic notice. Legacy and already-on paths retain their existing behavior. Static translated notices use the existing text-node sink. Host zone-baseline and view tests cover the outcomes; installed-router UI verification remains open. Full surface pass deferred for this diagnostic-only delta. |
 | Untrusted-input trace (log fields, PTR, URL hash, UCI) | 2026-10-01 | Full source + scoped fresh proof | Full source-to-sink trace across parser, view, chips, links, labels, caches and summaries. Host hostile-input checks passed; no new injection mechanism confirmed. Backend reply-size dependence remains an explicit limit. |
 | rpcd plugin + ACL scope | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1372: display-only UCI target overflow omits remaining suffixes and does not set `truncated`; that flag remains a rule-label cap. Host: `tests/fwlive-rules-map.test.js` `testRulesReplyByteBoundWithTargets`. No method, ACL, or session `log.read` change. The 2026-10-01 full input/output/method/tempfile/control review remains the baseline (matched real jshn on all three supported pins; #1059 resolver fixtures; 24.10 grant/all-six-deny/read-only and 25.12 read-only/all-six-deny; #1054 native `ubus -t 5`; #1053 GNU-timeout removal). Direct-helper residual retained. |
+| Shell helpers — WAN selection and identity reads | 2026-12-07 | Scoped source + host/native proof | #1437: Mutating Enable checks two independently read firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence; unsupported or inconsistent snapshots fall back to the existing resolver. Values stay data. Host tests exercise failed reads, changes between snapshots, fallback, absent fields and reorder guards; native libuci fixture measured unset Enable at 24 locked calls and bounds it at 48 for the related identity-verification change. No installed-router proof. Full surface pass deferred: no broader class finding or full-pass gate. |
 | Shell helpers — injection and quoting | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1371: a hot sample never holds a previous warm/hot limit above `FWLIVE_ADAPTIVE_HOT_FLOOR`. Host: `tests/fwlive-adaptive-cap.test.sh` characterization including `hot-hold-warm-then-hot` and `hot-p0-warm-prior-above`. Log/PTR/UCI values remain data; no new interpolation. The 2026-10-01 quoting/injection proof remains the baseline (guest jsonfilter fixtures, installed nft pipeline on 24.10/25.12, native `ubus -t 5` on `poll`). |
 | Lab firewall helper — ping-rule family identity | 2026-10-17 | Scoped source + host fixture | #1312 tightens the IPv4 add guard to `log prefix "fwlive-ping "`, preserving exact family identity. The stubbed helper regression checks a v6-only chain still inserts IPv4; no live-router nft run. No shipped app/ACL change. |
 | Developer tooling — AST-grep gate | 2026-10-01 | Full source + scoped fresh proof | Pinned CLI/version, rules, invocation and generated/source paths inspected; configured baseline gate passed. Dynamic identifier/call children also require source/harness review. |
 | Shell helpers — **file modes and lock ownership** | 2026-10-01 | Full source + scoped fresh proof | Fresh host mode/directory/symlink checks and installed 0600 unprivileged denial. #1066 now rejects existing non-regular paths before append/open; dash and BusyBox host fixtures preserve missing/regular lock behavior. Privileged replacement races still rely on the protected directory; adaptive nonregular lock rejection is safe but setup skip remains silent (#1068). |
+| WAN toggle reload rollback identity | 2026-12-05 | Scoped source + host and native libuci proof | #1444 binds compensation to the operation identity, requires the original selector and pinned canonical ID to remain consistent, and retains generation and staged-delta guards. Detected post-stage identity drift preserves staging for review. Failure and reorder are exercised with stubbed reload; non-cooperating UCI writes between checks remain a residual. No installed-router proof; full pass deferred. |
 | WAN logging lock wait and reload rollback | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1373: `restore_wan_zone_log` no longer forks `uci` for an unread `committed` value (which also clobbered the caller's global). Host: `tests/fwlive-logging.test.sh` restore stubs. Rollback remains option-scoped; lock/generation contract unchanged. The 2026-10-01 fault/race suites, TLC configurations, and artifact-only 24.10 held-lock proof remain the baseline. No installed ABA or scheduling-bound proof. |
 | Shell helpers — **uninstall baseline restore (`prerm`)** | 2026-10-01 | Full source + scoped fresh proof | Current hook/metadata matrix and fresh actual IPK/APK uninstall restoration on 24.10/25.12 passed; APK same-version reinstall preserves marker. PR #1114 preserves installed helpers through the manager transition; repaired same-version opkg reinstall passed twice on a disposable 24.10.8 guest with payload hashes, version and RPC checks. New APK transition proof remains unexecuted. |
 | Shell helpers — unreadable baseline in uninstall (`prerm`) | 2026-12-05 | Scoped delta + host proof | #1416: the extracted prerm and shipped helper under dash and BusyBox ash retain an unreadable regular marker, log the failure, release the lock, and exit successfully; the logger is captured by a test stub. Strict v2 parsing remains covered by host logging tests. No installed-router read-open failure was tested. Full surface pass deferred: this is a narrow open-failure handling change without evidence of a broader class gap. |
+| WAN baseline equivalent off masks | 2026-12-05 | Scoped host and native libuci proof | Equivalent off masks retry reload without rewriting; raw current and marker checks still gate retirement, and unset equivalence requires a confirming section read. No installed-router proof; full pass deferred. |
+| Shell helpers and frontend — retained WAN baseline | 2026-12-05 | Scoped source + host and native libuci proof | #1433: failed unlink is reported after applied Disable; stale differing off masks fail closed on Enable and uninstall, while equality keeps reload retry. Identity, pending-change, generation and post-reload gates remain. No installed-router proof; full pass deferred. |
 | Shell helpers — **disable baseline retirement** | 2026-10-05 | Scoped source + host coverage + installed 24.10.8 IPK smoke | Successful disable/reload, including already-disabled retries and raced commits, retires the marker only when the fwlive generation is unchanged and UCI reads successfully. Host cases cover cleanup success/failure, pending changes, generation mismatch, raced commit, operator mask edits during reload, the explicit drop sentinel, and the #1177 case where positional zone differs from caller-global `zone`. `scripts/qemu-logging-uninstall-smoke.sh` passed on a fresh OpenWrt 24.10.8 x86_64 QEMU guest with IPK `0.1.51-r1`: the existing enable → uninstall baseline restore passed with pre-existing `log=2`; the added cycle seeded explicit `log=0`, verified enable → disable cleared it and retired the marker, then operator `log=2` commit/reload → uninstall preserved that mask. APK runtime verification was not repeated for this delta; the 2026-10-01 installed IPK/APK evidence above remains historical and unchanged. No ACL or command-surface change. |
 | Shell helpers — **UCI commit scope and zone grammar** | 2026-10-01 | Full source + scoped fresh proof | Full source/host fixtures, current UCI grammar and named/anonymous identity rechecked. Installed artifact refuses foreign staging without committing or dropping it. Privileged package-wide commit race remains accepted. |
 | Release pipeline — secrets and key handling | 2026-10-01 | Full source + scoped fresh proof | Full source and both storage-format mode tests; full SDK usign/RSA validation plus three-line local signed feed staging with dummy keys. Native opkg/APK signatures and manifest hashes checked. No real keys or live publication. |
@@ -2888,6 +3006,18 @@ or publication trust boundary was introduced; the focused review checked the
 existing key ignores, pinned workflow actions, and secret wiring. Full
 security-surface re-pass deferred because the change adds only a host test and
 its evidence record. Independent review and CI belong to the PR record.
+
+### 2026-12-06 — WAN snapshot read and raced cleanup
+
+**Scope.** Mutating Enable validates a fresh log value against the captured WAN
+identity and confirms an empty read represents an absent option before saving
+or reusing its recovery marker. A failed unlink after a raced commit no longer
+suppresses the structured race response under shell errexit.
+
+**Evidence and boundary.** Host fixtures exercise fresh committed values,
+failed reads with and without a marker, unset values, and cleanup failure; the
+operation still cannot make separate UCI commands atomic against a direct
+noncooperating editor. The marker remains available when unlink fails.
 
 ### Rule target alias ownership (issue #1432)
 

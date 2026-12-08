@@ -459,3 +459,22 @@ well-justified tests and a clear record of what remains unproven.
 - [Contributing](contributing.md)
 - [Security model](security-model.md)
 - [Validation matrix](../validation-matrix.md)
+
+### Clear and source-switch retention
+
+The browser retains recent identities and Clear suppression separately for logd
+and configured-file events. Each source gets at most the larger of twice the row
+limit and `FETCH_LINES_MAX` identities in each history. Clear also includes the
+current, last-painted, and paused rows, giving those rows priority within that
+bound. Older identities can eventually leave the histories; Clear is not a
+permanent record of every event. File metadata and high-water offsets are pinned
+while retained identities refer to them, with at most eight additional unpinned
+entries per cache. File truncation is recognized when a same-identity snapshot
+shrinks; a lower offset alone may be a wider lookback.
+
+Source identities are distinct: logd has its own ID and millisecond timestamp,
+while file rows use file identity, offset, and second-resolution timestamps. A
+single event visible through both sources can consequently appear twice after a
+source switch. Matching approximately would risk hiding distinct events. The
+Clear view tests exercise bounded source histories, repeated Clear, file
+lookback and appends, and frozen rows after history churn.

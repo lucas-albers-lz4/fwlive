@@ -63,6 +63,36 @@ heading anchors against a GitHub-style slugger.
 The criteria for deciding what to test and which environment to use are in
 [`test-approach.md`](test-approach.md).
 
+## Native configured-file integration
+
+The optional host test follows an OpenWrt 24.10 configured file through the
+native ucode worker, the shipped RPC filter and reply, and the LuCI view.
+It covers wider lookback in an intact file and an observed shrink followed by
+a new event at a full row limit. Authorization and source resolution are
+supplied by the fixture, along with a stub for `jsonfilter` extraction.
+
+Use the 24.10 SDK source archive `ucode-2025.07.18~3f64c808.tar.zst` from the
+SDK download cache. From the repository root, point `ucode_archive` at that
+file. The build uses CMake, a C compiler, `pkg-config`, and json-c headers.
+The test also uses Node.js, Python 3, BusyBox and matched jshn.
+
+```sh
+ucode_archive=/absolute/path/to/ucode-2025.07.18~3f64c808.tar.zst
+printf '%s  %s\n' 55fbff7c527e1fadbda2e038636f39419649841ee63a5f3cdb50b9714b13420c "$ucode_archive" | sha256sum -c -
+ucode_host=$(mktemp -d)
+tar -xf "$ucode_archive" -C "$ucode_host"
+cmake -S "$ucode_host/ucode-2025.07.18~3f64c808" -B "$ucode_host/build" \
+  -DCMAKE_BUILD_TYPE=Release -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+  -DULOOP_SUPPORT=OFF -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
+cmake --build "$ucode_host/build" --target ucode fs_lib -j2
+./scripts/install-host-jshn.sh --release 24.10
+FWLIVE_UCODE="$ucode_host/build/ucode" FWLIVE_UCODE_LIB="$ucode_host/build" \
+  node tests/fwlive-native-file-rpc-view.test.js
+```
+
+Reuse the build directory for subsequent runs. Set `FWLIVE_JSHN_PREFIX` if
+the matched jshn installations use a custom prefix.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
@@ -127,6 +157,50 @@ as a separate invocation after the default model suite:
 Set `FWLIVE_ROLLBACK_TRACE_DIAGNOSTICS_DIR=/path/to/diagnostics` to retain its
 raw observations, projection output, generated replay `.cfg` files, and nested
 TLC stdout. Temporary TLC state files are still removed at exit.
+
+An opt-in native UCI comparison checks selected replay-provider observations
+against a real libuci CLI in temporary configuration directories. It compares
+anonymous and canonical reads, absent and explicit-zero values, staged and
+reverted changes, ordinary failed-reload restoration, and one committed
+reorder during a failed reload. It also confirms that the old missing
+canonical-read handler fails the comparison. It uses the existing zone fixture
+for the reorder comparison; it does not run TLC or a firewall reload.
+
+```sh
+FWLIVE_NATIVE_UCI=/absolute/path/to/uci python3 tests/fwlive-rollback-native-uci.test.py
+```
+
+For reproducible host evidence, one tested build uses OpenWrt UCI commit
+`74f6277aabffc943d026f406df57c22595134c42`. In a disposable directory with
+Git and a C compiler, its CLI can be built without libubox as follows:
+
+```sh
+git clone https://git.openwrt.org/project/uci.git uci-src
+git -C uci-src checkout --detach 74f6277aabffc943d026f406df57c22595134c42
+touch uci-src/uci_config.h
+cc -O2 -std=gnu99 -DUCI_PREFIX='"/usr"' -Iuci-src \
+  uci-src/cli.c uci-src/libuci.c uci-src/file.c uci-src/util.c \
+  uci-src/delta.c uci-src/parse.c -o uci
+FWLIVE_NATIVE_UCI="$PWD/uci" python3 /absolute/path/to/fwlive/tests/fwlive-rollback-native-uci.test.py
+```
+
+On the development x86-64 host this build's CLI SHA-256 was
+`fcd3d2e91e5ebbabd60f585a13a05808b180277c88d2137b1bb9cb48e313dc7b`;
+the guarded comparison took 3.68 seconds. Binary hashes depend on compiler
+and host.
+The check requires Bash, dash, Python, `flock` and the supplied CLI, and bounds
+each subprocess to 30 seconds. The per-PR replay continues to use its existing
+fixtures. This opt-in comparison normalizes canonical IDs and checks the first
+`-X show` line consumed by the production helper. Its scope is the listed
+behaviors on the tested host CLI.
+
+Use the pinned stock CLI on a disposable host without concurrent UCI writers
+or `/tmp/.uci/firewall`. Stock libuci still searches its default delta path
+when `-t` changes the save directory.
+The comparison checks the default delta path before and after every native CLI
+invocation and at exit. A scratch marker makes a detected violation fail even
+when the helper masks a failed read. Its own config and deltas live in scratch
+directories. The absence checks sample the host path at command boundaries.
 
 The **formal TLC** Actions workflow runs on pull requests and pushes to
 `master`/`main`, and remains available through `workflow_dispatch`. Its

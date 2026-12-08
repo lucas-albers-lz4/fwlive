@@ -671,7 +671,9 @@ function testLegacyFileByteLimitStatus() {
 		const source = fs.readFileSync(plugin, 'utf8');
 		assert.match(source, /^LEGACY_POLL_SERIES=$/m);
 		fs.writeFileSync(plugin, source.replace(/^LEGACY_POLL_SERIES=$/m, 'LEGACY_POLL_SERIES=24.10'));
-		const raw = '{"log":[{"msg":"file row"}]}';
+		const fileSnapshot = { id: '8:1:9007199254740992', size: '9007199254740993' };
+		const raw = '{"file_snapshot":' + JSON.stringify(fileSnapshot) +
+			',\n"log":[{"msg":"file row"}]}';
 		makeStub(work, 'ucode', [
 			'#!/bin/sh',
 			'cat >/dev/null',
@@ -679,17 +681,17 @@ function testLegacyFileByteLimitStatus() {
 			"	printf '%s' " + shellQuote('{"addresses":["50"]}'),
 			'	exit 3',
 			'fi',
-			"printf '%s' " + shellQuote(raw),
+			'printf "%s" "$FWLIVE_TEST_FILE_RAW"',
 			'exit "$FWLIVE_TEST_FILE_RC"',
 			''
 		].join('\n'));
 		makeStub(libexec, 'fwlive-log-filter.sh', [
 			'#!/bin/sh',
-			'[ "$(cat)" = ' + shellQuote(raw) + ' ] || exit 1',
-			"printf '%s' " + shellQuote('{"log":[{"msg":"file row"}],"messages_received":1}'),
+			'[ "$(cat)" = "$FWLIVE_TEST_FILE_RAW" ] || exit 1',
+			'printf "%s" "$FWLIVE_TEST_FILTERED_RAW"',
 			''
 		].join('\n'));
-		const poll = (adaptive, status) => JSON.parse(child.execFileSync(
+		const poll = (adaptive, status, fileRaw = raw, filtered = [{ msg: 'file row' }]) => JSON.parse(child.execFileSync(
 			'/bin/dash', [plugin, 'call', 'poll'], {
 				encoding: 'utf8',
 				input: '{}',
@@ -699,7 +701,10 @@ function testLegacyFileByteLimitStatus() {
 					FWLIVE_ADAPTIVE: adaptive,
 					FWLIVE_ADAPTIVE_STATE_FILE: path.join(work, 'state'),
 					FWLIVE_ADAPTIVE_OFF_FILE: path.join(work, 'off-marker'),
-					FWLIVE_TEST_FILE_RC: status
+					FWLIVE_TEST_FILE_RC: status,
+					FWLIVE_TEST_FILE_RAW: fileRaw,
+					FWLIVE_TEST_FILTERED_RAW: filtered === null ? '' :
+						JSON.stringify({ log: filtered, messages_received: 1 })
 				}
 			}
 		));
@@ -708,14 +713,26 @@ function testLegacyFileByteLimitStatus() {
 			assert.equal(capped.messages_received, 1);
 			assert.equal(capped.truncated, 1);
 			assert.equal(capped.file_byte_limited, 1);
+			assert.deepEqual(capped.file_snapshot, fileSnapshot);
 			assert.equal(capped.error, undefined);
 			const short = poll(adaptive, '0');
 			assert.equal(short.file_byte_limited, undefined);
+			assert.deepEqual(short.file_snapshot, fileSnapshot);
 			assert.equal(short.truncated, adaptive === '1' ? 0 : undefined);
 			const failed = poll(adaptive, '1');
 			assert.equal(failed.error, 'log_read_failed');
 			assert.equal(failed.file_byte_limited, undefined);
+			assert.equal(failed.file_snapshot, undefined);
 			assert.deepEqual(failed.log, []);
+			const empty = poll(adaptive, '0', raw, []);
+			assert.deepEqual(empty.log, []);
+			assert.deepEqual(empty.file_snapshot, fileSnapshot);
+			const malformed = poll(adaptive, '0', raw.replace(fileSnapshot.id, '8:1:2:3'));
+			assert.equal(malformed.file_snapshot, undefined);
+			assert.equal(malformed.error, undefined);
+			const filterError = poll(adaptive, '0', raw, null);
+			assert.equal(filterError.error, 'filter_empty');
+			assert.equal(filterError.file_snapshot, undefined);
 		}
 	} finally {
 		fs.rmSync(work, { recursive: true, force: true });

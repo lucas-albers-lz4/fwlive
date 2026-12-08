@@ -1077,31 +1077,38 @@ drive_toggle() {
 				[ "$mode" != drop_show_fail ] || return 1
 				printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
 				;;
-			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgWAN0')
-				printf 'firewall.cfgWAN0=zone\n'
+			'-q show firewall.cfgabcdef')
+				printf "firewall.cfgabcdef=zone\nfirewall.cfgabcdef.name='wan'\n"
+				[ -z "$CURRENT_LOG" ] || printf "firewall.cfgabcdef.log='%s'\n" "$CURRENT_LOG"
+				;;
+			'-q get firewall.cfgabcdef.log')
+				[ -z "$CURRENT_LOG" ] || printf '%s\n' "$CURRENT_LOG"
+				;;
+			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabcdef')
+				printf 'firewall.cfgabcdef=zone\n'
 				;;
 			'-q get firewall.@zone[0]')
 				printf 'zone\n'
 				;;
-			'-q get firewall.cfgWAN0')
+			'-q get firewall.cfgabcdef')
 				printf 'zone\n'
 				;;
 			'-q get firewall.@zone[0].name')
 				printf 'wan\n'
 				;;
-			'-q get firewall.cfgWAN0.name')
+			'-q get firewall.cfgabcdef.name')
 				printf 'wan\n'
 				;;
 			'-q get firewall.@zone[0].log')
 				if [ "$mode" = verify_mismatch ]; then
-					# Decision read (1st) returns the real current value so the
-					# toggle computes a change; the post-commit verify read
-					# (2nd+) returns a mismatching value to drive the warning.
+					# Enable reads again during snapshot; only the later
+					# post-commit read should simulate a conflicting writer.
 					_rc=0
 					[ -f "$READ_FILE" ] && _rc=$(cat "$READ_FILE" 2>/dev/null || printf '0')
 					_rc=$((_rc + 1))
 					printf '%s\n' "$_rc" > "$READ_FILE"
-					if [ "$_rc" -ge 2 ]; then
+					_mismatch_at=2
+					if [ "$_rc" -ge "$_mismatch_at" ]; then
 						printf '9\n'
 					else
 						printf '%s\n' "$FWLIVE_CURRENT_LOG"
@@ -1110,14 +1117,14 @@ drive_toggle() {
 					printf '%s\n' "$CURRENT_LOG"
 				fi
 				;;
-			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*)
+			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*|'set firewall.cfgabcdef.log='*|'-q set firewall.cfgabcdef.log='*)
 				[ "$mode" = uci_set_fail ] && return 1
 				[ "$mode" = rollback_uci_set_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				STAGED_LOG="${2#*=}"
 				[ "${2:-}" = set ] && STAGED_LOG="${3#*=}"
 				STAGED_PENDING=1
 				;;
-			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log')
+			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log'|'delete firewall.cfgabcdef.log'|'-q delete firewall.cfgabcdef.log')
 				[ "$mode" = uci_delete_fail ] && return 1
 				[ "$mode" = rollback_uci_delete_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				if [ -z "$CURRENT_LOG" ]; then
@@ -1144,7 +1151,7 @@ drive_toggle() {
 				CURRENT_LOG="$STAGED_LOG"
 				STAGED_PENDING=0
 				;;
-			'-q revert firewall.@zone[0].log')
+			'-q revert firewall.@zone[0].log'|'-q revert firewall.cfgabcdef.log')
 				[ "$mode" != commit_fail_revert ] || return 1
 				REVERTED=1
 				STAGED_LOG='__unset__'
@@ -1413,6 +1420,7 @@ case "$OUT" in
 esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "zero cleanup sentinel must not retire baseline"
 ok "baseline retirement requires the explicit sentinel value 1"
+rm -f "$WAN_LOG_BASELINE_FILE"
 
 FWLIVE_CURRENT_LOG=''
 drive_toggle enable late_foreign
@@ -1526,7 +1534,7 @@ esac
 ok "#1221 same-option del_list delta is preserved"
 
 seed_toggle_baseline
-FWLIVE_CURRENT_LOG=''
+FWLIVE_CURRENT_LOG='2'
 drive_toggle enable verify_mismatch
 case "$OUT" in
 	*'"ok":false'*'"changed":false'*'"error":"firewall_commit_raced"'*) ;;
@@ -1534,7 +1542,7 @@ case "$OUT" in
 esac
 [ "$UCI_COMMITS" -eq 1 ] || die "#191 enable/verify-mismatch: expected exactly one commit, got $UCI_COMMITS"
 [ "$RELOADS" -eq 1 ] || die "#191 enable/verify-mismatch: raced commit must still reload, got $RELOADS"
-[ "$STAGED_LOG" = '1' ] || die "#191 enable/verify-mismatch: expected log=1 staged, got '$STAGED_LOG'"
+[ "$STAGED_LOG" = '3' ] || die "#191 enable/verify-mismatch: expected log=3 staged, got '$STAGED_LOG'"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "#191 enable/verify-mismatch: raced commit must preserve baseline"
 wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "#191 enable/verify-mismatch: marker malformed"
 [ "$WAN_LOG_BASELINE_VALUE" = 2 ] || die "#191 enable/verify-mismatch: raced commit changed baseline"
@@ -1767,7 +1775,16 @@ uci() {
 	esac
 	case "$1 $2" in
 		'-q show')
-			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
+			case "$3" in
+				firewall)
+					printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
+					;;
+				firewall.cfgWAN0)
+					printf "firewall.cfgWAN0=zone\nfirewall.cfgWAN0.name='wan'\n"
+					[ -z "$WAN_ZONE_LOG" ] || printf "firewall.cfgWAN0.log='%s'\n" "$WAN_ZONE_LOG"
+					;;
+				*) return 1 ;;
+			esac
 			;;
 		'-q -X')
 			if [ "$3" = show ] && { [ "$4" = 'firewall.@zone[0]' ] || [ "$4" = 'firewall.cfgWAN0' ]; }; then
@@ -1784,6 +1801,7 @@ uci() {
 			elif [ "$3" = 'firewall.@zone[0].device' ] || [ "$3" = 'firewall.cfgWAN0.device' ]; then
 				printf '%s' "$WAN_ZONE_DEVICE"
 			elif [ "$3" = 'firewall.@zone[0].log' ] || [ "$3" = 'firewall.cfgWAN0.log' ]; then
+				[ -n "$WAN_ZONE_LOG" ] || return 1
 				printf '%s' "$WAN_ZONE_LOG"
 			fi
 			;;
@@ -1840,7 +1858,10 @@ baseline_record=$(cat "$WAN_LOG_BASELINE_FILE")
 [ "$WAN_LOG_BASELINE_DEVICE" = 'ppp+' ] || die "baseline must preserve wildcard device binding"
 
 WAN_ZONE_LOG='2'
-maybe_snapshot_wan_log_baseline '@zone[0]' || die "second snapshot call failed"
+_snapshot_test_rc=0
+maybe_snapshot_wan_log_baseline '@zone[0]' || _snapshot_test_rc=$?
+[ "$_snapshot_test_rc" = 4 ] || die "changed off-mask must reject a stale baseline"
+maybe_snapshot_wan_log_baseline '@zone[0]' 2 || die "explicit already-on snapshot call failed"
 [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$baseline_record" ] \
 	|| die "baseline must not be overwritten by a second snapshot"
 
@@ -2114,7 +2135,11 @@ uci() {
 		'-q get firewall.@zone[0].name')
 			printf 'wan\n'
 			;;
-		'-q get firewall.@zone[0].log')
+		'-q show firewall.cfg03dc81')
+			printf "firewall.cfg03dc81=zone\nfirewall.cfg03dc81.name='wan'\n"
+			[ -z "$CURRENT_LOG" ] || printf "firewall.cfg03dc81.log='%s'\n" "$CURRENT_LOG"
+			;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfg03dc81.log')
 			printf '%s' "$CURRENT_LOG"
 			;;
 		'-q get firewall.cfg03dc81')
