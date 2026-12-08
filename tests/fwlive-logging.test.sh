@@ -1117,14 +1117,14 @@ drive_toggle() {
 					printf '%s\n' "$CURRENT_LOG"
 				fi
 				;;
-			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*)
+			'set firewall.@zone[0].log='*|'-q set firewall.@zone[0].log='*|'set firewall.cfgabcdef.log='*|'-q set firewall.cfgabcdef.log='*)
 				[ "$mode" = uci_set_fail ] && return 1
 				[ "$mode" = rollback_uci_set_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				STAGED_LOG="${2#*=}"
 				[ "${2:-}" = set ] && STAGED_LOG="${3#*=}"
 				STAGED_PENDING=1
 				;;
-			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log')
+			'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log'|'delete firewall.cfgabcdef.log'|'-q delete firewall.cfgabcdef.log')
 				[ "$mode" = uci_delete_fail ] && return 1
 				[ "$mode" = rollback_uci_delete_fail ] && [ "$UCI_COMMITS" -ge 1 ] && return 1
 				if [ -z "$CURRENT_LOG" ]; then
@@ -1151,7 +1151,7 @@ drive_toggle() {
 				CURRENT_LOG="$STAGED_LOG"
 				STAGED_PENDING=0
 				;;
-			'-q revert firewall.@zone[0].log')
+			'-q revert firewall.@zone[0].log'|'-q revert firewall.cfgabcdef.log')
 				[ "$mode" != commit_fail_revert ] || return 1
 				REVERTED=1
 				STAGED_LOG='__unset__'

@@ -484,6 +484,8 @@ logger() { printf '%s\n' "$*" >> "$dir/logger"; }
 # zone = wan (first zone section)
 find_wan_zone_section() { printf 'wan'; }
 wan_zone_log_value() { cat "$COMMIT_FILE" 2>/dev/null || true; }
+# Part C isolates revision/value policy; identity is exercised by zone tests.
+wan_log_operation_rollback_id() { printf 'wan'; }
 zone_json='{"zone":"wan"}'
 reload_and_report_wan_log wan "$previous" "$committed" fail-msg success-msg "$zone_json" "$generation" > "$dir/json" 2>&1
 cat "$COMMIT_FILE" 2>/dev/null || true
