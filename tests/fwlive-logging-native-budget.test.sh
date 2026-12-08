@@ -62,8 +62,7 @@ if [ "${1-}" = empty ]; then
 fi
 case "$result" in *'"ok":true'*'"changed":true'*) ;; *) echo "FAIL: $result" >&2; exit 1 ;; esac
 calls=$(wc -l <"$WORK/calls")
-# The commit gate verifies an apparently unset log option with two coherent
-# firewall/section views and checks failed identity fields before staging.
-# On the bounded WAN snapshot path those guards add five calls to 48.
-[ "$calls" -le 53 ] || { echo "FAIL: ${1:-unset} Enable used $calls locked UCI calls (limit 53)" >&2; exit 1; }
+# The commit gate and pinned operation identity add bounded reads to the
+# whole-firewall WAN snapshot path. The quoted 32-LAN fixture measures 67.
+[ "$calls" -le 68 ] || { echo "FAIL: ${1:-unset} Enable used $calls locked UCI calls (limit 68)" >&2; exit 1; }
 echo "native ${1:-unset} Enable: $calls locked UCI calls"

@@ -151,10 +151,13 @@ The rpcd plugin runs as **root**. Its entire input surface is:
 reply is `backend: "unknown"` with `error: "no_backend"`. There is no
 `iptables-save` fallback.
 
-The `uci set` touches only bit 0 of the WAN zone `log` value, and UCI is rolled
-back if the firewall reload fails. Before `uci set` / commit, the toggle refuses
-when `uci changes firewall` is non-empty (`firewall_changes_pending`) so a
-package-wide commit cannot publish unrelated staged deltas
+The `uci set` touches only bit 0 of the WAN zone `log` value. After a failed
+firewall reload, the helper rolls UCI back only when it can revalidate the
+selected zone identity, committed mask, and fwlive generation; otherwise it
+preserves any existing recovery marker and reports the failure. Before writing
+UCI, the toggle refuses when `uci changes firewall` is non-empty
+(`firewall_changes_pending`) so a package-wide commit cannot publish unrelated
+staged deltas
 ([#168](https://github.com/lucas-albers-lz4/fwlive/issues/168)).
 `uci commit firewall` remains package-wide. Two privileged writers can still
 publish each other's already-staged changes in a race ([#191](https://github.com/lucas-albers-lz4/fwlive/issues/191)

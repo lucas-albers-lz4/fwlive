@@ -567,13 +567,13 @@ uci() {
 			[ -f "$RACE_CURRENT" ] || return 1
 			cat "$RACE_CURRENT"
 			;;
-		'set firewall.@zone[0].log='*)
+		'set firewall.@zone[0].log='*|'set firewall.cfgabc123.log='*)
 			printf '%s' "${2#*=}" > "$RACE_STAGE"
 			;;
-		'-q set firewall.@zone[0].log='*)
+		'-q set firewall.@zone[0].log='*|'-q set firewall.cfgabc123.log='*)
 			printf '%s' "${3#*=}" > "$RACE_STAGE"
 			;;
-		'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log')
+		'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log'|'delete firewall.cfgabc123.log'|'-q delete firewall.cfgabc123.log')
 			printf '%s' __unset__ > "$RACE_STAGE"
 			;;
 		'commit firewall')
@@ -592,7 +592,7 @@ uci() {
 			fi
 			rm -f "$RACE_STAGE"
 			;;
-		'-q revert firewall.@zone[0].log') rm -f "$RACE_STAGE" ;;
+		'-q revert firewall.@zone[0].log'|'-q revert firewall.cfgabc123.log') rm -f "$RACE_STAGE" ;;
 		*) return 0 ;;
 	esac
 	return 0

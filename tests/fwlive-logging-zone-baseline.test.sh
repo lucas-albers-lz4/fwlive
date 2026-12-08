@@ -68,9 +68,10 @@ fixture_selector() {
 fixture_cfg_id() {
 	local logical="$1"
 	local index="$2"
-	local value="${ZONE_LOG[$logical]}"
-	[ -n "$value" ] || value=unset
-	printf 'cfg_%s_%s_%s' "$logical" "$index" "$value"
+	# Native libuci keeps an anonymous id across option writes, but changes
+	# its generated id when sections are reordered. Keep the stub's ids in
+	# libuci's hexadecimal form so the fast section scanner is exercised.
+	printf 'cfg%08x' "$((index + 1))"
 }
 
 fixture_resolve_section() {
@@ -191,8 +192,12 @@ uci() {
 				rm -f "$REORDER_TRIGGER"
 			fi
 			logical=$(fixture_resolve_section "$section") || return 1
-			index=$(fixture_index "$logical") || return 1
-			cfg=$(fixture_cfg_id "$logical" "$index")
+			if [ "$ANONYMOUS" = 1 ]; then
+				index=$(fixture_index "$logical") || return 1
+				cfg=$(fixture_cfg_id "$logical" "$index")
+			else
+				cfg="${ZONE_SECTION_ID[$logical]}"
+			fi
 			printf 'firewall.%s=zone\n' "$cfg"
 			return 0
 			;;
@@ -381,7 +386,8 @@ esac
 [ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 3 ] || die "forward identity race changed a zone"
 [ "$COMMIT_COUNT" = 0 ] || die "post-stage identity race must not commit"
 [ "$STAGED" = 1 ] || die "post-stage identity race discarded the single exact staged delta"
-[ "$STAGED_SECTION" = '@zone[0]' ] && [ "$STAGED_LOG" = 3 ] || die "post-stage identity race changed staged data"
+[ "$STAGED_SECTION" = "$(fixture_cfg_id wan 0)" ] && [ "$STAGED_LOG" = 3 ] \
+	|| die "post-stage identity race changed staged data"
 grep -q 'inspect firewall staged changes' "$WORK/rollback.log" || die "preserved stage lacks review diagnostic"
 if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "forward identity race claimed rollback"; fi
 
