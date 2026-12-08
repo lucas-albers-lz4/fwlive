@@ -518,6 +518,91 @@ for marker_state in absent present; do
 done
 ok "enable refuses failed fresh reads for absent and existing markers"
 
+# Failed log reads cannot be mistaken for an already-disabled option.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=3
+FAIL_GET_OPTION=log
+FAIL_SECTION_SHOW=1
+before_generation=$(cat "$FWLIVE_WAN_LOG_GENERATION_FILE" 2>/dev/null || true)
+disable_wan_logging >"$WORK/disable.out"
+case "$(cat "$WORK/disable.out")" in
+	*'"error":"wan_zone_identity_changed"'*) ;;
+	*) die "unreadable disable did not report verification failure: $(cat "$WORK/disable.out")" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 3 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 0 ] \
+	&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "unreadable disable changed state"
+[ "$(cat "$FWLIVE_WAN_LOG_GENERATION_FILE" 2>/dev/null || true)" = "$before_generation" ] || die "unreadable disable advanced generation"
+# A failed initial get is recoverable when both pinned section views agree.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=3
+printf '0\n' >"$WORK/disable-read-count"
+wan_zone_log_value() {
+	read_count=$(cat "$WORK/disable-read-count")
+	printf '%s\n' "$((read_count + 1))" >"$WORK/disable-read-count"
+	[ "$read_count" -eq 0 ] || uci -q get "firewall.$1.log" || true
+}
+disable_wan_logging >"$WORK/disable.out"
+eval "$original_read_function"
+case "$(cat "$WORK/disable.out")" in
+	*'"ok":true,"changed":true'*) ;;
+	*) die "coherent section read failed to recover disable: $(cat "$WORK/disable.out")" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 1 ] && [ ! -f "$WAN_LOG_BASELINE_FILE" ] \
+	|| die "alternate read did not disable and retire baseline"
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=''
+disable_wan_logging >"$WORK/disable.out"
+case "$(cat "$WORK/disable.out")" in
+	*'"ok":true,"changed":false'*) ;;
+	*) die "verified unset disable failed: $(cat "$WORK/disable.out")" ;;
+esac
+ok "disable rejects unreadable log, uses coherent alternate read and accepts verified unset"
+
+# An omitted expected mask cannot silently disable the commit gate.
+reset_anonymous 'wan lan'
+find_wan_zone_section_state
+zone="$WAN_ZONE_FOUND"
+before_generation=$(cat "$FWLIVE_WAN_LOG_GENERATION_FILE" 2>/dev/null || true)
+if commit_wan_log_change "$zone" '"wan"' 3 >"$WORK/gate.out"; then
+	die "commit gate accepted an omitted expected mask"
+fi
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "$STAGED" = 0 ] && [ "$COMMIT_COUNT" = 0 ] \
+	&& [ "$(cat "$FWLIVE_WAN_LOG_GENERATION_FILE" 2>/dev/null || true)" = "$before_generation" ] \
+	|| die "omitted expected mask changed state"
+
+# An independently committed mask immediately before the gate cannot be
+# overwritten by a target computed from the earlier mask.
+original_commit_function=$(declare -f commit_wan_log_change)
+eval "$(declare -f commit_wan_log_change | sed '1s/commit_wan_log_change/original_commit_wan_log_change/')"
+for action in enable disable; do
+	reset_anonymous 'wan lan'
+	if [ "$action" = disable ]; then
+		ZONE_LOG[wan]=2
+		seed_baseline
+		ZONE_LOG[wan]=3
+	else
+		ZONE_LOG[wan]=2
+	fi
+	commit_wan_log_change() {
+		ZONE_LOG[wan]=4
+		original_commit_wan_log_change "$@"
+	}
+	"${action}_wan_logging" >"$WORK/gate.out"
+	case "$(cat "$WORK/gate.out")" in
+		*'"error":"wan_zone_identity_changed"'*) ;;
+		*) die "$action accepted a changed pre-stage mask: $(cat "$WORK/gate.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = 4 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 0 ] \
+		&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "$action gate did not preserve state"
+done
+eval "$original_commit_function"
+unset -f original_commit_wan_log_change
+ok "toggle refuses a committed mask change before staging"
+
 # Under errexit, unlink failure must not suppress the raced-commit JSON.
 (
 	set -e

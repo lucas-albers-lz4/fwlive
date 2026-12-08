@@ -621,7 +621,7 @@ logger() { printf '%s\n' "$*" >> "$dir/logger"; }
 if [ "$role" = later ]; then
 	acquire_wan_log_lock || exit 10
 	_before=$(wan_log_generation_read) || exit 11
-	if commit_wan_log_change '@zone[0]' '{"zone":"wan"}' ''; then
+	if commit_wan_log_change '@zone[0]' '{"zone":"wan"}' '' '@zone[0]' '' 1; then
 		_rc=0
 	else
 		_rc=$?

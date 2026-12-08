@@ -1107,7 +1107,7 @@ drive_toggle() {
 					[ -f "$READ_FILE" ] && _rc=$(cat "$READ_FILE" 2>/dev/null || printf '0')
 					_rc=$((_rc + 1))
 					printf '%s\n' "$_rc" > "$READ_FILE"
-					_mismatch_at=2
+					_mismatch_at=3
 					if [ "$_rc" -ge "$_mismatch_at" ]; then
 						printf '9\n'
 					else
