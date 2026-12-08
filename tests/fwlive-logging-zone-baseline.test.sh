@@ -205,10 +205,6 @@ uci() {
 			[ -z "${ZONE_NETWORK[$logical]}" ] || printf "firewall.%s.network='%s'\n" "$section" "${ZONE_NETWORK[$logical]}"
 			[ -z "${ZONE_DEVICE[$logical]}" ] || printf "firewall.%s.device='%s'\n" "$section" "${ZONE_DEVICE[$logical]}"
 			[ -z "${ZONE_LOG[$logical]}" ] || printf "firewall.%s.log='%s'\n" "$section" "${ZONE_LOG[$logical]}"
-			# Exercise failed per-option reads through the conservative fallback.
-			case "$FAIL_GET_OPTION" in
-				name|network|device|log) printf "firewall.%s.note='can'\\''t'\n" "$section" ;;
-			esac
 			return 0
 			;;
 		'-q get firewall.'*)
@@ -986,9 +982,6 @@ uci() {
 			done
 			printf "firewall.@zone[24]=zone\nfirewall.@zone[24].name='internet'\nfirewall.@zone[24].network='wan' 'wan6'\n"
 			;;
-		'-q show firewall.@zone[24]')
-			[ ! -e "$WORK/fail-candidate-show" ] || return 1
-			printf "firewall.cfg123abc=zone\nfirewall.cfg123abc.name='internet'\nfirewall.cfg123abc.network='wan' 'wan6'\n" ;;
 		'-q get firewall.@zone[24]') printf 'zone\n' ;;
 		'-q get firewall.@zone[24].name') printf 'internet\n' ;;
 		'-q get firewall.@zone[24].network') printf 'wan wan6\n' ;;
@@ -998,13 +991,7 @@ uci() {
 find_wan_zone_section_state
 [ "$WAN_ZONE_FOUND" = '@zone[24]' ] || die "large scan did not select the WAN zone"
 wan_log_zone_name_unique internet || die "large scan rejected a unique name"
-[ "$(wc -l <"$CALL_FILE")" -eq 3 ] || die "large scan exceeded three UCI calls"
-: >"$CALL_FILE"
-touch "$WORK/fail-candidate-show"
-find_wan_zone_section_state selection_only
-[ "$WAN_ZONE_FOUND" = '@zone[24]' ] || die "failed section read did not fall back"
-[ "$(wc -l <"$CALL_FILE")" -eq 5 ] || die "failed section read did not use bounded fallback"
-rm -f "$WORK/fail-candidate-show"
+[ "$(wc -l <"$CALL_FILE")" -eq 5 ] || die "large scan exceeded five UCI calls"
 # Shell-escaped values and line-spanning values must not be decoded by the
 # fast path; the existing per-option UCI path handles them instead.
 if wan_log_scan_firewall "firewall.foo=zone
@@ -1017,7 +1004,7 @@ firewall.bar=zone
 b'"; then
 	die "scan accepted a line-spanning UCI value"
 fi
-ok "25-zone selection and uniqueness use three UCI calls; failed reads and unsafe encodings fall back"
+ok "25-zone selection and uniqueness use five UCI calls; unsafe encodings fall back"
 
 # The selector can move to a different zone between enumeration and the
 # fresh candidate reads. A second enumeration must select the new ordinal.
@@ -1059,24 +1046,6 @@ if wan_log_scan_section wan "firewall.wan=zone
 firewall.wan.name='a'\\''b'"; then die "ambiguous quote accepted"; fi
 ok "section parser validates identity, lists and ambiguous output"
 
-# Coherent identity read: missing fields are established by the successful
-# section listing, and no per-option reads are needed for the common format.
-: >"$CALL_FILE"
-uci() {
-	printf '%s\n' "$*" >>"$CALL_FILE"
-	case "$*" in
-		'-q show firewall.wan') printf "firewall.wan=zone\nfirewall.wan.name='wan'\nfirewall.wan.network='wan'\n" ;;
-		'-q show firewall') printf "firewall.wan=zone\nfirewall.wan.name='wan'\nfirewall.wan.network='wan'\n" ;;
-		*) return 1 ;;
-	esac
-}
-wan_log_zone_identity_capture wan || die "coherent identity read failed"
-[ "$WAN_LOG_ZONE_IDENTITY_NAME" = wan ] && [ "$WAN_LOG_ZONE_IDENTITY_NETWORK" = wan ] \
-	&& [ -z "$WAN_LOG_ZONE_IDENTITY_DEVICE" ] || die "coherent identity fields differ"
-[ "$(wc -l <"$CALL_FILE")" -eq 2 ] || die "identity read launched per-option UCI calls"
-wan_log_identity_failed_fields_absent || die "successful listing did not establish absent device"
-ok "identity capture uses one section read and confirms absent fields"
-
 # Exercise the two coherent reads directly, including changes between them.
 WAN_LOG_BASELINE_NAME=wan
 WAN_LOG_BASELINE_NETWORK=wan
@@ -1095,6 +1064,10 @@ uci() {
 			count=$((count + 1))
 			printf '%s' "$count" >"$FAST_COUNT"
 			[ "$FAST_MODE" != failed ] || return 1
+			if [ "$FAST_MODE" = partial ]; then
+				printf "firewall.cfg123abc=zone\nfirewall.cfg123abc.name='wan'\n"
+				return 1
+			fi
 			id=cfg123abc
 			[ "$FAST_MODE" != rebind ] || [ "$count" -ne 2 ] || id=cfg456abc
 			device='ppp+'
@@ -1113,7 +1086,7 @@ uci() {
 printf 0 >"$FAST_COUNT"
 wan_log_snapshot_fast_current '@zone[0]' || die "stable coherent snapshots rejected"
 [ "$WAN_LOG_BASELINE_CURRENT_WRITE_ID" = cfg123abc ] && [ -z "$WAN_LOG_BASELINE_CURRENT_VALUE" ] || die "coherent snapshot lost unset value"
-for FAST_MODE in changed raw rebind identity duplicate failed empty; do
+for FAST_MODE in changed raw rebind identity duplicate failed partial empty; do
 	printf 0 >"$FAST_COUNT"
 	if wan_log_snapshot_fast_current '@zone[0]'; then die "coherent snapshots accepted $FAST_MODE"; fi
 done
