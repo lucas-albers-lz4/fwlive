@@ -161,8 +161,10 @@ bash tests/fwlive-logging-zone-baseline.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	dash tests/fwlive-logging-native-budget.test.sh
 	dash tests/fwlive-logging-native-budget.test.sh empty
+	dash tests/fwlive-logging-native-budget.test.sh quoted
 	busybox sh tests/fwlive-logging-native-budget.test.sh
 	busybox sh tests/fwlive-logging-native-budget.test.sh empty
+	busybox sh tests/fwlive-logging-native-budget.test.sh quoted
 else
 	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
 fi

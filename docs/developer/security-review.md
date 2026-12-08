@@ -1,5 +1,20 @@
 # Security review state
 
+**2026-12-08 WAN snapshot UCI quote and cost delta.** The whole-firewall and
+selected-section scanners decode libuci's exact escaped-apostrophe sequence
+without shell evaluation. They still require complete, single-line records,
+unique keys, section ordering, and safe identity-field delimiters. Unsupported
+output uses the existing per-option resolver for at most eight enumerated zones;
+larger ambiguous configurations fail closed before per-zone reads. No ACL,
+DOM sink, commit, or rollback change. Host zone-baseline fixtures cover native
+quoting, rejected malformed/framing inputs, and the fallback cap. The native
+libuci fixture with 32 LAN zones, a quoted rule name, and quoted LAN/WAN
+descriptions completes Enable with 48 locked UCI calls under dash and BusyBox
+ash; the test enforces a 64-call ceiling. With the pending #1467 identity
+reads overlaid, the same fixture uses 53 calls. A 64-zone native fixture
+measured 48 calls and about 100 ms in the lock on this host, or 53 calls and
+about 120 ms with #1467. Router scheduling remains unmeasured. Scoped source inspection found no new command interpretation or fixed temporary path. The full surface
+pass is deferred: this delta does not meet the skill's full-pass gate.
 **2026-12-07 #1466 adaptive overlap delta.** The poll carries the retained
 cap from the planning read to the record step. A completion from a changed cap
 that did not serve the current cap cannot reset its non-hot phase or estimate;
@@ -249,11 +264,12 @@ optional reads and genuinely absent fields. No installed-router UI proof was run
 firewall zone selection and uniqueness from a single `uci show` snapshot per
 check, with fresh type, name, and network checks for a selected zone. The
 decoder accepts only unambiguous one-line UCI records; unfamiliar quoting or malformed records
-fall back to the existing UCI lookups. It does not execute config values.
+used the existing UCI lookups at the time. The 2026-12-08 delta adds native
+apostrophe decoding and a bounded fallback. It does not execute config values.
 Independent identity, canonical-id, commit, reload and marker checks remain.
 Host proof: the zone-baseline suite exercises reorder/refusal and marker
 retention, bounds 25-zone selection and uniqueness to five UCI calls, and
-rejects escaped and multiline fast-path inputs. Native libuci host checks
+rejected escaped and multiline fast-path inputs at the time. Native libuci host checks
 cover anonymous reorder and reassignment. No ACL or DOM change. Full-pass
 gate deferred: this is a scoped shell-helper delta; router lab remains open.
 
@@ -1518,7 +1534,7 @@ change. This scoped smoke review is not a full security audit.
 | Shell helpers and frontend — versioned baseline mismatch diagnostic | 2026-12-05 | Scoped delta + host proof | #1419: a valid v2 record and captured unique identity mismatch produce the distinct notice before UCI staging after a successful section listing confirms any failed optional reads are absent. Configured fields with failed reads, unsuccessful listings, unreadable records and ambiguous identity use the generic notice. Legacy and already-on paths retain their existing behavior. Static translated notices use the existing text-node sink. Host zone-baseline and view tests cover the outcomes; installed-router UI verification remains open. Full surface pass deferred for this diagnostic-only delta. |
 | Untrusted-input trace (log fields, PTR, URL hash, UCI) | 2026-10-01 | Full source + scoped fresh proof | Full source-to-sink trace across parser, view, chips, links, labels, caches and summaries. Host hostile-input checks passed; no new injection mechanism confirmed. Backend reply-size dependence remains an explicit limit. |
 | rpcd plugin + ACL scope | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1372: display-only UCI target overflow omits remaining suffixes and does not set `truncated`; that flag remains a rule-label cap. Host: `tests/fwlive-rules-map.test.js` `testRulesReplyByteBoundWithTargets`. No method, ACL, or session `log.read` change. The 2026-10-01 full input/output/method/tempfile/control review remains the baseline (matched real jshn on all three supported pins; #1059 resolver fixtures; 24.10 grant/all-six-deny/read-only and 25.12 read-only/all-six-deny; #1054 native `ubus -t 5`; #1053 GNU-timeout removal). Direct-helper residual retained. |
-| Shell helpers — WAN selection and identity reads | 2026-12-07 | Scoped source + host/native proof | #1437: Mutating Enable checks two independently read firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence; unsupported or inconsistent snapshots fall back to the existing resolver. Values stay data. Host tests exercise failed reads, changes between snapshots, fallback, absent fields and reorder guards; native libuci fixture measured unset Enable at 24 locked calls and bounds it at 48 for the related identity-verification change. No installed-router proof. Full surface pass deferred: no broader class finding or full-pass gate. |
+| Shell helpers — WAN selection and identity reads | 2026-12-08 | Scoped source + host/native proof | #1437: Mutating Enable checks two independently read firewall/section snapshots for selection, uniqueness, bindings, canonical id, raw log value and absence. Native escaped apostrophes decode as data; malformed or multiline records remain ambiguous. The per-option fallback is capped at eight zones and fails closed above that. Host tests exercise failed reads, changes between snapshots, fallback, absent fields, malformed framing and reorder guards; the native libuci 32-LAN quoted fixture measured 48 locked calls under dash and BusyBox ash. No installed-router proof. Full surface pass deferred: no broader class finding or full-pass gate. |
 | Shell helpers — injection and quoting | 2026-10-22 | Scoped delta (full source pass 2026-10-01) | #1371: a hot sample never holds a previous warm/hot limit above `FWLIVE_ADAPTIVE_HOT_FLOOR`. Host: `tests/fwlive-adaptive-cap.test.sh` characterization including `hot-hold-warm-then-hot` and `hot-p0-warm-prior-above`. Log/PTR/UCI values remain data; no new interpolation. The 2026-10-01 quoting/injection proof remains the baseline (guest jsonfilter fixtures, installed nft pipeline on 24.10/25.12, native `ubus -t 5` on `poll`). |
 | Lab firewall helper — ping-rule family identity | 2026-10-17 | Scoped source + host fixture | #1312 tightens the IPv4 add guard to `log prefix "fwlive-ping "`, preserving exact family identity. The stubbed helper regression checks a v6-only chain still inserts IPv4; no live-router nft run. No shipped app/ACL change. |
 | Developer tooling — AST-grep gate | 2026-10-01 | Full source + scoped fresh proof | Pinned CLI/version, rules, invocation and generated/source paths inspected; configured baseline gate passed. Dynamic identifier/call children also require source/harness review. |

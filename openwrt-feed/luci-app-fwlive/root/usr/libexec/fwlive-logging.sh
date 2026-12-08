@@ -47,6 +47,10 @@ if [ -n "${FWLIVE_WAN_LOG_BASELINE_FILE:-}" ]; then
 fi
 WAN_LOG_GENERATION_FILE="${FWLIVE_WAN_LOG_GENERATION_FILE:-/var/run/fwlive/wan-log-generation}"
 WAN_LOG_LOCK_WAIT_SEC=5
+# Unsupported `uci show` encodings use a conservative per-option resolver.
+# Cap that path so a large firewall cannot hold the WAN lock for one UCI
+# process per zone. An over-limit lookup fails closed.
+WAN_LOG_FALLBACK_ZONE_LIMIT=8
 WAN_LOG_COMMIT_GENERATION='unavailable'
 WAN_ZONE_DIAGNOSTIC_JSON=''
 WAN_ZONE_FOUND=''
@@ -281,24 +285,33 @@ wan_log_tracking_failed_json() {
 	wan_log_error_json "$_zone_json" rollback_tracking_failed
 }
 
-# Decode only the unambiguous subset of `uci show` used by ordinary
-# firewall configs. Anything else takes the original per-option UCI path:
-# in particular, never interpret shell quoting or line-spanning values.
+# Decode complete, single-line `uci show` records, including libuci's native
+# escaped apostrophe (`'a'\''b'`). Never evaluate shell quoting or accept a
+# line-spanning value: an unfinished record could contain forged zone lines.
 # Each output record is section|name|network; those fields cannot contain |.
 wan_log_scan_firewall() {
 	WAN_LOG_SCAN=$(printf '%s\n' "$1" | awk -v q="'" '
-		function value_decode(s,    p, part, out, sep) {
-			out = ""; sep = ""
+		function value_decode(s,    p, out) {
+			out = ""
 			while (length(s)) {
 				if (substr(s, 1, 1) != q) { bad = 1; return "" }
-				s = substr(s, 2); p = index(s, q)
-				if (!p) { bad = 1; return "" }
-				part = substr(s, 1, p - 1)
-				out = out sep part; sep = " "
-				s = substr(s, p + 1)
+				s = substr(s, 2)
+				while (1) {
+					p = index(s, q)
+					if (!p) { bad = 1; return "" }
+					out = out substr(s, 1, p - 1)
+					s = substr(s, p + 1)
+					if (substr(s, 1, 3) == "\\" q q) {
+						out = out q; s = substr(s, 4)
+						continue
+					}
+					break
+				}
 				if (length(s)) {
 					if (substr(s, 1, 1) != " ") { bad = 1; return "" }
 					s = substr(s, 2)
+					if (!length(s)) { bad = 1; return "" }
+					out = out " "
 				}
 			}
 			return out
@@ -313,9 +326,11 @@ wan_log_scan_firewall() {
 			    (n == 3 && a[3] !~ /^[A-Za-z0-9_]+$/)) { bad = 1; next }
 			if (n == 2) {
 				if (raw !~ /^[A-Za-z0-9_]+$/ || seen[a[2]]++) { bad = 1; next }
+				current_section = a[2]
 				if (raw == "zone") { zones[++count] = a[2]; iszone[a[2]] = 1 }
 				next
 			}
+			if (a[2] != current_section) { bad = 1; next }
 			if (option_seen[key]++) { bad = 1; next }
 			v = value_decode(raw)
 			if (!length(raw) || (a[3] == "name" || a[3] == "network") && v ~ /[|\t\r]/) { bad = 1; next }
@@ -332,9 +347,9 @@ wan_log_scan_firewall() {
 	return 0
 }
 
-# Decode a single UCI section without starting another parser process. Only
-# ordinary quoted scalars and lists are accepted; ambiguous output uses the
-# existing per-option fallback. The section id must match the requested name
+# Decode a single UCI section without starting another parser process. Native
+# escaped apostrophes are accepted; ambiguous output uses the bounded
+# per-option fallback. The section id must match the requested name
 # or be a canonical anonymous cfg id.
 wan_log_scan_section() {
 	_section_selector="$1"
@@ -346,6 +361,7 @@ wan_log_scan_section() {
 	WAN_LOG_SECTION_LOG=''
 	WAN_LOG_SECTION_LOG_PRESENT=0
 	_section_quote="'"
+	_section_escape="\\${_section_quote}${_section_quote}"
 	while IFS= read -r _section_line || [ -n "$_section_line" ]; do
 		if [ -z "$_section_header" ]; then
 			case "$_section_line" in firewall.*=zone) ;; *) return 1 ;; esac
@@ -369,18 +385,26 @@ wan_log_scan_section() {
 		_section_raw=${_section_record#*=}
 		[ -n "$_section_raw" ] || return 1
 		_section_value=''
-		_section_sep=''
 		while [ -n "$_section_raw" ]; do
 			case "$_section_raw" in "$_section_quote"*) ;; *) return 1 ;; esac
 			_section_raw=${_section_raw#?}
-			case "$_section_raw" in *"$_section_quote"*) ;; *) return 1 ;; esac
-			_section_part=${_section_raw%%"$_section_quote"*}
-			_section_value="${_section_value}${_section_sep}${_section_part}"
-			_section_sep=' '
-			_section_raw=${_section_raw#*"$_section_quote"}
+			while :; do
+				case "$_section_raw" in *"$_section_quote"*) ;; *) return 1 ;; esac
+				_section_part=${_section_raw%%"$_section_quote"*}
+				_section_value="${_section_value}${_section_part}"
+				_section_raw=${_section_raw#*"$_section_quote"}
+				case "$_section_raw" in
+					"$_section_escape"*)
+						_section_value="${_section_value}${_section_quote}"
+						_section_raw=${_section_raw#???}
+						continue ;;
+				esac
+				break
+			done
 			if [ -n "$_section_raw" ]; then
 				case "$_section_raw" in ' '*) _section_raw=${_section_raw#?} ;; *) return 1 ;; esac
 				[ -n "$_section_raw" ] || return 1
+				_section_value="${_section_value} "
 			fi
 		done
 		case "$_section_key" in
@@ -455,6 +479,8 @@ EOF
 	fi
 	_zones=$(printf '%s\n' "$_firewall_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
+	_fallback_count=$(printf '%s\n' "$_zones" | wc -l) || return 0
+	[ "$_fallback_count" -le "$WAN_LOG_FALLBACK_ZONE_LIMIT" ] || return 0
 	# Line-wise here-doc (not an unquoted for-loop): @zone[N] is a glob
 	# character class and would expand when cwd contains @zoneN. The
 	# while-read stays in the current shell (here-doc, not a pipeline)
@@ -911,6 +937,8 @@ EOF
 	fi
 	_unique_zones=$(printf '%s\n' "$_unique_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
+	_fallback_count=$(printf '%s\n' "$_unique_zones" | wc -l) || return 1
+	[ "$_fallback_count" -le "$WAN_LOG_FALLBACK_ZONE_LIMIT" ] || return 1
 	_unique_count=0
 	while IFS= read -r _unique_zone || [ -n "$_unique_zone" ]; do
 		[ -n "$_unique_zone" ] || continue
