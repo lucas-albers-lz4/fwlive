@@ -628,7 +628,7 @@ function testPollUbusFailure() {
 	try {
 		makeStub(stubDir, 'ubus', `#!/bin/sh
 printf '%s\\n' "$@" > ${shellQuote(argsFile)}
-exit 1
+exit "\${FWLIVE_TEST_UBUS_RC:-1}"
 `);
 		const env = {
 			...process.env,
@@ -642,6 +642,11 @@ exit 1
 		assert.ok(Array.isArray(res.log), 'poll failure must keep the log shape');
 		assertStructuredError(res, 'poll/log_read_failed');
 		assert.equal(res.error, 'log_read_failed');
+		const logdStatus3 = JSON.parse(runCall(['call', 'poll', '{"addresses":["50"]}'], {
+			encoding: 'utf8',
+			env: { ...env, FWLIVE_TEST_UBUS_RC: '3' }
+		}));
+		assert.deepEqual(logdStatus3, res, 'direct logd status 3 is a read error');
 		assert.equal(res.adaptive, 1, 'Layer 1 adaptive reply field');
 		assert.equal(
 			res.messages_received,
@@ -653,6 +658,66 @@ exit 1
 		], 'poll must pass the native invocation timeout before the ubus command');
 	} finally {
 		fs.rmSync(stubDir, { recursive: true, force: true });
+		fs.rmSync(work, { recursive: true, force: true });
+	}
+}
+
+function testLegacyFileByteLimitStatus() {
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-file-limit-rpcd-'));
+	const libexec = path.join(work, 'libexec');
+	try {
+		fs.cpSync(path.dirname(path.dirname(RPCD)), libexec, { recursive: true });
+		const plugin = path.join(libexec, 'rpcd', 'fwlive');
+		const source = fs.readFileSync(plugin, 'utf8');
+		assert.match(source, /^LEGACY_POLL_SERIES=$/m);
+		fs.writeFileSync(plugin, source.replace(/^LEGACY_POLL_SERIES=$/m, 'LEGACY_POLL_SERIES=24.10'));
+		const raw = '{"log":[{"msg":"file row"}]}';
+		makeStub(work, 'ucode', [
+			'#!/bin/sh',
+			'cat >/dev/null',
+			'if [ "$2" = -e ]; then',
+			"	printf '%s' " + shellQuote('{"addresses":["50"]}'),
+			'	exit 3',
+			'fi',
+			"printf '%s' " + shellQuote(raw),
+			'exit "$FWLIVE_TEST_FILE_RC"',
+			''
+		].join('\n'));
+		makeStub(libexec, 'fwlive-log-filter.sh', [
+			'#!/bin/sh',
+			'[ "$(cat)" = ' + shellQuote(raw) + ' ] || exit 1',
+			"printf '%s' " + shellQuote('{"log":[{"msg":"file row"}],"messages_received":1}'),
+			''
+		].join('\n'));
+		const poll = (adaptive, status) => JSON.parse(child.execFileSync(
+			'/bin/dash', [plugin, 'call', 'poll'], {
+				encoding: 'utf8',
+				input: '{}',
+				env: {
+					...process.env,
+					PATH: work + ':/usr/bin:/bin',
+					FWLIVE_ADAPTIVE: adaptive,
+					FWLIVE_ADAPTIVE_STATE_FILE: path.join(work, 'state'),
+					FWLIVE_ADAPTIVE_OFF_FILE: path.join(work, 'off-marker'),
+					FWLIVE_TEST_FILE_RC: status
+				}
+			}
+		));
+		for (const adaptive of ['0', '1']) {
+			const capped = poll(adaptive, '3');
+			assert.equal(capped.messages_received, 1);
+			assert.equal(capped.truncated, 1);
+			assert.equal(capped.file_byte_limited, 1);
+			assert.equal(capped.error, undefined);
+			const short = poll(adaptive, '0');
+			assert.equal(short.file_byte_limited, undefined);
+			assert.equal(short.truncated, adaptive === '1' ? 0 : undefined);
+			const failed = poll(adaptive, '1');
+			assert.equal(failed.error, 'log_read_failed');
+			assert.equal(failed.file_byte_limited, undefined);
+			assert.deepEqual(failed.log, []);
+		}
+	} finally {
 		fs.rmSync(work, { recursive: true, force: true });
 	}
 }
@@ -1910,6 +1975,7 @@ testPollUbusFailure();
 testDirectHelpersIgnoreTimeoutProvider();
 testPollTruncatedFilterBodyIsFilterFailed();
 testResolveBudgetIgnoresDateJump();
+testLegacyFileByteLimitStatus();
 testAdaptiveHotSurvivesFailedPoll();
 testAdaptiveHotSurvivesFilterFailures();
 testAdaptiveHotSurvivesUnavailableClock();

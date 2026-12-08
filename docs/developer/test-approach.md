@@ -246,6 +246,19 @@ sampled `logging_status` (read) and `enable_wan_logging` (write). The
 remaining four deny-session methods were not called. Host tests stay
 separate from that artifact. Session identity is R4b, not R8.
 
+For legacy delegated polling, run the stock role smoke on disposable guests
+for 23.05, 24.10, and 25.12.
+
+```sh
+FWLIVE_ACL_STOCK_ROLES=1 ./scripts/qemu-acl-session-smoke.sh
+```
+
+It exercises installed stock System Log and fwlive grants through authenticated
+CGI and RPC and temporarily changes the 24.10 log file to compare sources. The package payload check confirms the correct helper and
+series for each SDK build. Run `python3 tests/fwlive-legacy-log-file.test.py`
+with a 24.10-compatible host ucode and fs module for deterministic reader
+tests. Use `FWLIVE_UCODE` and `FWLIVE_UCODE_LIB` to point to that build.
+
 **#389 / R8 lifecycle.** Uninstall restoration is in
 [issue-389-2026-09-20.md](../evidence/issue-389-2026-09-20.md): 24.10.8
 armsr IPK (`opkg remove` via `qemu-logging-uninstall-smoke.sh`, port

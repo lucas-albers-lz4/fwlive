@@ -1261,3 +1261,6 @@ msgstr "Сохранённая резервная копия журналиро�
 
 msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
 msgstr "Журналирование WAN отключено. Не удалось удалить сохранённую резервную копию /etc/fwlive/wan-log-baseline-v2."
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."

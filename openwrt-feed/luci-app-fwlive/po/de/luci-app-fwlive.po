@@ -1273,3 +1273,6 @@ msgstr "Die gespeicherte Sicherung der WAN-Protokollierung weicht von der aktuel
 
 msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
 msgstr "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unter /etc/fwlive/wan-log-baseline-v2 konnte nicht entfernt werden."
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "Die konfigurierte Systemprotokolldatei hat die Byte-Grenze überschritten. Nur ihre neuesten Bytes wurden gelesen."

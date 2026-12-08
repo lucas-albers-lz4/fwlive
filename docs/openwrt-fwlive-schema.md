@@ -48,7 +48,10 @@ Shipped as feed package [`openwrt-feed/luci-app-fwlive`](../openwrt-feed/luci-ap
   line limit actually passed to the log source (1…2000). It is omitted from
   adaptive-off replies and all error replies. `shed.limit` is state metadata,
   not a substitute for `effective_limit`.
-- `messages_received` is the pre-filter count of raw `log.read` entries. The
+- Successful 24.10 configured-file replies include `file_byte_limited: 1` and
+  `truncated: 1` when the 512 KiB suffix cannot fill the requested source window.
+  These fields report the file cap even with adaptive protection disabled.
+- `messages_received` is the pre-filter count of raw entries read from the source. The
   returned message count in the UI is `reply.log.length` after classification
   and before client deduplication; it is not a raw-line count or a displayed
   row count.

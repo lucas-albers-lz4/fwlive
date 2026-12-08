@@ -3,6 +3,7 @@
 
 const assert = require('node:assert/strict');
 const { createFwliveView: loadFwliveView } = require('./lib/load-fwlive-view');
+const { loadFwliveModule } = require('./lib/load-fwlive-module');
 
 function collectText(node) {
 	if (!node) return '';
@@ -28,14 +29,14 @@ function logLine(id, ip) {
 	};
 }
 
-function applyPoll(view, logs, rtt = 20, summary = undefined) {
+function applyPoll(view, logs, rtt = 20, summary = undefined, resumeMerge = false) {
 	view.applyPollReply(
 		{
 			rtt: rtt,
 			reply: { log: logs, adaptive: 1, summary: summary }
 		},
 		{
-			resumeMerge: false,
+			resumeMerge: resumeMerge,
 			pausedAtStart: false,
 			fetchLines: 200,
 			beforeLength: view.entries.length
@@ -239,6 +240,111 @@ function testReusedIdsStayDistinctAcrossPausedBatches() {
 	console.log('fwlive-view clear: reused IDs dedupe by event identity across pause polls OK');
 }
 
+function testFileOffsetsSurvivePauseResumeAndClear() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const base = logLine(1, '203.0.113.7');
+	const first = { ...base, id: 'file:8:1:1024:0' };
+	const second = { ...base, id: 'file:8:1:1024:73' };
+	const rotated = { ...base, id: 'file:8:1:1025:0' };
+	v.tablePaused = true;
+
+	applyPoll(v, [first, second]);
+	applyPoll(v, [first, second]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:0', 'log:file:8:1:1024:73'
+	], 'same-time repeated messages at different offsets stay distinct and ordered');
+	assert.strictEqual(v.lastBatchNewIdCount, 0);
+
+	v.tablePaused = false;
+	applyPoll(v, [second, rotated], 20, undefined, true);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:0', 'log:file:8:1:1024:73', 'log:file:8:1:1025:0'
+	], 'resume retains distinct file events through rotation');
+
+	v.onClearEntriesClick();
+	applyPoll(v, [second, rotated]);
+	assert.strictEqual(v.entries.length, 0);
+	applyPoll(v, [{ ...rotated, id: 'file:8:1:1025:73' }]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:file:8:1:1025:73']);
+	console.log('fwlive-view clear: file offsets distinguish identical records across pause and resume OK');
+}
+
+function testFileOffsetsOrderWiderLookbackAndCap() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const base = logLine(1, '203.0.113.7');
+	const first = { ...base, id: 'file:8:1:1024:0' };
+	const second = { ...base, id: 'file:8:1:1024:73' };
+	const third = { ...base, id: 'file:8:1:1024:146' };
+	v.tablePaused = true;
+	applyPoll(v, [second, third]);
+	applyPoll(v, [first, second, third]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:0', 'log:file:8:1:1024:73', 'log:file:8:1:1024:146'
+	], 'wider lookback inserts an earlier same-second offset before observed events');
+
+	v.tablePaused = false;
+	v.rowLimit = 2;
+	applyPoll(v, [first, second, third], 20, undefined, true);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:73', 'log:file:8:1:1024:146'
+	], 'resume cap keeps the newest offsets');
+
+	// Inode numbers need not grow with rotation. Earlier generations remain
+	// before later observed ones even when an old file has a larger offset.
+	v.tablePaused = true;
+	const rotatedFirst = { ...base, id: 'file:8:1:12:0' };
+	const rotatedSecond = { ...base, id: 'file:8:1:12:9' };
+	applyPoll(v, [rotatedFirst, rotatedSecond]);
+	applyPoll(v, [rotatedFirst, rotatedSecond]);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:1024:73', 'log:file:8:1:1024:146',
+		'log:file:8:1:12:0', 'log:file:8:1:12:9'
+	], 'rotation uses observed generation order, not inode or offset order across files');
+	v.tablePaused = false;
+	applyPoll(v, [rotatedFirst, rotatedSecond], 20, undefined, true);
+	assert.deepStrictEqual(v.entries.map(row => row.id), [
+		'log:file:8:1:12:0', 'log:file:8:1:12:9'
+	], 'resume cap retains the newest observed generation');
+	console.log('fwlive-view clear: same-second file ordering and resume cap OK');
+}
+
+function testFileOrderingBeyondSafeIntegersAndMixedSources() {
+	const buffer = loadFwliveModule('buffer');
+	const row = (id, logId) => ({ id: id, log_id: logId, timestamp: 1 });
+	const file = offset => row('log:file:8:1:8:' + offset, NaN);
+	const opts = { paused: true, rowLimit: 10, fetchLinesMax: 10 };
+	const later = file('9007199254740993');
+	const earlier = file('9007199254740992');
+	const oldest = file('9');
+	let rows = buffer.applyFetchedEntries([later], [oldest, earlier, later], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [oldest.id, earlier.id, later.id],
+		'file offsets compare exactly beyond Number.MAX_SAFE_INTEGER');
+
+	const oldLogd = row('log:2', 2);
+	const newLogd = row('log:1', 1);
+	rows = buffer.applyFetchedEntries([later, oldLogd], [newLogd, oldest], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [oldest.id, later.id, newLogd.id, oldLogd.id],
+		'mixed source groups remain transitive and logd IDs keep numeric ordering');
+
+	const olderGeneration = { id: 'log:file:8:1:7:0', log_id: NaN, timestamp: 1000 };
+	const newerFirst = { id: 'log:file:8:1:8:0', log_id: NaN, timestamp: 999 };
+	const newerLast = { id: 'log:file:8:1:8:100', log_id: NaN, timestamp: 1000 };
+	rows = buffer.applyFetchedEntries([olderGeneration], [newerFirst, newerLast], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [newerFirst.id, olderGeneration.id, newerLast.id],
+		'first observation order breaks equal-time ties between file generations');
+	rows = buffer.applyFetchedEntries(rows, [newerFirst, newerLast], opts);
+	assert.deepStrictEqual(rows.map(r => r.id), [newerFirst.id, olderGeneration.id, newerLast.id],
+		'repeated merge preserves observed file-generation order');
+	rows = buffer.applyFetchedEntries(rows, [newerFirst, newerLast], {
+		paused: false, resumeMerge: true, rowLimit: 1, fetchLinesMax: 1
+	});
+	assert.deepStrictEqual(rows.map(r => r.id), [newerLast.id],
+		'resuming at one row retains the latest row of the newer generation');
+	console.log('fwlive-view clear: exact large offsets and mixed-source ordering OK');
+}
+
 function testClearIdentityStaysOutOfQuickSearch() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -344,6 +450,9 @@ async function main() {
 	testClearSurvivesWiderLookbacksAndRepeatedClear();
 	testClearAdmitsReusedIdsAndTimePrecision();
 	testReusedIdsStayDistinctAcrossPausedBatches();
+	testFileOffsetsSurvivePauseResumeAndClear();
+	testFileOffsetsOrderWiderLookbackAndCap();
+	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
 	testClearDoesNotRepublishServerSummary();
