@@ -236,12 +236,24 @@ ok "#371 family availability uses independent IPv6 probe"
 uci() {
 	case "$*" in
 		'-q show firewall')
-			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
+			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
 			;;
-		'-q get firewall.@zone[0]')
+		'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfg0001')
+			printf "firewall.cfg0001=zone\nfirewall.cfg0001.name='wan'\nfirewall.cfg0001.network='wan'\nfirewall.cfg0001.device='eth9'\nfirewall.cfg0001.log='%s'\n" "${FWLIVE_TEST_LOG_VALUE:-1}"
+			;;
+		'-q get firewall.@zone[0]'|'-q get firewall.cfg0001')
 			printf 'zone\n'
 			;;
-		'-q get firewall.@zone[0].log')
+		'-q get firewall.@zone[0].name'|'-q get firewall.cfg0001.name')
+			printf 'wan\n'
+			;;
+		'-q get firewall.@zone[0].network'|'-q get firewall.cfg0001.network')
+			printf 'wan\n'
+			;;
+		'-q get firewall.@zone[0].device'|'-q get firewall.cfg0001.device')
+			printf 'eth9\n'
+			;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfg0001.log')
 			printf '%s\n' "${FWLIVE_TEST_LOG_VALUE:-1}"
 			;;
 		'-q get firewall.@zone[0].log_limit')
@@ -350,6 +362,7 @@ ok "#371 effective IPv4/IPv6 readiness gates status and enable"
 unset -f uci acquire_wan_log_lock release_wan_log_lock
 unset -f assert_nf_log_backend_missing assert_enable_ok assert_enable_nf_log_missing
 cleanup_nf_log_fixtures
+rm -f "$WAN_LOG_BASELINE_FILE"
 trap cleanup_legacy_tables EXIT
 NF_LOG_IPV4="$NF_LOG_IPV4_SAVED"
 NF_LOG_IPV6="$NF_LOG_IPV6_SAVED"
@@ -1082,7 +1095,11 @@ drive_toggle() {
 				[ -z "$CURRENT_LOG" ] || printf "firewall.cfgabcdef.log='%s'\n" "$CURRENT_LOG"
 				;;
 			'-q get firewall.cfgabcdef.log')
+			if [ "$mode" = verify_mismatch ] && [ "$UCI_COMMITS" -ge 1 ]; then
+				printf '9\n'
+			else
 				[ -z "$CURRENT_LOG" ] || printf '%s\n' "$CURRENT_LOG"
+			fi
 				;;
 			'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabcdef')
 				printf 'firewall.cfgabcdef=zone\n'
@@ -1356,6 +1373,7 @@ zone='stale-global-zone'
 DROP_ZONE_SEEN=''
 uci() {
 	case "$*" in
+		'-q -X show firewall.positional_zone') printf 'firewall.positional_zone=zone\n' ;;
 		'-q show firewall.positional_zone') DROP_ZONE_SEEN="$3" ;;
 		'-q show firewall') printf "firewall.positional_zone=zone\nfirewall.positional_zone.name='wan'\n" ;;
 		'-q get firewall.positional_zone') printf 'zone\n' ;;
@@ -1671,7 +1689,7 @@ case "$OUT" in
 esac
 [ "${REVERTED:-0}" = "1" ] || die "#191 enable/commit-fail-foreign: owned log option was not reverted"
 case "$UCI_CALLS" in
-	*'revert firewall.@zone[0].log'*) ;;
+	*'revert firewall.cfgabcdef.log'*) ;;
 	*) die "#191 enable/commit-fail-foreign: missing option-scoped revert: $UCI_CALLS" ;;
 esac
 case "$UCI_CALLS" in
@@ -2148,7 +2166,7 @@ uci() {
 		'-q get firewall.cfg03dc81.name')
 			printf 'wan\n'
 			;;
-		'set firewall.@zone[0].log='*)
+		'set firewall.@zone[0].log='*|'set firewall.cfg03dc81.log='*)
 			PENDING_STAGED=1
 			;;
 		'commit firewall')

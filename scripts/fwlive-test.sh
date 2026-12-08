@@ -165,6 +165,26 @@ if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	busybox sh tests/fwlive-logging-native-budget.test.sh
 	busybox sh tests/fwlive-logging-native-budget.test.sh empty
 	busybox sh tests/fwlive-logging-native-budget.test.sh quoted
+	dash tests/fwlive-logging-native-identity.test.sh forward-reorder
+	dash tests/fwlive-logging-native-identity.test.sh forward-wan-reorder
+	dash tests/fwlive-logging-native-identity.test.sh already-on-reorder
+	dash tests/fwlive-logging-native-identity.test.sh forward-named-after-marker
+	dash tests/fwlive-logging-native-identity.test.sh already-on-named-after-marker
+	dash tests/fwlive-logging-native-identity.test.sh already-on-device-after-marker
+	dash tests/fwlive-logging-native-identity.test.sh forward-anon-after-marker
+	dash tests/fwlive-logging-native-identity.test.sh rollback-replacement
+	dash tests/fwlive-logging-native-identity.test.sh rollback-same-id
+	dash tests/fwlive-logging-native-identity.test.sh rollback-multiline
+	busybox sh tests/fwlive-logging-native-identity.test.sh forward-reorder
+	busybox sh tests/fwlive-logging-native-identity.test.sh forward-wan-reorder
+	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-reorder
+	busybox sh tests/fwlive-logging-native-identity.test.sh forward-named-after-marker
+	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-named-after-marker
+	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-device-after-marker
+	busybox sh tests/fwlive-logging-native-identity.test.sh forward-anon-after-marker
+	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-replacement
+	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-same-id
+	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-multiline
 else
 	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
 fi
