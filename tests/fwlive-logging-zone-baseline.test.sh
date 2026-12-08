@@ -649,6 +649,90 @@ disable_wan_logging >"$WORK/disable.out"
 unset -f rm
 ok "disable reports unlink failure and equal-value retry reloads"
 
+# A privileged operator can turn logging back on while an already-off Disable
+# waits for the retry reload. Keep the marker retirement (the new mask belongs
+# to the operator), but report that the no-op response raced.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+reload_firewall() {
+	RELOAD_COUNT=$((RELOAD_COUNT + 1))
+	ZONE_LOG[wan]=3
+	COMMIT_COUNT=$((COMMIT_COUNT + 1))
+	return 0
+}
+disable_wan_logging >"$WORK/disable.out"
+eval "$original_reload_function"
+case "$(cat "$WORK/disable.out")" in
+	*'"error":"firewall_commit_raced"'*) ;;
+	*) die "already-off Disable hid a committed on-mask: $(cat "$WORK/disable.out")" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 3 ] && [ "$RELOAD_COUNT" -eq 1 ] \
+	&& [ "$COMMIT_COUNT" -eq 1 ] && [ "$STAGED" = 0 ] \
+	&& [ ! -e "$WAN_LOG_BASELINE_FILE" ] \
+	|| die "already-off race changed operator state or kept the stale marker"
+ok "already-off Disable reports operator on-mask after retry reload"
+
+# A cleanup failure must still allow the race read. Without a race, keep
+# reporting the cleanup failure on the same already-off retry path.
+rm() {
+	if [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then return 1; fi
+	command rm "$@"
+}
+for retry_case in cleanup-only cleanup-and-race; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]=2
+	seed_baseline
+	expected_error=baseline_cleanup_failed
+	expected_mask=2
+	expected_commits=0
+	if [ "$retry_case" = cleanup-and-race ]; then
+		expected_error=firewall_commit_raced
+		expected_mask=3
+		expected_commits=1
+	fi
+	reload_firewall() {
+		RELOAD_COUNT=$((RELOAD_COUNT + 1))
+		if [ "$retry_case" = cleanup-and-race ]; then
+			ZONE_LOG[wan]=3
+			COMMIT_COUNT=$((COMMIT_COUNT + 1))
+		fi
+		return 0
+	}
+	disable_wan_logging >"$WORK/disable.out"
+	case "$(cat "$WORK/disable.out")" in
+		*'"ok":false,"changed":false'*"\"error\":\"$expected_error\""*) ;;
+		*) die "$retry_case: expected $expected_error: $(cat "$WORK/disable.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = "$expected_mask" ] && [ "$RELOAD_COUNT" -eq 1 ] \
+		&& [ "$COMMIT_COUNT" -eq "$expected_commits" ] && [ "$STAGED" = 0 ] \
+		&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "$retry_case changed mask or lost marker"
+	eval "$original_reload_function"
+done
+unset -f rm
+ok "already-off Disable reports verified race even when marker unlink fails"
+
+# If the old anonymous ordinal now names a logged LAN, it must not be
+# mistaken for a WAN race. The WAN remains off after its reorder.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+reload_firewall() {
+	RELOAD_COUNT=$((RELOAD_COUNT + 1))
+	printf 'lan wan\n' >"$ORDER_FILE"
+	return 0
+}
+disable_wan_logging >"$WORK/disable.out"
+eval "$original_reload_function"
+case "$(cat "$WORK/disable.out")" in
+	*'"ok":true,"changed":false'*) ;;
+	*) die "reordered LAN was reported as an on-mask WAN race: $(cat "$WORK/disable.out")" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 7 ] \
+	&& [ "$RELOAD_COUNT" -eq 1 ] && [ "$COMMIT_COUNT" -eq 0 ] \
+	|| die "already-off reorder changed a zone"
+ok "already-off Disable ignores a logged replacement at the old ordinal"
+
 # Unset and zero are the same mask even though the recovery record keeps its
 # original raw spelling for the later uninstall restore.
 reset_anonymous 'wan lan' wan lan wan lan ppp+ br-lan 0

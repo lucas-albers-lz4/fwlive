@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep healthy overlapping polls from shrinking the shared limit, and size recovery using recent poll costs (#1460, #1461).
 - Bound WAN logging lock time when unrelated UCI options contain apostrophes (#1470).
 - Verify the WAN log mask again before Disable cleanup or a toggle write (#1464, #1465).
+- Report when WAN logging is re-enabled during an already-off Disable retry (#1481).
 - Recheck the selected WAN after Enable publishes its marker, and prevent forward writes or failed-reload rollback to a reordered or changed zone (#1471, #1472).
 
 ### Changed
