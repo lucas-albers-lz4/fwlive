@@ -207,7 +207,7 @@ uci() {
 			[ -z "${ZONE_LOG[$logical]}" ] || printf "firewall.%s.log='%s'\n" "$section" "${ZONE_LOG[$logical]}"
 			# Exercise failed per-option reads through the conservative fallback.
 			case "$FAIL_GET_OPTION" in
-				name|network|device) printf "firewall.%s.note='can'\\''t'\n" "$section" ;;
+				name|network|device|log) printf "firewall.%s.note='can'\\''t'\n" "$section" ;;
 			esac
 			return 0
 			;;
@@ -331,6 +331,8 @@ for marker_state in absent present; do
 		seed_baseline
 	fi
 	ZONE_LOG[wan]=2
+	# Force both the coherent section read and conservative log get to fail.
+	FAIL_SECTION_SHOW=1
 	printf '0\n' >"$WORK/log-read-count"
 	wan_zone_log_value() {
 		read_count=$(cat "$WORK/log-read-count")
@@ -1074,5 +1076,47 @@ wan_log_zone_identity_capture wan || die "coherent identity read failed"
 [ "$(wc -l <"$CALL_FILE")" -eq 2 ] || die "identity read launched per-option UCI calls"
 wan_log_identity_failed_fields_absent || die "successful listing did not establish absent device"
 ok "identity capture uses one section read and confirms absent fields"
+
+# Exercise the two coherent reads directly, including changes between them.
+WAN_LOG_BASELINE_NAME=wan
+WAN_LOG_BASELINE_NETWORK=wan
+WAN_LOG_BASELINE_DEVICE='ppp+'
+WAN_LOG_BASELINE_SECTION=''
+FAST_MODE=stable
+FAST_COUNT="$WORK/fast-section-count"
+uci() {
+	case "$*" in
+		'-q show firewall')
+			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+			[ "$FAST_MODE" != duplicate ] || printf "firewall.@zone[1]=zone\nfirewall.@zone[1].name='wan'\n"
+			;;
+		'-q show firewall.@zone[0]')
+			count=$(cat "$FAST_COUNT")
+			count=$((count + 1))
+			printf '%s' "$count" >"$FAST_COUNT"
+			[ "$FAST_MODE" != failed ] || return 1
+			id=cfg123abc
+			[ "$FAST_MODE" != rebind ] || [ "$count" -ne 2 ] || id=cfg456abc
+			device='ppp+'
+			[ "$FAST_MODE" != identity ] || [ "$count" -ne 2 ] || device='eth0'
+			printf "firewall.%s=zone\nfirewall.%s.name='wan'\nfirewall.%s.network='wan'\nfirewall.%s.device='%s'\n" "$id" "$id" "$id" "$id" "$device"
+			if [ "$FAST_MODE" = raw ]; then
+				if [ "$count" -eq 1 ]; then value=2; else value=002; fi
+				printf "firewall.%s.log='%s'\n" "$id" "$value"
+			fi
+			[ "$FAST_MODE" != changed ] || [ "$count" -ne 2 ] || printf "firewall.%s.log='2'\n" "$id"
+			[ "$FAST_MODE" != empty ] || printf "firewall.%s.log=''\n" "$id"
+			;;
+		*) return 1 ;;
+	esac
+}
+printf 0 >"$FAST_COUNT"
+wan_log_snapshot_fast_current '@zone[0]' || die "stable coherent snapshots rejected"
+[ "$WAN_LOG_BASELINE_CURRENT_WRITE_ID" = cfg123abc ] && [ -z "$WAN_LOG_BASELINE_CURRENT_VALUE" ] || die "coherent snapshot lost unset value"
+for FAST_MODE in changed raw rebind identity duplicate failed empty; do
+	printf 0 >"$FAST_COUNT"
+	if wan_log_snapshot_fast_current '@zone[0]'; then die "coherent snapshots accepted $FAST_MODE"; fi
+done
+ok "coherent snapshots reject value and identity drift, rebinds, duplicates, failed reads and configured empty values"
 
 echo 'fwlive-logging zone-baseline tests passed'

@@ -30,5 +30,5 @@ logger() { :; }
 result=$(enable_wan_logging)
 case "$result" in *'"ok":true'*'"changed":true'*) ;; *) echo "FAIL: $result" >&2; exit 1 ;; esac
 calls=$(wc -l <"$WORK/calls")
-[ "$calls" -le 67 ] || { echo "FAIL: unset Enable used $calls locked UCI calls (limit 67)" >&2; exit 1; }
+[ "$calls" -le 20 ] || { echo "FAIL: unset Enable used $calls locked UCI calls (limit 20)" >&2; exit 1; }
 echo "native unset Enable: $calls locked UCI calls"

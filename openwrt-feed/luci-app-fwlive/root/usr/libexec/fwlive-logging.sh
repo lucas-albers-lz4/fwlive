@@ -343,6 +343,8 @@ wan_log_scan_section() {
 	WAN_LOG_SECTION_NAME=''
 	WAN_LOG_SECTION_NETWORK=''
 	WAN_LOG_SECTION_DEVICE=''
+	WAN_LOG_SECTION_LOG=''
+	WAN_LOG_SECTION_LOG_PRESENT=0
 	_section_quote="'"
 	while IFS= read -r _section_line || [ -n "$_section_line" ]; do
 		if [ -z "$_section_header" ]; then
@@ -385,6 +387,7 @@ wan_log_scan_section() {
 			name) WAN_LOG_SECTION_NAME="$_section_value" ;;
 			network) WAN_LOG_SECTION_NETWORK="$_section_value" ;;
 			device) WAN_LOG_SECTION_DEVICE="$_section_value" ;;
+			log) WAN_LOG_SECTION_LOG="$_section_value"; WAN_LOG_SECTION_LOG_PRESENT=1 ;;
 		esac
 	done <<EOF
 $2
@@ -1056,6 +1059,76 @@ wan_log_baseline_marker_matches_expected() {
 		&& [ "$WAN_LOG_BASELINE_VALUE" = "$WAN_LOG_RESTORE_EXPECTED_VALUE" ]
 }
 
+# Capture one whole-firewall selection/uniqueness view and its selected
+# section, then verify that both describe the expected identity. Unsupported
+# encodings or any inconsistency fall back to the conservative resolver.
+wan_log_snapshot_fast_read() {
+	_fast_selector="$1"
+	_fast_show=$(uci -q show firewall 2>/dev/null) || return 1
+	wan_log_scan_firewall "$_fast_show" || return 1
+	_fast_selected=''
+	_fast_count=0
+	while IFS='|' read -r _fast_zone _fast_name _fast_network || [ -n "$_fast_zone" ]; do
+		[ -n "$_fast_zone" ] || continue
+		_fast_effective="$_fast_name"
+		[ -n "$_fast_effective" ] || _fast_effective="$_fast_zone"
+		case "$_fast_zone:$_fast_name" in
+			@zone\[*\]:) ;;
+			*) [ "$_fast_effective" != "$WAN_LOG_BASELINE_NAME" ] || _fast_count=$((_fast_count + 1)) ;;
+		esac
+		_fast_raw_network="$_fast_network"
+		[ -n "$_fast_network" ] || _fast_network="$_fast_effective"
+		if [ -z "$_fast_selected" ]; then
+			case " $_fast_network " in
+				*' wan '*|*' wan6 '*) _fast_selected="$_fast_zone" ;;
+				*) [ "$_fast_effective" != wan ] || _fast_selected="$_fast_zone" ;;
+			esac
+			if [ -n "$_fast_selected" ]; then
+				_fast_selected_name="$_fast_name"
+				_fast_selected_network="$_fast_raw_network"
+			fi
+		fi
+	done <<EOF
+$WAN_LOG_SCAN
+EOF
+	[ "$_fast_count" -eq 1 ] && [ "$_fast_selected" = "$_fast_selector" ] || return 1
+	_fast_section=$(uci -q show "firewall.${_fast_selector}" 2>/dev/null) || return 1
+	wan_log_scan_section "$_fast_selector" "$_fast_section" || return 1
+	[ "$WAN_LOG_SECTION_NAME" = "$_fast_selected_name" ] \
+		&& [ "$WAN_LOG_SECTION_NETWORK" = "$_fast_selected_network" ] || return 1
+	_fast_name="$WAN_LOG_SECTION_NAME"
+	_fast_section_id="$_section_header"
+	case "$_fast_selector" in
+		@zone\[*\]) [ -n "$_fast_name" ] || return 1; _fast_named='' ;;
+		*) [ -n "$_fast_name" ] || _fast_name="$_fast_selector"; _fast_named="$_fast_selector" ;;
+	esac
+	[ "$_fast_name" = "$WAN_LOG_BASELINE_NAME" ] \
+		&& [ "$WAN_LOG_SECTION_NETWORK" = "$WAN_LOG_BASELINE_NETWORK" ] \
+		&& [ "$WAN_LOG_SECTION_DEVICE" = "$WAN_LOG_BASELINE_DEVICE" ] \
+		&& [ "$_fast_named" = "$WAN_LOG_BASELINE_SECTION" ] || return 1
+	# A configured empty option is not proof of an absent option.
+	[ -n "$WAN_LOG_SECTION_LOG" ] || [ "$WAN_LOG_SECTION_LOG_PRESENT" = 0 ] || return 1
+	case "$WAN_LOG_SECTION_LOG" in *[!0-9]*) return 1 ;; esac
+	return 0
+}
+
+wan_log_snapshot_fast_current() {
+	_fast_original_selector="$1"
+	wan_log_snapshot_fast_read "$_fast_original_selector" || return 1
+	_fast_first_id="$_fast_section_id"
+	_fast_first_value="$WAN_LOG_SECTION_LOG"
+	_fast_first_present="$WAN_LOG_SECTION_LOG_PRESENT"
+	wan_log_snapshot_fast_read "$_fast_original_selector" || return 1
+	[ "$_fast_first_id" = "$_fast_section_id" ] \
+		&& [ "$_fast_first_value" = "$WAN_LOG_SECTION_LOG" ] \
+		&& [ "$_fast_first_present" = "$WAN_LOG_SECTION_LOG_PRESENT" ] || return 1
+	WAN_LOG_BASELINE_CURRENT_SELECTOR="$_fast_original_selector"
+	WAN_LOG_BASELINE_CURRENT_WRITE_ID="$_fast_section_id"
+	WAN_LOG_BASELINE_CURRENT_VALUE="$WAN_LOG_SECTION_LOG"
+	current="$WAN_LOG_SECTION_LOG"
+	return 0
+}
+
 # Read the mutating Enable value only from the captured WAN identity. A failed
 # get must not be mistaken for an unset option, which also reads as empty.
 wan_log_snapshot_read_current() {
@@ -1065,6 +1138,9 @@ wan_log_snapshot_read_current() {
 	WAN_LOG_BASELINE_NETWORK="$WAN_LOG_ZONE_IDENTITY_NETWORK"
 	WAN_LOG_BASELINE_DEVICE="$WAN_LOG_ZONE_IDENTITY_DEVICE"
 	WAN_LOG_BASELINE_SECTION="$WAN_LOG_ZONE_IDENTITY_SECTION"
+	if wan_log_snapshot_fast_current "$_snapshot_selector"; then
+		return 0
+	fi
 	wan_log_baseline_read_current_value || return 1
 	[ "$WAN_LOG_BASELINE_CURRENT_SELECTOR" = "$_snapshot_selector" ] || return 1
 	wan_log_identity_failed_fields_absent || return 1
