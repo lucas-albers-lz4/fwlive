@@ -242,15 +242,25 @@ uci() {
 						fi
 					fi
 					;;
+				-X)
+					[ "$3" = show ] || return 1
+					printf 'firewall.cfgabc123=zone\n'
+					;;
 				show)
-					printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+					if [ "${3:-}" = firewall ]; then
+						printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+					else
+						printf "firewall.cfgabc123=zone\nfirewall.cfgabc123.name='wan'\nfirewall.cfgabc123.network='wan'\n"
+						[ ! -f "$COMMIT_FILE" ] || printf "firewall.cfgabc123.log='%s'\n" "$(cat "$COMMIT_FILE")"
+					fi
 					;;
 				get)
 					case "$3" in
-						'firewall.@zone[0]') printf 'zone\n' ;;
-						'firewall.@zone[0].name') printf 'wan\n' ;;
-						'firewall.@zone[0].network') printf 'wan\n' ;;
-						*) cat "$COMMIT_FILE" 2>/dev/null ;;
+						'firewall.@zone[0]'|'firewall.cfgabc123') printf 'zone\n' ;;
+						'firewall.@zone[0].name'|'firewall.cfgabc123.name') printf 'wan\n' ;;
+						'firewall.@zone[0].network'|'firewall.cfgabc123.network') printf 'wan\n' ;;
+						'firewall.@zone[0].log'|'firewall.cfgabc123.log') cat "$COMMIT_FILE" 2>/dev/null ;;
+						*) return 1 ;;
 					esac
 					;;
 			esac
@@ -536,6 +546,11 @@ uci() {
 		'-q show firewall')
 			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
 			;;
+		'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabc123') printf 'firewall.cfgabc123=zone\n' ;;
+		'-q show firewall.cfgabc123'|'-q show firewall.@zone[0]')
+			printf "firewall.cfgabc123=zone\nfirewall.cfgabc123.name='wan'\nfirewall.cfgabc123.network='wan'\n"
+			[ ! -f "$RACE_CURRENT" ] || printf "firewall.cfgabc123.log='%s'\n" "$(cat "$RACE_CURRENT")"
+			;;
 		'-q changes firewall')
 			if [ -f "$RACE_STAGE" ]; then
 				_staged=$(cat "$RACE_STAGE")
@@ -543,10 +558,10 @@ uci() {
 				printf "firewall.@zone[0].log='%s'\n" "$_staged"
 			fi
 			;;
-		'-q get firewall.@zone[0]') printf 'zone\n' ;;
-		'-q get firewall.@zone[0].name') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].network') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].log')
+		'-q get firewall.@zone[0]'|'-q get firewall.cfgabc123') printf 'zone\n' ;;
+		'-q get firewall.@zone[0].name'|'-q get firewall.cfgabc123.name') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].network'|'-q get firewall.cfgabc123.network') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfgabc123.log')
 			[ -f "$RACE_CURRENT" ] || return 1
 			cat "$RACE_CURRENT"
 			;;

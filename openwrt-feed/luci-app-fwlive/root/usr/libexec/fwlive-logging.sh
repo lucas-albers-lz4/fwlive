@@ -332,6 +332,69 @@ wan_log_scan_firewall() {
 	return 0
 }
 
+# Decode a single UCI section without starting another parser process. Only
+# ordinary quoted scalars and lists are accepted; ambiguous output uses the
+# existing per-option fallback. The section id must match the requested name
+# or be a canonical anonymous cfg id.
+wan_log_scan_section() {
+	_section_selector="$1"
+	_section_header=''
+	_section_seen='|'
+	WAN_LOG_SECTION_NAME=''
+	WAN_LOG_SECTION_NETWORK=''
+	WAN_LOG_SECTION_DEVICE=''
+	WAN_LOG_SECTION_LOG=''
+	WAN_LOG_SECTION_LOG_PRESENT=0
+	_section_quote="'"
+	while IFS= read -r _section_line || [ -n "$_section_line" ]; do
+		if [ -z "$_section_header" ]; then
+			case "$_section_line" in firewall.*=zone) ;; *) return 1 ;; esac
+			_section_header=${_section_line#firewall.}
+			_section_header=${_section_header%=zone}
+			case "$_section_selector" in
+				@zone\[*\])
+					case "$_section_header" in cfg*) ;; *) return 1 ;; esac
+					_section_suffix=${_section_header#cfg}
+					case "$_section_suffix" in ''|*[!0-9a-f]*) return 1 ;; esac ;;
+				*) [ "$_section_header" = "$_section_selector" ] || return 1 ;;
+			esac
+			continue
+		fi
+		case "$_section_line" in "firewall.${_section_header}."*=*) ;; *) return 1 ;; esac
+		_section_record=${_section_line#"firewall.${_section_header}."}
+		_section_key=${_section_record%%=*}
+		case "$_section_key" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+		case "$_section_seen" in *"|${_section_key}|"*) return 1 ;; esac
+		_section_seen="${_section_seen}${_section_key}|"
+		_section_raw=${_section_record#*=}
+		[ -n "$_section_raw" ] || return 1
+		_section_value=''
+		_section_sep=''
+		while [ -n "$_section_raw" ]; do
+			case "$_section_raw" in "$_section_quote"*) ;; *) return 1 ;; esac
+			_section_raw=${_section_raw#?}
+			case "$_section_raw" in *"$_section_quote"*) ;; *) return 1 ;; esac
+			_section_part=${_section_raw%%"$_section_quote"*}
+			_section_value="${_section_value}${_section_sep}${_section_part}"
+			_section_sep=' '
+			_section_raw=${_section_raw#*"$_section_quote"}
+			if [ -n "$_section_raw" ]; then
+				case "$_section_raw" in ' '*) _section_raw=${_section_raw#?} ;; *) return 1 ;; esac
+				[ -n "$_section_raw" ] || return 1
+			fi
+		done
+		case "$_section_key" in
+			name) WAN_LOG_SECTION_NAME="$_section_value" ;;
+			network) WAN_LOG_SECTION_NETWORK="$_section_value" ;;
+			device) WAN_LOG_SECTION_DEVICE="$_section_value" ;;
+			log) WAN_LOG_SECTION_LOG="$_section_value"; WAN_LOG_SECTION_LOG_PRESENT=1 ;;
+		esac
+	done <<EOF
+$2
+EOF
+	[ -n "$_section_header" ]
+}
+
 wan_log_append_zone_diagnostic() {
 	_wan_diagnostic_name=$(printf '%s' "$1" | json_escape)
 	[ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON},"
@@ -926,6 +989,29 @@ wan_log_baseline_read_current_value() {
 	return 1
 }
 
+# A failed `uci get` and an absent option both read as empty. Confirm absence
+# from the freshly pinned section before treating unset as numeric zero.
+wan_log_baseline_current_log_absent() {
+	_unset_id="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
+	_unset_show=$(uci -q show "firewall.${_unset_id}" 2>/dev/null) || return 1
+	_unset_header=0
+	while IFS= read -r _unset_line || [ -n "$_unset_line" ]; do
+		if [ "$_unset_header" = 0 ]; then
+			[ "$_unset_line" = "firewall.${_unset_id}=zone" ] || return 1
+			_unset_header=1
+			continue
+		fi
+		case "$_unset_line" in
+			"firewall.${_unset_id}.log="*) return 1 ;;
+			"firewall.${_unset_id}."*=*) ;;
+			*) return 1 ;;
+		esac
+	done <<EOF
+$_unset_show
+EOF
+	[ "$_unset_header" = 1 ]
+}
+
 wan_log_baseline_marker_matches_expected() {
 	_marker_path="$1"
 	wan_log_baseline_read "$_marker_path" || return 1
@@ -936,11 +1022,109 @@ wan_log_baseline_marker_matches_expected() {
 		&& [ "$WAN_LOG_BASELINE_VALUE" = "$WAN_LOG_RESTORE_EXPECTED_VALUE" ]
 }
 
+# Capture one whole-firewall selection/uniqueness view and its selected
+# section, then verify that both describe the expected identity. Unsupported
+# encodings or any inconsistency fall back to the conservative resolver.
+wan_log_snapshot_fast_read() {
+	_fast_selector="$1"
+	_fast_show=$(uci -q show firewall 2>/dev/null) || return 1
+	wan_log_scan_firewall "$_fast_show" || return 1
+	_fast_selected=''
+	_fast_count=0
+	while IFS='|' read -r _fast_zone _fast_name _fast_network || [ -n "$_fast_zone" ]; do
+		[ -n "$_fast_zone" ] || continue
+		_fast_effective="$_fast_name"
+		[ -n "$_fast_effective" ] || _fast_effective="$_fast_zone"
+		case "$_fast_zone:$_fast_name" in
+			@zone\[*\]:) ;;
+			*) [ "$_fast_effective" != "$WAN_LOG_BASELINE_NAME" ] || _fast_count=$((_fast_count + 1)) ;;
+		esac
+		_fast_raw_network="$_fast_network"
+		[ -n "$_fast_network" ] || _fast_network="$_fast_effective"
+		if [ -z "$_fast_selected" ]; then
+			case " $_fast_network " in
+				*' wan '*|*' wan6 '*) _fast_selected="$_fast_zone" ;;
+				*) [ "$_fast_effective" != wan ] || _fast_selected="$_fast_zone" ;;
+			esac
+			if [ -n "$_fast_selected" ]; then
+				_fast_selected_name="$_fast_name"
+				_fast_selected_network="$_fast_raw_network"
+			fi
+		fi
+	done <<EOF
+$WAN_LOG_SCAN
+EOF
+	[ "$_fast_count" -eq 1 ] && [ "$_fast_selected" = "$_fast_selector" ] || return 1
+	_fast_section=$(uci -q show "firewall.${_fast_selector}" 2>/dev/null) || return 1
+	wan_log_scan_section "$_fast_selector" "$_fast_section" || return 1
+	[ "$WAN_LOG_SECTION_NAME" = "$_fast_selected_name" ] \
+		&& [ "$WAN_LOG_SECTION_NETWORK" = "$_fast_selected_network" ] || return 1
+	_fast_name="$WAN_LOG_SECTION_NAME"
+	_fast_section_id="$_section_header"
+	case "$_fast_selector" in
+		@zone\[*\]) [ -n "$_fast_name" ] || return 1; _fast_named='' ;;
+		*) [ -n "$_fast_name" ] || _fast_name="$_fast_selector"; _fast_named="$_fast_selector" ;;
+	esac
+	[ "$_fast_name" = "$WAN_LOG_BASELINE_NAME" ] \
+		&& [ "$WAN_LOG_SECTION_NETWORK" = "$WAN_LOG_BASELINE_NETWORK" ] \
+		&& [ "$WAN_LOG_SECTION_DEVICE" = "$WAN_LOG_BASELINE_DEVICE" ] \
+		&& [ "$_fast_named" = "$WAN_LOG_BASELINE_SECTION" ] || return 1
+	# A configured empty option is not proof of an absent option.
+	[ -n "$WAN_LOG_SECTION_LOG" ] || [ "$WAN_LOG_SECTION_LOG_PRESENT" = 0 ] || return 1
+	case "$WAN_LOG_SECTION_LOG" in *[!0-9]*) return 1 ;; esac
+	return 0
+}
+
+wan_log_snapshot_fast_current() {
+	_fast_original_selector="$1"
+	wan_log_snapshot_fast_read "$_fast_original_selector" || return 1
+	_fast_first_id="$_fast_section_id"
+	_fast_first_value="$WAN_LOG_SECTION_LOG"
+	_fast_first_present="$WAN_LOG_SECTION_LOG_PRESENT"
+	wan_log_snapshot_fast_read "$_fast_original_selector" || return 1
+	[ "$_fast_first_id" = "$_fast_section_id" ] \
+		&& [ "$_fast_first_value" = "$WAN_LOG_SECTION_LOG" ] \
+		&& [ "$_fast_first_present" = "$WAN_LOG_SECTION_LOG_PRESENT" ] || return 1
+	WAN_LOG_BASELINE_CURRENT_SELECTOR="$_fast_original_selector"
+	WAN_LOG_BASELINE_CURRENT_WRITE_ID="$_fast_section_id"
+	WAN_LOG_BASELINE_CURRENT_VALUE="$WAN_LOG_SECTION_LOG"
+	current="$WAN_LOG_SECTION_LOG"
+	return 0
+}
+
+# Read the mutating Enable value only from the captured WAN identity. A failed
+# get must not be mistaken for an unset option, which also reads as empty.
+wan_log_snapshot_read_current() {
+	_snapshot_selector="$1"
+	wan_log_identity_failed_fields_absent || return 1
+	WAN_LOG_BASELINE_NAME="$WAN_LOG_ZONE_IDENTITY_NAME"
+	WAN_LOG_BASELINE_NETWORK="$WAN_LOG_ZONE_IDENTITY_NETWORK"
+	WAN_LOG_BASELINE_DEVICE="$WAN_LOG_ZONE_IDENTITY_DEVICE"
+	WAN_LOG_BASELINE_SECTION="$WAN_LOG_ZONE_IDENTITY_SECTION"
+	if wan_log_snapshot_fast_current "$_snapshot_selector"; then
+		return 0
+	fi
+	wan_log_baseline_read_current_value || return 1
+	[ "$WAN_LOG_BASELINE_CURRENT_SELECTOR" = "$_snapshot_selector" ] || return 1
+	wan_log_identity_failed_fields_absent || return 1
+	_snapshot_current="$WAN_LOG_BASELINE_CURRENT_VALUE"
+	if [ -z "$_snapshot_current" ]; then
+		_snapshot_id="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
+		wan_log_baseline_current_log_absent || return 1
+		wan_log_baseline_read_current_value || return 1
+		[ "$WAN_LOG_BASELINE_CURRENT_SELECTOR" = "$_snapshot_selector" ] || return 1
+		[ "$WAN_LOG_BASELINE_CURRENT_WRITE_ID" = "$_snapshot_id" ] || return 1
+		[ -z "$WAN_LOG_BASELINE_CURRENT_VALUE" ] || return 1
+		wan_log_identity_failed_fields_absent || return 1
+	fi
+	current="$_snapshot_current"
+}
+
 # Snapshot firewall.<wan>.log once before the first enable changes UCI.
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
 # Return 2 for an unbound legacy marker, 3 for a confirmed identity
-# mismatch and 1 for read, identity capture or other failures.
+# mismatch, 4 for a stale value on mutating Enable, and 1 for other failures.
 # Disable does not snapshot: a pre-existing/foreign log bit is an operator
 # request to turn logging off; uninstall must not put that bit back.
 maybe_snapshot_wan_log_baseline() {
@@ -958,6 +1142,14 @@ maybe_snapshot_wan_log_baseline() {
 			wan_log_identity_failed_fields_absent || return 1
 			return 3
 		fi
+		# A mutating Enable cannot reuse a baseline from an earlier disable
+		# after the operator changed the already-off mask.
+		if [ "$#" -eq 1 ]; then
+			wan_log_snapshot_read_current "$zone" || return 1
+			_baseline_mask=$(wan_filter_log_decimal "${WAN_LOG_BASELINE_VALUE:-0}") || return 4
+			_current_mask=$(wan_filter_log_decimal "${current:-0}") || return 4
+			[ "$_baseline_mask" = "$_current_mask" ] || return 4
+		fi
 		return 0
 	fi
 	_dir=$(dirname "$path")
@@ -974,7 +1166,7 @@ maybe_snapshot_wan_log_baseline() {
 	if [ "$#" -ge 2 ]; then
 		current="$2"
 	else
-		current=$(wan_zone_log_value "$zone")
+		wan_log_snapshot_read_current "$zone" || return 1
 	fi
 	case "$current" in
 		*[!0-9]*) return 1 ;;
@@ -1064,15 +1256,40 @@ restore_wan_log_baseline() {
 	zone="$WAN_LOG_BASELINE_CURRENT_SELECTOR"
 	write_zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" = "${baseline:-}" ]; then
-		# UCI already matches; live fw4 may still be stale after a
-		# previous reload failure. Retry reload before dropping the
-		# marker.
+	# Matching values can retry a failed reload without rewriting UCI.
+	# Compare numeric masks only when the raw forms differ, and retain the
+	# current spelling for the checks after reload.
+	_same_mask=0
+	if [ "$current" = "$baseline" ]; then
+		_same_mask=1
+	elif _current_mask=$(wan_filter_log_decimal "${current:-0}") \
+		&& _baseline_mask=$(wan_filter_log_decimal "${baseline:-0}") \
+		&& [ "$_current_mask" = "$_baseline_mask" ] \
+		&& ! wan_filter_log_enabled "$_current_mask"; then
+		_same_mask=1
+	fi
+	if [ "$_same_mask" = 1 ]; then
+		_check_absent=0
+		if [ -z "$current" ]; then
+			if ! wan_log_baseline_current_log_absent; then
+				release_wan_log_lock
+				logger -t fwlive "WAN log baseline restore skipped: unset value not confirmed" 2>/dev/null || true
+				return 1
+			fi
+			_check_absent=1
+		fi
 		release_wan_log_lock
-		if ! restore_wan_log_after_reload "$path" "$zone" "$baseline"; then
+		if ! restore_wan_log_after_reload "$path" "$zone" "$baseline" "$current" "$_check_absent"; then
 			return 1
 		fi
 		return 0
+	fi
+	# A different already-off mask is an operator change, not our enabled
+	# value. Never restore a stale baseline over it.
+	if ! wan_filter_log_enabled "$current"; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore skipped: disabled value differs from baseline" 2>/dev/null || true
+		return 1
 	fi
 	_commit_rc=0
 	commit_wan_log_change "$zone" "$zone_json" "$baseline" \
@@ -1104,6 +1321,8 @@ restore_wan_log_after_reload() {
 	path="$1"
 	zone="$2"
 	baseline="$3"
+	_restore_expected_current="${4-$baseline}"
+	_restore_check_absent="${5:-0}"
 	if ! reload_firewall; then
 		logger -t fwlive "WAN log baseline restored; firewall reload failed" 2>/dev/null || true
 		return 1
@@ -1124,7 +1343,8 @@ restore_wan_log_after_reload() {
 	fi
 	zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" != "${baseline:-}" ]; then
+	if [ "${current:-}" != "${_restore_expected_current:-}" ] \
+		|| { [ "$_restore_check_absent" = 1 ] && ! wan_log_baseline_current_log_absent; }; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore: post-reload verify raced" 2>/dev/null || true
 		return 1
@@ -1139,7 +1359,8 @@ restore_wan_log_after_reload() {
 	fi
 	zone="$WAN_LOG_BASELINE_CURRENT_WRITE_ID"
 	current="$WAN_LOG_BASELINE_CURRENT_VALUE"
-	if [ "${current:-}" != "${baseline:-}" ] \
+	if [ "${current:-}" != "${_restore_expected_current:-}" ] \
+		|| { [ "$_restore_check_absent" = 1 ] && ! wan_log_baseline_current_log_absent; } \
 		|| ! wan_log_baseline_marker_matches_expected "$path"; then
 		release_wan_log_lock
 		logger -t fwlive "WAN log baseline restore: marker or zone changed before retirement" 2>/dev/null || true
@@ -1150,7 +1371,11 @@ restore_wan_log_after_reload() {
 		logger -t fwlive "WAN log baseline restore: marker became a symlink" 2>/dev/null || true
 		return 1
 	}
-	rm -f "$path"
+	if ! rm -f "$path"; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore: marker removal failed" 2>/dev/null || true
+		return 1
+	fi
 	release_wan_log_lock
 	return 0
 }
@@ -1611,7 +1836,9 @@ report_wan_log_after_commit() {
 			return 0
 		fi
 		if [ "$_drop_baseline" -eq 1 ]; then
-			drop_wan_log_baseline_after_disable "$3" "$WAN_LOG_COMMIT_GENERATION"
+			if ! drop_wan_log_baseline_after_disable "$3" "$WAN_LOG_COMMIT_GENERATION"; then
+				logger -t fwlive "WAN log baseline cleanup failed after raced commit" 2>/dev/null || true
+			fi
 		fi
 		wan_log_error_json "$zone_json" firewall_commit_raced
 		return 0
@@ -1678,8 +1905,9 @@ reload_and_report_wan_log() {
 		wan_log_error_json "$zone_json" firewall_reload_failed
 		return 0
 	fi
-	if [ "$_drop_baseline" -eq 1 ]; then
-		drop_wan_log_baseline_after_disable "$zone" "$committed_generation"
+	if [ "$_drop_baseline" -eq 1 ] && ! drop_wan_log_baseline_after_disable "$zone" "$committed_generation"; then
+		printf '{"ok":false,"changed":true,"wan_zone":%s,"error":"baseline_cleanup_failed"}' "$zone_json"
+		return 0
 	fi
 	logger -t fwlive "$success_msg" 2>/dev/null || true
 	printf '{"ok":true,"changed":true,"wan_zone":%s}' "$zone_json"
@@ -1729,8 +1957,13 @@ drop_wan_log_baseline_after_disable() {
 		logger -t fwlive "WAN log baseline retained: Disable zone identity does not match marker" 2>/dev/null || true
 		return 0
 	fi
-	rm -f "$_drop_path" 2>/dev/null || true
+	if ! rm -f "$_drop_path" 2>/dev/null; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline retained: marker removal failed" 2>/dev/null || true
+		return 1
+	fi
 	release_wan_log_lock
+	return 0
 }
 
 # $1=enable checks nf_log before the lock. Success leaves the lock held
@@ -1797,6 +2030,7 @@ enable_wan_logging() {
 		case "$_snapshot_rc" in
 			2) wan_log_error_json "$zone_json" legacy_baseline_present ;;
 			3) wan_log_error_json "$zone_json" baseline_identity_mismatch ;;
+			4) wan_log_error_json "$zone_json" baseline_value_mismatch ;;
 			*) wan_log_error_json "$zone_json" baseline_snapshot_failed ;;
 		esac
 		return 0
@@ -1850,7 +2084,10 @@ disable_wan_logging() {
 				wan_log_error_json "$zone_json" firewall_reload_failed
 				return 0
 			fi
-			drop_wan_log_baseline_after_disable "$zone" "$_disable_generation"
+			if ! drop_wan_log_baseline_after_disable "$zone" "$_disable_generation"; then
+				wan_log_error_json "$zone_json" baseline_cleanup_failed
+				return 0
+			fi
 		fi
 		printf '{"ok":true,"changed":false,"wan_zone":%s}' "$zone_json"
 		return 0

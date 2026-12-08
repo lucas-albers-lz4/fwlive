@@ -197,11 +197,14 @@ uci() {
 			[ "$FAIL_SECTION_SHOW" = 0 ] || return 1
 			section="${3#firewall.}"
 			logical=$(fixture_resolve_section "$section") || return 1
-			if [ "$ANONYMOUS" = 1 ]; then section=cfg123abc; fi
+			if [ "$ANONYMOUS" = 1 ]; then
+				case "$section" in @zone\[*\]) section=cfg123abc ;; esac
+			fi
 			printf 'firewall.%s=zone\n' "$section"
 			[ -z "${ZONE_NAME[$logical]}" ] || printf "firewall.%s.name='%s'\n" "$section" "${ZONE_NAME[$logical]}"
 			[ -z "${ZONE_NETWORK[$logical]}" ] || printf "firewall.%s.network='%s'\n" "$section" "${ZONE_NETWORK[$logical]}"
 			[ -z "${ZONE_DEVICE[$logical]}" ] || printf "firewall.%s.device='%s'\n" "$section" "${ZONE_DEVICE[$logical]}"
+			[ -z "${ZONE_LOG[$logical]}" ] || printf "firewall.%s.log='%s'\n" "$section" "${ZONE_LOG[$logical]}"
 			return 0
 			;;
 		'-q get firewall.'*)
@@ -291,6 +294,262 @@ assert_no_wrong_zone_mutation() {
 	[ "${ZONE_LOG[lan]}" = "$1" ] || die "$2: replacement-zone log changed to ${ZONE_LOG[lan]}"
 	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$2: marker was discarded"
 }
+
+# A direct UCI edit committed after the first read must be reflected by the
+# fresh snapshot read, both when creating and when reusing a matching marker.
+original_read_function=$(declare -f wan_zone_log_value)
+for marker_state in absent present; do
+	reset_anonymous 'wan lan'
+	if [ "$marker_state" = present ]; then seed_baseline; fi
+	printf '0\n' >"$WORK/log-read-count"
+	wan_zone_log_value() {
+		read_count=$(cat "$WORK/log-read-count")
+		printf '%s\n' "$((read_count + 1))" >"$WORK/log-read-count"
+		if [ "$read_count" = 0 ]; then printf '0'; else uci -q get "firewall.$1.log" || true; fi
+	}
+	enable_wan_logging >"$WORK/enable.out"
+	case "$(cat "$WORK/enable.out")" in
+		*'"ok":true,"changed":true'*) ;;
+		*) die "fresh snapshot read failed ($marker_state): $(cat "$WORK/enable.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = 3 ] || die "fresh committed log=2 lost on enable ($marker_state)"
+	wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "fresh baseline unreadable"
+	[ "$WAN_LOG_BASELINE_VALUE" = 2 ] || die "fresh baseline did not preserve log=2 ($marker_state)"
+	eval "$original_read_function"
+done
+ok "enable preserves direct committed mask changes at snapshot read"
+
+# A failed fresh get must not be treated as an absent option or change UCI.
+for marker_state in absent present; do
+	reset_anonymous 'wan lan'
+	if [ "$marker_state" = present ]; then
+		ZONE_LOG[wan]=0
+		seed_baseline
+	fi
+	ZONE_LOG[wan]=2
+	# Force both the coherent section read and conservative log get to fail.
+	FAIL_SECTION_SHOW=1
+	printf '0\n' >"$WORK/log-read-count"
+	wan_zone_log_value() {
+		read_count=$(cat "$WORK/log-read-count")
+		printf '%s\n' "$((read_count + 1))" >"$WORK/log-read-count"
+		if [ "$read_count" = 0 ]; then printf '2'; fi
+	}
+	enable_wan_logging >"$WORK/enable.out"
+	case "$(cat "$WORK/enable.out")" in
+		*'"error":"baseline_snapshot_failed"'*) ;;
+		*) die "failed fresh get must refuse enable ($marker_state): $(cat "$WORK/enable.out")" ;;
+	esac
+	[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] || die "failed fresh get changed UCI ($marker_state)"
+	if [ "$marker_state" = present ]; then
+		[ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed fresh get discarded marker"
+	else
+		[ ! -f "$WAN_LOG_BASELINE_FILE" ] || die "failed fresh get created marker"
+	fi
+	eval "$original_read_function"
+done
+ok "enable refuses failed fresh reads for absent and existing markers"
+
+# Under errexit, unlink failure must not suppress the raced-commit JSON.
+(
+	set -e
+	reload_firewall() { return 0; }
+	drop_wan_log_baseline_after_disable() { return 1; }
+	WAN_LOG_COMMIT_GENERATION=1
+	report_wan_log_after_commit 2 '"wan"' '@zone[0]' 1 0 fail success 1
+	printf '\ncompleted\n'
+) >"$WORK/raced.out"
+case "$(cat "$WORK/raced.out")" in
+	*'"error":"firewall_commit_raced"'*completed*) ;;
+	*) die "unlink failure suppressed raced commit response" ;;
+esac
+ok "raced commit reports JSON under errexit when marker cleanup fails"
+
+# A successful disable must report a failed marker unlink and preserve recovery.
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=3
+FAIL_BASELINE_UNLINK=1
+rm() {
+	if [ "$FAIL_BASELINE_UNLINK" = 1 ] && [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then
+		return 1
+	fi
+	command rm "$@"
+}
+disable_wan_logging >"$WORK/disable.out"
+case "$(cat "$WORK/disable.out")" in
+	*'"ok":false,"changed":true'*'"error":"baseline_cleanup_failed"'*) ;;
+	*) die "disable did not report applied change and failed marker cleanup" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 2 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "disable did not retain marker after unlink failure"
+# A retry with unchanged value reloads and retires the marker.
+FAIL_BASELINE_UNLINK=0
+before_reload=$RELOAD_COUNT
+disable_wan_logging >"$WORK/disable.out"
+[ "$RELOAD_COUNT" -gt "$before_reload" ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equal-value disable retry failed"
+unset -f rm
+ok "disable reports unlink failure and equal-value retry reloads"
+
+# Unset and zero are the same mask even though the recovery record keeps its
+# original raw spelling for the later uninstall restore.
+reset_anonymous 'wan lan' wan lan wan lan ppp+ br-lan 0
+seed_baseline
+ZONE_LOG[wan]=1
+rm() {
+	if [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then return 1; fi
+	command rm "$@"
+}
+disable_wan_logging >"$WORK/disable.out"
+unset -f rm
+case "$(cat "$WORK/disable.out")" in
+	*'"error":"baseline_cleanup_failed"'*) ;;
+	*) die "zero baseline disable did not report unlink failure" ;;
+esac
+[ -z "${ZONE_LOG[wan]}" ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "disable did not leave unset mask and marker"
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"ok":true,"changed":true'*) ;;
+	*) die "enable rejected equivalent unset and zero masks" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 1 ] || die "equivalent zero mask enabled wrong value"
+restore_wan_log_baseline || die "equivalent zero baseline did not restore"
+[ "${ZONE_LOG[wan]}" = 0 ] || die "uninstall did not restore raw zero baseline"
+ok "equivalent unset and zero masks permit enable and preserve raw baseline"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=002
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"ok":true,"changed":true'*) ;;
+	*) die "enable rejected equivalent decimal mask spelling" ;;
+esac
+[ "${ZONE_LOG[wan]}" = 3 ] || die "decimal equivalent enabled wrong mask"
+ok "equivalent decimal masks permit enable"
+
+reset_anonymous 'wan lan'
+seed_baseline
+ZONE_LOG[wan]=0
+saved_record=$(cat "$WAN_LOG_BASELINE_FILE")
+enable_wan_logging >"$WORK/enable.out"
+case "$(cat "$WORK/enable.out")" in
+	*'"error":"baseline_value_mismatch"'*) ;;
+	*) die "enable reused stale off-mask baseline" ;;
+esac
+[ "$COMMIT_COUNT" = 0 ] && [ "${ZONE_LOG[wan]}" = 0 ] || die "stale baseline refusal wrote UCI"
+if restore_wan_log_baseline; then die "uninstall restored a stale off-mask baseline"; fi
+[ "${ZONE_LOG[wan]}" = 0 ] && [ "$(cat "$WAN_LOG_BASELINE_FILE")" = "$saved_record" ] || die "stale restore changed state"
+ok "stale off-mask blocks enable and uninstall without writes"
+
+reset_anonymous 'wan lan'
+seed_baseline
+rm() {
+	if [ "$#" = 2 ] && [ "$1" = -f ] && [ "$2" = "$WAN_LOG_BASELINE_FILE" ]; then return 1; fi
+	command rm "$@"
+}
+if restore_wan_log_baseline; then die "restore hid a failed marker unlink"; fi
+[ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed restore unlink lost marker"
+unset -f rm
+before_reload=$RELOAD_COUNT
+restore_wan_log_baseline || die "equal baseline restore retry failed"
+[ "$RELOAD_COUNT" -gt "$before_reload" ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equal baseline did not reload and retire marker"
+ok "equal baseline uninstall retries reload"
+
+# Equivalent off-mask spellings require no write, but reload must succeed
+# and both the raw current value and raw marker must remain unchanged.
+for pair in 'unset:unset' '0:unset' 'unset:0' '002:2' '2:002'; do
+	reset_anonymous 'wan lan'
+	baseline_value=${pair%%:*}
+	current_value=${pair#*:}
+	[ "$baseline_value" != unset ] || baseline_value=''
+	[ "$current_value" != unset ] || current_value=''
+	ZONE_LOG[wan]="$baseline_value"
+	seed_baseline
+	ZONE_LOG[wan]="$current_value"
+	restore_wan_log_baseline || die "equivalent off-mask restore failed: $pair"
+	[ "$COMMIT_COUNT" = 0 ] && [ "${ZONE_LOG[wan]}" = "$current_value" ] || die "equivalent restore rewrote UCI: $pair"
+	[ "$RELOAD_COUNT" = 1 ] && [ ! -e "$WAN_LOG_BASELINE_FILE" ] || die "equivalent restore did not reload and retire: $pair"
+done
+ok "equivalent off masks reload without rewriting UCI"
+
+original_reload=$(declare -f reload_firewall)
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=0
+seed_baseline
+ZONE_LOG[wan]=''
+reload_firewall() { RELOAD_COUNT=$((RELOAD_COUNT + 1)); ZONE_LOG[wan]=0; return 0; }
+if restore_wan_log_baseline; then die "changed raw current value was accepted after reload"; fi
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "raw-value race discarded marker or wrote UCI"
+eval "$original_reload"
+ok "equivalent off-mask path rejects post-reload spelling changes"
+
+# The marker must match its original raw identity and value after reload.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=002
+REPLACE_MARKER_ON_RELOAD=1
+if restore_wan_log_baseline; then die "replacement marker was accepted for equivalent mask"; fi
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "replacement marker was discarded"
+wan_log_baseline_read "$WAN_LOG_BASELINE_FILE" || die "replacement marker is unreadable"
+[ "$WAN_LOG_BASELINE_VALUE" = 0 ] || die "replacement marker was changed"
+ok "equivalent off-mask path retains a replaced marker"
+
+# A race during the final read must retain the marker even if its numeric mask
+# still matches; the original current spelling is the ownership checkpoint.
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=2
+seed_baseline
+ZONE_LOG[wan]=002
+original_readback=$(declare -f wan_log_baseline_read_current_value)
+eval "$(declare -f wan_log_baseline_read_current_value | sed '1s/wan_log_baseline_read_current_value/original_baseline_read_current_value/')"
+readback_count=0
+wan_log_baseline_read_current_value() {
+	readback_count=$((readback_count + 1))
+	[ "$readback_count" != 3 ] || ZONE_LOG[wan]=2
+	original_baseline_read_current_value
+}
+if restore_wan_log_baseline; then die "final-read spelling race was accepted"; fi
+eval "$original_readback"
+unset -f original_baseline_read_current_value
+[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "final-read race discarded marker or wrote UCI"
+ok "equivalent off-mask path rejects final-read spelling changes"
+
+for baseline_value in '' 0; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]="$baseline_value"
+	seed_baseline
+	ZONE_LOG[wan]=2
+	FAIL_GET_OPTION=log
+	if restore_wan_log_baseline; then die "failed log read was treated as absent"; fi
+	[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 0 ] \
+		&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed log read changed state"
+done
+ok "equal and equivalent unset paths reject a failed read of a configured log option"
+
+reset_anonymous 'wan lan'
+ZONE_LOG[wan]=''
+seed_baseline
+reload_firewall() {
+	RELOAD_COUNT=$((RELOAD_COUNT + 1))
+	ZONE_LOG[wan]=2
+	FAIL_GET_OPTION=log
+}
+if restore_wan_log_baseline; then die "failed post-reload read was treated as absent"; fi
+eval "$original_reload"
+[ "${ZONE_LOG[wan]}" = 2 ] && [ "$COMMIT_COUNT" = 0 ] && [ "$RELOAD_COUNT" = 1 ] \
+	&& [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed post-reload read lost operator state"
+ok "equal unset path retains baseline when a configured option fails read after reload"
+
+for invalid in bad 12345678901234567890; do
+	reset_anonymous 'wan lan'
+	ZONE_LOG[wan]=0
+	seed_baseline
+	ZONE_LOG[wan]="$invalid"
+	if restore_wan_log_baseline; then die "invalid current mask was accepted: $invalid"; fi
+	[ "$COMMIT_COUNT" = 0 ] && [ -f "$WAN_LOG_BASELINE_FILE" ] || die "invalid mask changed state"
+done
+ok "invalid masks do not retire baseline"
 
 reset_anonymous 'wan lan'
 seed_baseline
@@ -770,5 +1029,67 @@ find_wan_zone_section_state selection_only
 [ "$WAN_ZONE_FOUND" = '@zone[1]' ] || die "stale selector returned after zone reorder: $WAN_ZONE_FOUND"
 [ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || die "stale-snapshot fallback formatted diagnostics"
 ok "selection-only lookup re-enumerates after candidate identity changes"
+
+# The built-in section parser accepts ordinary scalars/lists and rejects
+# ambiguous encodings or records outside the requested section.
+wan_log_scan_section '@zone[0]' "firewall.cfg123abc=zone
+firewall.cfg123abc.name='wan'
+firewall.cfg123abc.network='wan' 'wan6'
+firewall.cfg123abc.device='ppp+'" || die "ordinary section rejected"
+[ "$WAN_LOG_SECTION_NETWORK" = 'wan wan6' ] && [ "$WAN_LOG_SECTION_DEVICE" = 'ppp+' ] || die "section list decode differs"
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.other.name='wan'"; then die "foreign section accepted"; fi
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.wan.name='wan'
+firewall.wan.name='lan'"; then die "duplicate option accepted"; fi
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.wan.name='a'\\''b'"; then die "ambiguous quote accepted"; fi
+ok "section parser validates identity, lists and ambiguous output"
+
+# Exercise the two coherent reads directly, including changes between them.
+WAN_LOG_BASELINE_NAME=wan
+WAN_LOG_BASELINE_NETWORK=wan
+WAN_LOG_BASELINE_DEVICE='ppp+'
+WAN_LOG_BASELINE_SECTION=''
+FAST_MODE=stable
+FAST_COUNT="$WORK/fast-section-count"
+uci() {
+	case "$*" in
+		'-q show firewall')
+			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
+			[ "$FAST_MODE" != duplicate ] || printf "firewall.@zone[1]=zone\nfirewall.@zone[1].name='wan'\n"
+			;;
+		'-q show firewall.@zone[0]')
+			count=$(cat "$FAST_COUNT")
+			count=$((count + 1))
+			printf '%s' "$count" >"$FAST_COUNT"
+			[ "$FAST_MODE" != failed ] || return 1
+			if [ "$FAST_MODE" = partial ]; then
+				printf "firewall.cfg123abc=zone\nfirewall.cfg123abc.name='wan'\n"
+				return 1
+			fi
+			id=cfg123abc
+			[ "$FAST_MODE" != rebind ] || [ "$count" -ne 2 ] || id=cfg456abc
+			device='ppp+'
+			[ "$FAST_MODE" != identity ] || [ "$count" -ne 2 ] || device='eth0'
+			printf "firewall.%s=zone\nfirewall.%s.name='wan'\nfirewall.%s.network='wan'\nfirewall.%s.device='%s'\n" "$id" "$id" "$id" "$id" "$device"
+			if [ "$FAST_MODE" = raw ]; then
+				if [ "$count" -eq 1 ]; then value=2; else value=002; fi
+				printf "firewall.%s.log='%s'\n" "$id" "$value"
+			fi
+			[ "$FAST_MODE" != changed ] || [ "$count" -ne 2 ] || printf "firewall.%s.log='2'\n" "$id"
+			[ "$FAST_MODE" != empty ] || printf "firewall.%s.log=''\n" "$id"
+			;;
+		*) return 1 ;;
+	esac
+}
+printf 0 >"$FAST_COUNT"
+wan_log_snapshot_fast_current '@zone[0]' || die "stable coherent snapshots rejected"
+[ "$WAN_LOG_BASELINE_CURRENT_WRITE_ID" = cfg123abc ] && [ -z "$WAN_LOG_BASELINE_CURRENT_VALUE" ] || die "coherent snapshot lost unset value"
+for FAST_MODE in changed raw rebind identity duplicate failed partial empty; do
+	printf 0 >"$FAST_COUNT"
+	if wan_log_snapshot_fast_current '@zone[0]'; then die "coherent snapshots accepted $FAST_MODE"; fi
+done
+ok "coherent snapshots reject value and identity drift, rebinds, duplicates, failed reads and configured empty values"
 
 echo 'fwlive-logging zone-baseline tests passed'
