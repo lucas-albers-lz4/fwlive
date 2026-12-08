@@ -553,6 +553,63 @@ function testEarlierArrivalsAfterClearAtCapacity() {
 	assert.deepStrictEqual(v.entries.map(row => row.id), ['log:5', 'log:25', 'log:30']);
 }
 
+function testWiderLogdWindowKeepsPostClearArrivals() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 25;
+	const window = (first, last) => Array.from({ length: last - first + 1 },
+		(_, i) => logLine(first + i, '192.0.2.1'));
+	applyPoll(v, window(76, 100));
+	v.onClearEntriesClick();
+	applyPoll(v, window(101, 125));
+	assert.deepStrictEqual(v.entries.map(row => row.id),
+		window(101, 125).map(row => 'log:' + row.id));
+	applyPoll(v, window(51, 75).concat(window(101, 125)));
+	assert.deepStrictEqual(v.entries.map(row => row.id),
+		window(101, 125).map(row => 'log:' + row.id),
+		'unseen rows before a retained logd overlap cannot evict post-Clear arrivals');
+	const backwardClock = { ...logLine(126, '192.0.2.1'), time: 1704067100000 };
+	applyPoll(v, window(51, 75).concat(window(101, 125), backwardClock));
+	assert.deepStrictEqual(v.entries.map(row => row.id),
+		['log:126'].concat(window(102, 125).map(row => 'log:' + row.id)),
+		'an appended event after the overlap survives even when its clock runs backward');
+	applyPoll(v, window(200, 224));
+	assert.deepStrictEqual(v.entries.map(row => row.id),
+		window(200, 224).map(row => 'log:' + row.id),
+		'a replacement logd ring with no overlap admits its new window');
+}
+
+function testLimitShrinkKeepsNewestIngestedRows() {
+	const v = loadFwliveView().view;
+	v.rowLimit = 50;
+	v.onClearEntriesClick();
+	const first = Array.from({ length: 25 }, (_, i) => logLine(i + 1, '192.0.2.1'));
+	applyPoll(v, first);
+	const backwardClock = { ...logLine(26, '192.0.2.1'), time: 1704067100000 };
+	applyPoll(v, first.concat(backwardClock));
+	assert.strictEqual(v.entries[0].id, 'log:26', 'display order follows the earlier clock');
+	v.applyRowLimit(25);
+	assert.deepStrictEqual(v.entries.map(row => row.id),
+		['log:26'].concat(first.slice(1).map(row => 'log:' + row.id)),
+		'limit shrink evicts by first-seen order, then preserves display chronology');
+}
+
+function testSameSecondGroupOrderSurvivesEviction() {
+	const buffer = loadFwliveModule('buffer');
+	const row = (id, logId) => ({ id: id, log_id: logId, timestamp: 1 });
+	const fileFirst = row('log:file:8:1:9:0', NaN);
+	const fileRetained = row('log:file:8:1:9:50', NaN);
+	const logdRetained = row('log:2', 2);
+	const logdAppended = row('log:3', 3);
+	const opts = { paused: true, rowLimit: 3, fetchLinesMax: 3 };
+	let rows = buffer.applyFetchedEntries([], [fileFirst, logdRetained, fileRetained], opts);
+	assert.deepStrictEqual(rows.map(row => row.id),
+		[fileFirst.id, fileRetained.id, logdRetained.id]);
+	rows = buffer.applyFetchedEntries(rows, [logdAppended], opts);
+	assert.deepStrictEqual(rows.map(row => row.id),
+		[fileRetained.id, logdRetained.id, logdAppended.id],
+		'evicting the first file row does not flip same-second source groups');
+}
+
 function testOverlappingWindowAfterSeenRollover() {
 	const v = loadFwliveView().view;
 	v.rowLimit = 3;
@@ -821,6 +878,9 @@ async function main() {
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
 	testEarlierArrivalsAfterClearAtCapacity();
+	testWiderLogdWindowKeepsPostClearArrivals();
+	testLimitShrinkKeepsNewestIngestedRows();
+	testSameSecondGroupOrderSurvivesEviction();
 	testOverlappingWindowAfterSeenRollover();
 	testClearRestoresHistoryWhenCapacityGrows();
 	testRepeatedPollsKeepPausedRowsAtCapacity();

@@ -468,9 +468,14 @@ limit and `FETCH_LINES_MAX` identities in each history. Clear also includes the
 current, last-painted, and paused rows, giving those rows priority within that
 bound. Older identities can eventually leave the histories; Clear is not a
 permanent record of every event. File metadata and high-water offsets are pinned
-while retained identities refer to them, with at most eight additional unpinned
-entries per cache. File truncation is recognized when a same-identity snapshot
-shrinks; a lower offset alone may be a wider lookback.
+while retained identities refer to them. On admission of a new file identity,
+each cache keeps at most eight entries that are unpinned at that moment. As
+references expire, more than eight entries can remain unpinned until the next
+admission. For the supported row limits, each cache holds at most 14,008 entries:
+up to 4,000 identities from each of recent history and Clear history, up to
+2,000 rows from each of the current, last-painted, and paused buffers, plus
+eight unpinned entries. File truncation is recognized when a same-identity
+snapshot shrinks; a lower offset alone may be a wider lookback.
 
 Source identities are distinct: logd has its own ID and millisecond timestamp,
 while file rows use file identity, offset, and second-resolution timestamps. A

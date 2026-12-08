@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep new events visible after Clear when log timestamps arrive out of order (#1430).
 - Keep paused log rows stable during source switches and distinguish observed file truncation from intact-file history (#1438).
 - Preserve cleared and newer rows across repeated Clear operations and source switches (#1463).
+- Keep post-Clear logd events when a wider poll reveals older records before an overlapping event (#1468).
+- Keep newly ingested events when shrinking the row limit, even if their timestamps run backward (#1469).
+- Keep same-second file and logd groups in their observed order as the buffer evicts rows (#1474).
 - Show when the configured System Log file reaches the polling byte limit (#1428).
 - Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
 - Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
