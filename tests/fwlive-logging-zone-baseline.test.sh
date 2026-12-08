@@ -1041,6 +1041,22 @@ find_wan_zone_section_state selection_only
 [ -z "$WAN_ZONE_DIAGNOSTIC_JSON" ] || die "stale-snapshot fallback formatted diagnostics"
 ok "selection-only lookup re-enumerates after candidate identity changes"
 
+# The built-in section parser accepts ordinary scalars/lists and rejects
+# ambiguous encodings or records outside the requested section.
+wan_log_scan_section '@zone[0]' "firewall.cfg123abc=zone
+firewall.cfg123abc.name='wan'
+firewall.cfg123abc.network='wan' 'wan6'
+firewall.cfg123abc.device='ppp+'" || die "ordinary section rejected"
+[ "$WAN_LOG_SECTION_NETWORK" = 'wan wan6' ] && [ "$WAN_LOG_SECTION_DEVICE" = 'ppp+' ] || die "section list decode differs"
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.other.name='wan'"; then die "foreign section accepted"; fi
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.wan.name='wan'
+firewall.wan.name='lan'"; then die "duplicate option accepted"; fi
+if wan_log_scan_section wan "firewall.wan=zone
+firewall.wan.name='a'\\''b'"; then die "ambiguous quote accepted"; fi
+ok "section parser validates identity, lists and ambiguous output"
+
 # Coherent identity read: missing fields are established by the successful
 # section listing, and no per-option reads are needed for the common format.
 : >"$CALL_FILE"
