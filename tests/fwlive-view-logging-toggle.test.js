@@ -172,6 +172,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'wan_zone_identity_changed' },
+		'WAN zone verification failed. Review pending firewall changes before retrying.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'lock_failed' },
 		'Could not acquire the logging lock.',
 		false
@@ -189,6 +194,11 @@ async function testEnableVariants() {
 	await testEnableReply(
 		{ ok: false, error: 'baseline_identity_mismatch' },
 		'The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.',
+		false
+	);
+	await testEnableReply(
+		{ ok: false, error: 'baseline_value_mismatch' },
+		'The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.',
 		false
 	);
 	await testEnableReply(
@@ -305,6 +315,10 @@ async function testDisableVariants() {
 		'No WAN zone found; cannot toggle logging without one.'
 	);
 	await testDisableReply(
+		{ ok: false, error: 'wan_zone_identity_changed' },
+		'WAN zone verification failed. Review pending firewall changes before retrying.'
+	);
+	await testDisableReply(
 		{ ok: false, error: 'lock_failed' },
 		'Could not acquire the logging lock.'
 	);
@@ -331,6 +345,10 @@ async function testDisableVariants() {
 	await testDisableReply(
 		{ ok: false, error: 'firewall_commit_raced' },
 		'Another change overwrote WAN logging after it was saved; check the current state.'
+	);
+	await testDisableReply(
+		{ ok: false, changed: true, error: 'baseline_cleanup_failed' },
+		'WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed.'
 	);
 	await testDisableReply({ ok: false, error: 'other' }, 'Could not disable logging.');
 	await testDisableReply({ ok: true, changed: true }, 'WAN drop/reject logging is off.');

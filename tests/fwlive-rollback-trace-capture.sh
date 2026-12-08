@@ -153,16 +153,24 @@ uci() {
 	before_value=$(value)
 	before_generation=$(generation)
 	operation="$*"
+	case "$operation" in
+		*firewall.cfgabc123*) operation=$(printf '%s' "$operation" | sed 's/firewall\.cfgabc123/firewall.@zone[0]/g') ;;
+	esac
 	changes_observed=''
 	rc=0
 	case "$*" in
 		'-q show firewall')
 			printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\nfirewall.@zone[0].network='wan'\n"
 			;;
-		'-q get firewall.@zone[0]') printf 'zone\n' ;;
-		'-q get firewall.@zone[0].name') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].network') printf 'wan\n' ;;
-		'-q get firewall.@zone[0].log')
+		'-q show firewall.@zone[0]'|'-q show firewall.cfgabc123')
+			printf "firewall.cfgabc123=zone\nfirewall.cfgabc123.name='wan'\nfirewall.cfgabc123.network='wan'\n"
+			[ ! -f "$PILOT_CURRENT" ] || printf "firewall.cfgabc123.log='%s'\n" "$(cat "$PILOT_CURRENT")"
+			;;
+		'-q -X show firewall.@zone[0]'|'-q -X show firewall.cfgabc123') printf 'firewall.cfgabc123=zone\n' ;;
+		'-q get firewall.@zone[0]'|'-q get firewall.cfgabc123') printf 'zone\n' ;;
+		'-q get firewall.@zone[0].name'|'-q get firewall.cfgabc123.name') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].network'|'-q get firewall.cfgabc123.network') printf 'wan\n' ;;
+		'-q get firewall.@zone[0].log'|'-q get firewall.cfgabc123.log')
 			[ -f "$PILOT_CURRENT" ] || rc=1
 			[ "$rc" -ne 0 ] || cat "$PILOT_CURRENT"
 			;;
@@ -185,7 +193,7 @@ uci() {
 				"$PILOT_ROLE" "$PILOT_CALLER_PID" "$PILOT_INTENT" "$rc" \
 				"$(value)" "$(generation)" "${changes_observed:-empty}" >> "$PILOT_TRACE"
 			;;
-		'set firewall.@zone[0].log='*)
+		'set firewall.@zone[0].log='*|'set firewall.cfgabc123.log='*)
 			if { [ "$PILOT_SCENARIO" = stage ] && [ "$PILOT_ROLE" = primary ] \
 				&& [ "$(cat "$PILOT_COMMIT_COUNT")" -ge 1 ]; } \
 				|| { [ "$PILOT_ROLE" = secondary ] && [ "$PILOT_FAIL_STAGE" = 1 ]; }; then
@@ -198,7 +206,7 @@ uci() {
 				fi
 			fi
 			;;
-		'-q set firewall.@zone[0].log='*)
+		'-q set firewall.@zone[0].log='*|'-q set firewall.cfgabc123.log='*)
 			if { [ "$PILOT_SCENARIO" = stage ] && [ "$PILOT_ROLE" = primary ] \
 				&& [ "$(cat "$PILOT_COMMIT_COUNT")" -ge 1 ]; } \
 				|| { [ "$PILOT_ROLE" = secondary ] && [ "$PILOT_FAIL_STAGE" = 1 ]; }; then
@@ -211,7 +219,7 @@ uci() {
 				fi
 			fi
 			;;
-		'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log')
+		'delete firewall.@zone[0].log'|'-q delete firewall.@zone[0].log'|'delete firewall.cfgabc123.log'|'-q delete firewall.cfgabc123.log')
 			if { [ "$PILOT_SCENARIO" = stage ] && [ "$PILOT_ROLE" = primary ] \
 				&& [ "$(cat "$PILOT_COMMIT_COUNT")" -ge 1 ]; } \
 				|| { [ "$PILOT_ROLE" = secondary ] && [ "$PILOT_FAIL_STAGE" = 1 ]; }; then
