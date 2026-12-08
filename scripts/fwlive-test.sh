@@ -158,6 +158,12 @@ python3 tests/fwlive-jshn-compat.test.py
 echo "== fwlive logging ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
 bash tests/fwlive-logging-zone-baseline.test.sh
+if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
+	dash tests/fwlive-logging-native-budget.test.sh
+	busybox sh tests/fwlive-logging-native-budget.test.sh
+else
+	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
+fi
 
 echo "== fwlive rpcd security ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 "$NODE" tests/fwlive-rpcd-security.test.js
