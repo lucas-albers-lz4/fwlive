@@ -1780,7 +1780,8 @@ uci() {
 					printf "firewall.@zone[0]=zone\nfirewall.@zone[0].name='wan'\n"
 					;;
 				firewall.cfgWAN0)
-					printf "firewall.cfgWAN0=zone\nfirewall.cfgWAN0.name='wan'\n"
+					printf "firewall.cfgWAN0=zone\nfirewall.cfgWAN0.name='wan'\nfirewall.cfgWAN0.network='wan'\n"
+					[ -z "$WAN_ZONE_DEVICE" ] || printf "firewall.cfgWAN0.device='%s'\n" "$WAN_ZONE_DEVICE"
 					[ -z "$WAN_ZONE_LOG" ] || printf "firewall.cfgWAN0.log='%s'\n" "$WAN_ZONE_LOG"
 					;;
 				*) return 1 ;;

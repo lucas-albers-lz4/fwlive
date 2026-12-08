@@ -286,7 +286,7 @@ wan_log_tracking_failed_json() {
 # in particular, never interpret shell quoting or line-spanning values.
 # Each output record is section|name|network; those fields cannot contain |.
 wan_log_scan_firewall() {
-	WAN_LOG_SCAN=$(printf '%s\n' "$1" | awk -v q="'" '
+	WAN_LOG_SCAN=$(printf '%s\n' "$1" | awk -v q="'" -v include_device="${2-}" '
 		function value_decode(s,    p, part, out, sep) {
 			out = ""; sep = ""
 			while (length(s)) {
@@ -316,17 +316,20 @@ wan_log_scan_firewall() {
 				if (raw == "zone") { zones[++count] = a[2]; iszone[a[2]] = 1 }
 				next
 			}
+			if (include_device && (count != 1 || a[2] != zones[1])) { bad = 1; next }
 			if (option_seen[key]++) { bad = 1; next }
 			v = value_decode(raw)
-			if (!length(raw) || (a[3] == "name" || a[3] == "network") && v ~ /[|\t\r]/) { bad = 1; next }
+			if (!length(raw) || (a[3] == "name" || a[3] == "network" || (include_device && a[3] == "device")) && v ~ /[|\t\r]/) { bad = 1; next }
 			if (a[3] == "name") names[a[2]] = v
 			if (a[3] == "network") networks[a[2]] = v
+			if (a[3] == "device") devices[a[2]] = v
 		}
 		END {
 			if (bad) exit 2
 			for (i = 1; i <= count; i++) {
 				z = zones[i]
-				print z "|" names[z] "|" networks[z]
+				if (include_device) print z "|" names[z] "|" networks[z] "|" devices[z]
+				else print z "|" names[z] "|" networks[z]
 			}
 		}' ) || return 1
 	return 0
@@ -367,13 +370,37 @@ find_wan_zone_section_state() {
 				*' wan '*|*' wan6 '*) _is_wan=1 ;;
 			esac
 			if [ "$_is_wan" = 1 ]; then
-				_type=$(uci -q get "firewall.${zone}" 2>/dev/null || true)
-				if [ "$_type" != zone ]; then
-					_scan_stale=1
-					break
+				# Revalidate in a single bounded section read. Preserve the
+				# original get path for UCI output outside the safe parser subset.
+				_fresh_section=$(uci -q show "firewall.${zone}" 2>/dev/null || true)
+				_fresh_ok=0
+				if [ -n "$_fresh_section" ] && wan_log_scan_firewall "$_fresh_section"; then
+					IFS='|' read -r _fresh_id _fresh_name _fresh_network <<EOF
+$WAN_LOG_SCAN
+EOF
+					case "$WAN_LOG_SCAN" in
+						*'
+'*) ;; # Exactly one zone must be returned.
+						*)
+							case "$zone" in
+								@zone\[*\])
+									case "$_fresh_id" in
+										cfg*) _fresh_suffix=${_fresh_id#cfg}
+											case "$_fresh_suffix" in ''|*[!0-9a-f]*) ;; *) _fresh_ok=1 ;; esac ;;
+									esac ;;
+								*) [ "$_fresh_id" != "$zone" ] || _fresh_ok=1 ;;
+							esac ;;
+					esac
 				fi
-				_fresh_name=$(uci -q get "firewall.${zone}.name" 2>/dev/null || true)
-				_fresh_network=$(uci -q get "firewall.${zone}.network" 2>/dev/null || true)
+				if [ "$_fresh_ok" = 0 ]; then
+					_type=$(uci -q get "firewall.${zone}" 2>/dev/null || true)
+					if [ "$_type" != zone ]; then
+						_scan_stale=1
+						break
+					fi
+					_fresh_name=$(uci -q get "firewall.${zone}.name" 2>/dev/null || true)
+					_fresh_network=$(uci -q get "firewall.${zone}.network" 2>/dev/null || true)
+				fi
 				if [ "$_fresh_name" != "$_scan_name" ] || [ "$_fresh_network" != "$_scan_network" ]; then
 					_scan_stale=1
 					break
@@ -697,6 +724,44 @@ wan_log_zone_identity_capture() {
 	WAN_LOG_ZONE_IDENTITY_DEVICE=''
 	WAN_LOG_ZONE_IDENTITY_SECTION=''
 	[ -n "$_identity_zone" ] || return 1
+	# A successful section listing reads all identity fields coherently and
+	# proves which optional fields are absent. Unsupported encodings retain
+	# the per-option path below and its explicit failed-read checks.
+	_identity_show=$(uci -q show "firewall.${_identity_zone}" 2>/dev/null || true)
+	_identity_fast=0
+	if [ -n "$_identity_show" ] && wan_log_scan_firewall "$_identity_show" 1; then
+		IFS='|' read -r _identity_id _identity_name _identity_network _identity_device <<EOF
+$WAN_LOG_SCAN
+EOF
+		case "$WAN_LOG_SCAN" in
+			*'
+'*) ;;
+			*)
+				case "$_identity_zone" in
+					@zone\[*\])
+						case "$_identity_id" in
+							cfg*) _identity_suffix=${_identity_id#cfg}
+								case "$_identity_suffix" in ''|*[!0-9a-f]*) ;; *) _identity_fast=1 ;; esac ;;
+						esac ;;
+					*) [ "$_identity_id" != "$_identity_zone" ] || _identity_fast=1 ;;
+				esac ;;
+		esac
+	fi
+	if [ "$_identity_fast" = 1 ]; then
+		_identity_name_failed=0
+		_identity_network_failed=0
+		_identity_device_failed=0
+		case "$_identity_zone" in
+			@zone\[*\]) [ -n "$_identity_name" ] || return 1 ;;
+			*) [ -n "$_identity_name" ] || _identity_name="$_identity_zone"
+				WAN_LOG_ZONE_IDENTITY_SECTION="$_identity_zone" ;;
+		esac
+		wan_log_zone_name_unique "$_identity_name" || return 1
+		WAN_LOG_ZONE_IDENTITY_NAME="$_identity_name"
+		WAN_LOG_ZONE_IDENTITY_NETWORK="$_identity_network"
+		WAN_LOG_ZONE_IDENTITY_DEVICE="$_identity_device"
+		return 0
+	fi
 	_identity_type=$(uci -q get "firewall.${_identity_zone}" 2>/dev/null) || return 1
 	[ "$_identity_type" = zone ] || return 1
 	_identity_name_failed=0
