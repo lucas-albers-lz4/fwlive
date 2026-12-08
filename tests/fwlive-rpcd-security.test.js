@@ -1235,10 +1235,13 @@ function testAdaptiveSlowSuccessfulPollInduction() {
 	const payload = JSON.stringify({ log: [{ msg:
 		'kernel: DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.2 PROTO=TCP DPT=443' }] });
 	const durations = [900, 900, 900, 900, 20, 20, 20, 20, 20];
-	const expectedLimits = [2000, 250, 250, 250, 250, 500, 1000, 2000, 2000];
-	const expectedTruncated = [0, 1, 1, 1, 1, 1, 1, 0, 0];
+	// The first fast poll clears the hot status. The last slow poll still
+	// caps recovery until the next fast poll confirms the smaller workload.
+	const expectedLimits = [2000, 250, 250, 250, 250, 250, 500, 1000, 2000];
+	const expectedTruncated = [0, 1, 1, 1, 1, 1, 1, 1, 0];
 	const expectedShed = [false, true, true, true, true, false, false, false, false];
-	const expectedStateLimits = [250, 250, 250, 250, 500, 1000, 2000, 2000, 2000];
+	const expectedStateLimits = [250, 250, 250, 250, 250, 500, 1000, 2000, 2000];
+	const expectedRecoveryLimits = [1111, 138, 138, 138, 2000, 2000, 2000, 2000, 2000];
 	const expectedStateShed = [1, 1, 1, 1, 0, 0, 0, 0, 0];
 	const expectedBuckets = ['hot', 'hot', 'hot', 'hot', 'cold', 'cold', 'cold', 'cold', 'cold'];
 	try {
@@ -1246,7 +1249,14 @@ function testAdaptiveSlowSuccessfulPollInduction() {
 		const fixtureRpcd = path.join(libexec, 'rpcd', 'fwlive');
 		fs.writeFileSync(fixtureRpcd, rpcSourceText, { mode: 0o755 });
 		fs.chmodSync(fixtureRpcd, 0o755);
-		fs.appendFileSync(path.join(libexec, 'fwlive-adaptive-cap.sh'), `
+		const adaptiveFile = path.join(libexec, 'fwlive-adaptive-cap.sh');
+		fs.writeFileSync(adaptiveFile, fs.readFileSync(adaptiveFile, 'utf8').replace(
+			'fwlive_adaptive_record() {', 'fwlive_adaptive_record_original() {'));
+		fs.appendFileSync(adaptiveFile, `
+fwlive_adaptive_record() {
+	printf '%s %s %s\\n' "$1" "$2" "$3" >>"$PROBE_RECORD_LOG"
+	fwlive_adaptive_record_original "$@"
+}
 fwlive_adaptive_clock_cs() {
 	_probe_calls=0
 	if [ -f "$PROBE_CLOCK_CALLS" ]; then read -r _probe_calls <"$PROBE_CLOCK_CALLS"; fi
@@ -1285,6 +1295,7 @@ for (const entry of data.log)
 		const stateFile = path.join(stateDir, 'state.json');
 		const clockCalls = path.join(stateDir, 'clock-calls');
 		const ubusLog = path.join(stateDir, 'ubus-calls');
+		const recordLog = path.join(stateDir, 'record-calls');
 		const env = {
 			...process.env,
 			PATH: `${toolDir}:${path.dirname(jshn)}:${process.env.PATH || '/usr/bin:/bin'}`,
@@ -1294,6 +1305,7 @@ for (const entry of data.log)
 			FWLIVE_ADAPTIVE_OFF_FILE: path.join(stateDir, 'adaptive-off-absent'),
 			PROBE_CLOCK_CALLS: clockCalls,
 			PROBE_UBUS_LOG: ubusLog,
+			PROBE_RECORD_LOG: recordLog,
 			PROBE_LOG_INPUT: logInput
 		};
 		let ubusCallCount = 0;
@@ -1350,6 +1362,10 @@ for (const entry of data.log)
 				{ encoding: 'utf8', env: callEnv });
 			const reply = JSON.parse(raw);
 			assert.equal(reply.error, undefined, `sample ${index}: ${raw}`);
+			const records = fs.readFileSync(recordLog, 'utf8').trim().split('\n');
+			const expectedPlanCap = index === 0 ? 2000 : expectedStateLimits[index - 1];
+			assert.equal(records.at(-1), `${durationMs} ${expectedLimits[index]} ${expectedPlanCap}`,
+				`sample ${index} must record the cap observed when planning`);
 			assert.equal(reply.adaptive, 1);
 			assert.equal(reply.effective_limit, expectedLimits[index],
 				`sample ${index} must expose the expected cap`);
@@ -1380,6 +1396,8 @@ for (const entry of data.log)
 				`sample ${index} must record processing duration`);
 			assert.equal(state.limit, expectedStateLimits[index],
 				`sample ${index} must persist the expected next cap`);
+			assert.equal(state.recovery_limit, expectedRecoveryLimits[index],
+				`sample ${index} must persist the observed recovery estimate`);
 			assert.equal(state.bucket, expectedBuckets[index],
 				`sample ${index} must persist the expected state bucket`);
 			assert.equal(state.shed, expectedStateShed[index],

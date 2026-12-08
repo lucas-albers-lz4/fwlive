@@ -15,7 +15,9 @@ After #1443, `fwlive_adaptive_plan` clamps a retained cap to the request.
 A successful `fwlive_adaptive_record` stores the next cap and writes
 `completed_cs=1`. Recovery from a hot or warm state requires a healthy
 sample at the retained cap. Growth is bounded by one doubling and the
-estimated work that fits the recovery time budget. Requests and completions
+estimated work that fits the recovery time budget for both the current and
+previous representative sample. A healthy completion at a different effective
+limit leaves the current estimate and cap in place. Requests and completions
 can arrive at different effective limits while sharing the same state.
 
 For the fixed workload below, `completed_cs > 0` is the prior-decision
@@ -65,6 +67,9 @@ helper). At a fixed cadence, `_elapsed` is the cadence.
 3. **`POLL_LINES_MAX` overrides not modelled.** `Max` is the default 2000.
 4. **Flock not modelled.** `fwlive_adaptive_with_lock`, fail-open/fail-closed
    lock paths, and the state-file write are out of scope.
+5. **Recovery cost history not modelled.** The fixed workload fits the time
+   budget at every modeled limit. Earlier-sample evidence can constrain growth
+   in the shell when representative samples have different costs.
 
 ## Environment assumption
 
@@ -79,14 +84,15 @@ Hot and warm recovery, `warm_halved`, and client request sizes other than
 `tests/fwlive-adaptive-trajectory.test.sh` cover those at the helper.
 The #1443 tests explicitly exercise a short completion followed by a late
 completion at the old larger cap, then a recovery at the retained cap. The
-trajectory suite also checks alternating large and small requests. These
-shell assertions carry the evidence for the mixed-request behavior.
+trajectory suite also checks alternating large and small requests, overlapping
+healthy completions, and alternating costs followed by recovery. These shell
+assertions carry the evidence for the mixed-request behavior.
 
 TLC 1.7.4: the fair clock-free arm has 8 distinct states, a complete graph,
 depth 8. The trajectory test supplies separate shell evidence: T1 checks that
 the tested scenarios produce equal limit sequences at 100 cs and 500 cs, and
-T2 checks that each steady scenario reaches and retains some plateau within
-eight polls. Neither assertion compares a shell trace with a TLA+ trace or
+T2 checks that each steady scenario has reached its final tested plateau by the
+specified poll. Neither assertion compares a shell trace with a TLA+ trace or
 requires a particular plateau value.
 
-Refs #1241 and #1443.
+Refs #1241, #1443, #1460 and #1461.

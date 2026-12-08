@@ -1,5 +1,26 @@
 # Security review state
 
+**2026-12-07 #1466 adaptive overlap delta.** The poll carries the retained
+cap from the planning read to the record step. A completion from a changed cap
+that did not serve the current cap cannot reset its non-hot phase or estimate;
+hot feedback still sheds and can tighten, but not relax, the last representative
+recovery bound. Fresh short warm and hot requests retain their load response.
+Host proof: dash and BusyBox overlap trajectories and the production rpcd poll
+fixture; the latter checks the planned cap passed to record. The cap comparison
+cannot detect an intervening change that returns to the same value, and busy
+locks retain the existing last-writer-wins policy. Scoped shell delta: no new
+command interpolation, state path, ACL, or input boundary. Full surface re-pass
+deferred because this delta does not trigger the full-pass gate.
+
+**2026-12-07 #1460 and #1461 adaptive poll recovery.** Healthy results at a
+different line count retain the current cap and its recovery estimate. Growth
+now uses both the current sample and the previous representative sample. The
+state reader defaults the additive estimate field when reading older state
+files. The existing state directory, lock, atomic write, failed-read behavior
+and ACL checks remain in place. Host proof covers overlapping completions,
+mixed poll costs, recovery and the existing lock and JSON contracts. Full
+surface re-pass deferred for this scoped controller change.
+
 **2026-12-06 #1452 native UCI fixture comparison.** An opt-in host test
 compares the replay provider's anonymous and canonical reads, absence versus
 zero, staged changes and failed-reload outcomes with a real UCI CLI in isolated
@@ -1481,7 +1502,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
-| Shared adaptive poll cap | 2026-12-05 | Scoped source + host shell regressions | #1440 makes warm/hot recovery a record-time decision, bounded by the observed duration and the existing poll maximum. Planning clamps the retained cap to the current request. The adaptive state keeps its numeric fields and atomic write under the existing sibling-lock policy. Host tests cover repeated planning, retained legacy state, unequal in-flight limits and mixed requesters, including hot floor and failure retention. Arithmetic uses the validated effective limit and measured duration, with a separate zero-duration path. |
+| Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
 | Release pipeline — release assets and SDK secret mounts | 2026-12-02 | Scoped source + host tests + read-only API shape | #1398 rejects missing, malformed or wrong-repository pins before all three SDK secret mounts while preserving metadata fallback; #1399 rejects extra draft packages and compares the complete published package name/digest set after release publication and before feed deployment. Workflow helpers are selected from the immutable workflow revision. Host fixtures cover the three key paths, old-tag overlay, API failures, mismatches and publication branches. No live signing or deployment; full pass deferred. |

@@ -132,26 +132,12 @@ t2_stable() {
 	# shellcheck disable=SC2086
 	set -- $seq
 	[ "$#" -ge "$n" ] || die "T2 $name: too few polls ($# < $n)"
-	local i=0 last= reached=0 stable=
+	local i=0 stable=${seq##* }
 	for _l in "$@"; do
 		i=$((i + 1))
-		if [ "$i" -eq 1 ]; then
-			last=$_l
-			continue
-		fi
-		if [ "$_l" = "$last" ]; then
-			if [ "$reached" -eq 0 ] && [ "$i" -le "$n" ]; then
-				reached=1
-				stable=$_l
-			fi
-			[ "$reached" -eq 1 ] || die "T2 $name: plateau after poll $n: $seq"
-			[ "$_l" = "$stable" ] || die "T2 $name: left $stable at poll $i: $seq"
-		else
-			[ "$reached" -eq 0 ] || die "T2 $name: left $stable at poll $i: $seq"
-			last=$_l
-		fi
+		[ "$i" -lt "$n" ] || [ "$_l" = "$stable" ] || \
+			die "T2 $name: unstable at or after poll $n: $seq"
 	done
-	[ "$reached" -eq 1 ] || die "T2 $name: never stabilized within $n polls: $seq"
 	ok "T2 $name reaches $stable and stays"
 }
 
@@ -189,6 +175,52 @@ done
 _rec_mid_band=$(run_recovery_plans 100 500 1 12)
 t2_stable "post-hot-500us" "$_rec_mid_band" 6
 [ "${_rec_mid_band##* }" = 1000 ] || die "post-hot recovery should settle at 1000: $_rec_mid_band"
+
+# A later healthy warm completion must not halve an older plan's limit.
+(
+	FWLIVE_ADAPTIVE_STATE_FILE="$WORKDIR/overlap.json"
+	# shellcheck disable=SC1090
+	. "$ADAPTIVE_SH"
+	fwlive_adaptive_record 900 2000
+	_first=$(fwlive_adaptive_plan 500)
+	_second=$(fwlive_adaptive_plan 2000)
+	[ "${_first%% *} ${_second%% *}" = '250 250' ] || die 'overlap plans should share the old cap'
+	fwlive_adaptive_record 150 "${_first%% *}"
+	fwlive_adaptive_record 240 "${_second%% *}"
+	_plan=$(fwlive_adaptive_plan 2000)
+	[ "${_plan%% *}" -eq 500 ] || die "late healthy completion lowered the cap: $_plan"
+	ok 'overlapping healthy polls retain the raised cap'
+)
+
+# A cheap sample must account for the recent, more expensive poll. The
+# 500 ms sample uses the full budget at 250 lines, so it does not earn growth.
+(
+	FWLIVE_ADAPTIVE_STATE_FILE="$WORKDIR/mixed-cost.json"
+	# shellcheck disable=SC1090
+	. "$ADAPTIVE_SH"
+	fwlive_adaptive_record 150 500
+	for _i in {1..5}; do
+		_plan=$(fwlive_adaptive_plan 2000)
+		[ "${_plan%% *}" -eq 250 ] || die "expensive request exceeded its healthy budget: $_plan"
+		fwlive_adaptive_record 500 "${_plan%% *}"
+		_plan=$(fwlive_adaptive_plan 500)
+		[ "${_plan%% *}" -eq 250 ] || die "cheap request exceeded the shared cap: $_plan"
+		fwlive_adaptive_record 150 "${_plan%% *}"
+		if fwlive_adaptive_is_hot; then die 'mixed healthy requests entered hot shedding'; fi
+	done
+	fwlive_adaptive_record 150 250
+	_plan=$(fwlive_adaptive_plan 2000)
+	[ "${_plan%% *}" -eq 500 ] || die "cap did not recover after both requests got cheaper: $_plan"
+	ok 'mixed-cost polls settle and recover when both get faster'
+)
+
+# Exercise plan/record overlap with the real POSIX shells used by the helper.
+for _shell in dash 'busybox ash'; do
+	command -v "${_shell%% *}" >/dev/null || continue
+	# shellcheck disable=SC2086
+	$_shell "$ROOT/tests/fixtures/adaptive-overlap.sh" "$ADAPTIVE_SH" "$WORKDIR"
+	ok "overlap and short-request feedback ($_shell)"
+done
 
 # T3 — a faster sample never yields a smaller cap than a slower one at the
 # same retained limit.
