@@ -9,39 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.60] — 2026-12-08
+
+### Security
+- Update the host Quint toolchain's tar dependency to address the open Dependabot alerts (#1486, #1487).
+
 ### Changed
-- Reduce the CPU time needed to scan packet fields during live polling (#1434).
+- Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
+- Show when the configured System Log file reaches the byte limit for polling (#1428).
+- Reduce CPU time spent scanning packet fields during live polling (#1434).
+- Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
+- Document when to archive a saved WAN logging baseline before replacing a zone or uninstalling (#1479, #1485).
+- Run host tests, browser smoke, and package publishing on Ubuntu 26.04 (#1386, #1459).
+- Require Node.js 22.9.0 or newer for the locked host tooling (#1486, #1487).
+- Require a successful snapshot cut before copying files into the LuCI checkout (#1382, #1415).
 
 ### Fixed
-- Keep exact lowercase rule targets separate from ambiguous folded aliases (Refs #1445).
-- Keep the paused table snapshot stable while changing filters or display controls (#1439).
-- Omit rule targets when duplicate UCI names have conflicting targets (#1445).
-- Keep rule targets aligned with labels when rule names differ only by case (#1432).
+- Keep paused rows stable when changing filters and other display controls (#1439).
+- Keep cleared rows hidden and new arrivals visible across source switches, older file slices, observed truncation, and repeated Clear operations (#1430, #1438, #1463).
+- Keep new logd events when a wider reply includes old history before a retained event (#1468).
+- Keep the most recently received events when lowering Limit, even when their timestamps run backward (#1469).
+- Keep same-second file and logd groups in the same display order across eviction and repeated polls (#1474).
+- Keep exact rule targets when names differ in case, and omit ambiguous suffixes for duplicates and folded aliases (#1432, #1445, #1473).
 - Distinguish colliding shortened rule names in the sample summary (#1418).
-- Avoid restoring WAN logging settings to a different zone after a failed reload (#1444).
-- Preserve operator WAN logging settings when a saved backup cannot be removed (#1433).
-- Keep new events visible after Clear when log timestamps arrive out of order (#1430).
-- Keep paused log rows stable during source switches and distinguish observed file truncation from intact-file history (#1438).
-- Preserve cleared and newer rows across repeated Clear operations and source switches (#1463).
-- Keep post-Clear logd events when a wider poll reveals older records before an overlapping event (#1468).
-- Keep newly ingested events when shrinking the row limit, even if their timestamps run backward (#1469).
-- Keep same-second file and logd groups in their observed order as the buffer evicts rows (#1474).
-- Show when the configured System Log file reaches the polling byte limit (#1428).
-- Restore delegated live polling on OpenWrt 23.05 and 24.10 with the stock System Log role (#1424).
-- Explain how to recover when a saved WAN logging baseline belongs to another zone (#1419).
-- Avoid treating verdict words inside native multiword rule names as actions (#1431).
-- Keep uninstall best-effort when the saved WAN logging baseline cannot be opened (#1416).
-- Preserve later operator WAN log-mask edits during uninstall instead of restoring an older saved mask (#1482).
+- Keep verdict words that are part of a native multiword rule name in its label (#1431).
+- Keep uninstall best effort if the saved WAN backup cannot be opened, and preserve later operator changes to other log-mask bits (#1416, #1482).
+- Explain WAN baseline identity and value mismatches, and report when the saved backup cannot be removed (#1419, #1433).
+- Detect changes to the selected WAN and its mask before writing. Avoid rolling back a failed reload into a changed zone, and report when a concurrent change re-enables logging during a Disable retry (#1444, #1464, #1465, #1471, #1472, #1481).
+- Bound time under the WAN logging lock when unrelated UCI options contain apostrophes (#1470).
+- Stabilize adaptive poll recovery under overlapping requests and varied request sizes (#1440, #1460, #1461).
 - Stop the forwarding SLO traffic helper cleanly on HUP, INT, or TERM (#1446).
-- Bound adaptive poll recovery by the observed processing time to avoid repeated hot polls across live views (#1440).
-- Keep healthy overlapping polls from shrinking the shared limit, and size recovery using recent poll costs (#1460, #1461).
-- Bound WAN logging lock time when unrelated UCI options contain apostrophes (#1470).
-- Verify the WAN log mask again before Disable cleanup or a toggle write (#1464, #1465).
-- Report when WAN logging is re-enabled during an already-off Disable retry (#1481).
-- Recheck the selected WAN after Enable publishes its marker, and prevent forward writes or failed-reload rollback to a reordered or changed zone (#1471, #1472).
 
-### Changed
-- Reduce configuration reads and skip unused diagnostic formatting when restoring a WAN logging baseline (#1417, #1426).
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
 
 ## [v0.1.59] — 2026-12-03
 
@@ -1028,6 +1031,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.60]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.59...v0.1.60
 [v0.1.59]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.58...v0.1.59
 [v0.1.58]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.57...v0.1.58
 [v0.1.57]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.56...v0.1.57
