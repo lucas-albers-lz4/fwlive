@@ -1457,6 +1457,19 @@ restore_wan_log_baseline() {
 		logger -t fwlive "WAN log baseline restore skipped: disabled value differs from baseline" 2>/dev/null || true
 		return 1
 	fi
+	# The marker owns only the filter-log bit. A later operator change to any
+	# other bit must not be replaced by the older saved mask on uninstall.
+	# Compare decimal values so raw spellings such as 002 and 2 agree. Empty
+	# denotes an unset/zero baseline; malformed or oversized masks fail closed.
+	_baseline_off=$(wan_filter_log_decimal "${baseline:-0}") || _baseline_off=''
+	_current_off=$(wan_filter_log_clear_value "$current")
+	_current_off=$(wan_filter_log_decimal "${_current_off:-0}") || _current_off=''
+	if [ -z "$_baseline_off" ] || [ -z "$_current_off" ] \
+		|| [ "$_current_off" != "$_baseline_off" ]; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore skipped: enabled mask differs from saved baseline; marker retained for review" 2>/dev/null || true
+		return 1
+	fi
 	_commit_rc=0
 	commit_wan_log_change "$zone" "$zone_json" "$baseline" \
 		"$write_zone" baseline_identity "$current" || _commit_rc=$?

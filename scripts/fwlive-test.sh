@@ -185,6 +185,10 @@ if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-replacement
 	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-same-id
 	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-multiline
+	for mode in operator-edit already-on-edit normal leading-zero equivalent-off; do
+		dash tests/fwlive-logging-native-restore-mask.test.sh "$mode"
+		busybox sh tests/fwlive-logging-native-restore-mask.test.sh "$mode"
+	done
 else
 	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
 fi
