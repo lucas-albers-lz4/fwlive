@@ -1,5 +1,19 @@
 # Security review state
 
+**2026-12-09 #1486 npm dependency remediation.** All 19 open Dependabot alerts
+in the starting inventory came from Quint's development-only `tar` dependency.
+The scoped npm override resolves it to 8.1.4, outside every affected range.
+A clean Node 22 install and npm audit reported zero advisories. The supported
+Quint runner still verifies the Apalache archive and jar with their pinned
+SHA-256 values and uses a private cache for that verified installation.
+Model verification and replay passed on Node 22 (307 traces, 9,056 events,
+three expected mutation failures). The standalone Quint downloader uses the
+removed tar 7 streaming interface. The project uses the checksum-verified
+runner and local replay. CI and release validation already select Node 22.
+No npm dependency is shipped in the router package. Full surface re-review
+is deferred because this scoped change affects one host dependency and its
+documented runtime.
+
 **2026-12-08 #1482 WAN baseline mask ownership delta.** On uninstall,
 an enabled current log mask can be restored from a versioned marker only when
 clearing fwlive's filter-log bit leaves the saved baseline's numeric mask.

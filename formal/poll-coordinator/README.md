@@ -72,13 +72,15 @@ FWLIVE_QUINT_DIAGNOSTICS_DIR=/tmp/quint-evidence npm run test:formal-quint
 FWLIVE_APALACHE_ARCHIVE=/path/to/apalache.tgz npm run test:formal-quint
 ```
 
-Requires Linux host tools, Node >=18, Java 21, curl, tar, sha256sum, and GNU
+Requires Linux host tools, Node 22 or newer, Java 21, curl, tar, sha256sum, and GNU
 timeout. `scripts/formal-quint.sh` pins Quint 0.33.0 (npm lock integrity),
 Apalache 0.62.1 archive SHA-256, and its contained jar SHA-256. Quint's TLC
 backend uses that jar, rather than the older standalone jar for existing TLA+
 models. Backend downloads occur before execution, into fresh temporary state.
-The npm override pins Quint's `adm-zip` to 0.6.1; it avoids the known vulnerable
-transitive version without adding a third-party Connect adapter.
+The npm overrides pin Quint's `adm-zip` to 0.6.1 and `tar` to 8.1.4. Use
+`npm run test:formal-quint` to run the model. It prepares the checksum-verified
+Apalache archive for Quint. Quint 0.33.0's standalone Apalache downloader uses
+the tar 7 streaming API and is incompatible with the patched tar 8 dependency.
 
 Generation explicitly uses the TypeScript simulator, avoiding an implicit Rust
 binary download. Model checking has a 120-second timeout; each generator process
