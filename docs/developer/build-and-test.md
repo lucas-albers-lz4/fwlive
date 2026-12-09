@@ -19,7 +19,7 @@ Native SDK (no Docker): [`../minimal-build-sdk.md`](../minimal-build-sdk.md)
 
 ## Parser tests (fast, no QEMU)
 
-Use Node.js 22 or newer to install the locked host tools. CI runs Node.js 22.
+Use Node.js 22.9.0 or newer to install the locked host tools. CI runs Node.js 22.
 
 ```sh
 ./scripts/fwlive-test.sh
@@ -126,7 +126,7 @@ temporal-property violations), with:
 ```
 
 For all four release formal checks (TLC, replay, induction and Quint), use
-Linux x86_64 with Bash, Git, Node.js 22+ with npm, Python 3, Java 21+
+Linux x86_64 with Bash, Git, Node.js 22.9.0 or newer with npm, Python 3, Java 21+
 on `PATH`, and the usual Linux utilities including `flock`, `mktemp`, `awk`,
 GNU `timeout`, `tar` and `sha256sum`. Install the locked Node dependencies with
 `npm ci --ignore-scripts` before Quint.

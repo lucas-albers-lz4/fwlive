@@ -72,8 +72,8 @@ FWLIVE_QUINT_DIAGNOSTICS_DIR=/tmp/quint-evidence npm run test:formal-quint
 FWLIVE_APALACHE_ARCHIVE=/path/to/apalache.tgz npm run test:formal-quint
 ```
 
-Requires Linux host tools, Node 22 or newer, Java 21, curl, tar, sha256sum, and GNU
-timeout. `scripts/formal-quint.sh` pins Quint 0.33.0 (npm lock integrity),
+Requires Linux host tools, Node.js 22.9.0 or newer, Java 21, curl, tar, sha256sum,
+and GNU timeout. `scripts/formal-quint.sh` pins Quint 0.33.0 (npm lock integrity),
 Apalache 0.62.1 archive SHA-256, and its contained jar SHA-256. Quint's TLC
 backend uses that jar, rather than the older standalone jar for existing TLA+
 models. Backend downloads occur before execution, into fresh temporary state.

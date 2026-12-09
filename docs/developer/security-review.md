@@ -3,7 +3,8 @@
 **2026-12-09 #1486 npm dependency remediation.** All 19 open Dependabot alerts
 in the starting inventory came from Quint's development-only `tar` dependency.
 The scoped npm override resolves it to 8.1.4, outside every affected range.
-A clean Node 22 install and npm audit reported zero advisories. The supported
+A clean install with strict engine checks on Node 22.9.0 passed, and npm audit
+reported zero advisories. The supported
 Quint runner still verifies the Apalache archive and jar with their pinned
 SHA-256 values and uses a private cache for that verified installation.
 Model verification and replay passed on Node 22 (307 traces, 9,056 events,

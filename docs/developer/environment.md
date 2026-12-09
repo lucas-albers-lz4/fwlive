@@ -43,8 +43,8 @@ sudo apt install build-essential libncurses-dev gawk docker.io docker-compose \
   qemu-system-x86 qemu-system-arm curl git nodejs iproute2 busybox binutils tar xz-utils pipx
 ```
 
-Use Node.js 22 or newer for `npm ci` and the host tests. Select a newer Node.js
-version if your distribution package supplies an older one.
+Use Node.js 22.9.0 or newer for `npm ci` and the host tests. Select a newer
+Node.js version if your distribution package supplies an older one.
 
 The host test suite also needs `ruff`; install it with `pipx install ruff`, then
 run `pipx ensurepath`. Start a new shell or update `PATH` before running the

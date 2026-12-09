@@ -3,7 +3,7 @@
   "private": true,
   "description": "Dev dependencies for fwlive / luci-app-fwlive tooling (not shipped on router)",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9.0"
   },
   "scripts": {
     "test": "./scripts/fwlive-test.sh",
