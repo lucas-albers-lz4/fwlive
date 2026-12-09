@@ -215,10 +215,23 @@ A new baseline in `/etc/fwlive/wan-log-baseline-v2` records the zone name,
 configured network and device bindings, and the UCI section ID for a named
 zone. An identity mismatch detected before the write leaves UCI unchanged.
 A mismatch detected after commit keeps the marker for recovery, and UCI may
-already contain the restored log value. An anonymous zone recreated with the
-same recorded attributes matches the saved baseline. If Enable would change
-logging but the saved versioned record belongs to a different zone, LuCI
-identifies `/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
+already contain the restored log value.
+
+Before deleting and recreating a WAN zone, review its saved baseline and move
+the file to a safe location for manual recovery. A replacement anonymous zone
+can match the saved identity if its name, network and device bindings match.
+A replacement named zone must also reuse the saved UCI section ID. A matching
+stale baseline can make uninstall change the replacement zone's logging.
+Verify the new zone's logging settings under **Network → Firewall** after
+replacing it.
+
+If you already replaced the zone, review any saved baseline before uninstall.
+If it belongs to the previous zone, move it to a safe location before
+uninstalling. Check the replacement zone's logging settings again after uninstall.
+
+If Enable would change logging and fwlive detects that the selected WAN zone
+does not match the saved identity, LuCI identifies
+`/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
 Review the saved zone and value and move the file to a safe location for manual
 recovery before retrying Enable. Keep the saved file if you may need to restore
 the previous zone's logging settings.
