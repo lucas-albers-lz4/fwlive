@@ -1,5 +1,17 @@
 # Security review state
 
+**2026-12-08 already-off WAN Disable extraction.** The logging lock is
+released at the existing call site before the completion helper checks the
+marker and retries the firewall reload. The helper keeps the cleanup attempt
+before the selected-zone identity and mask read. A verified operator on-mask
+still takes precedence over a marker removal error, and an anonymous ordinal
+that now selects another zone cannot establish that race. The extracted
+commands, quoting, and UCI and marker access order match v0.1.60. ShellCheck,
+the host logging, zone-baseline, and lock suites, and the native libuci
+mask-ownership cases on dash and BusyBox ash passed. The quoted native
+Enable fixture still uses 73 locked UCI calls in both shells. This scoped
+shell review used host fixtures. Installed-router timing was not measured.
+
 **2026-12-09 #1486 npm dependency remediation.** All 19 open Dependabot alerts
 in the starting inventory came from Quint's development-only `tar` dependency.
 The scoped npm override resolves it to 8.1.4, outside every affected range.
