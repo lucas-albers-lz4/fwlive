@@ -93,6 +93,20 @@ Full surface re-pass is deferred:
 the delta did not reveal a broader trust-boundary class defect; the next tag
 still requires the existing pin and signing checks.
 
+**2026-12-08 #1481 already-off Disable reporting delta.** After a successful
+retry reload and the existing saved-baseline cleanup attempt, Disable now
+checks a coherent read of the same selected zone. A newly enabled filter-log
+bit reports `firewall_commit_raced` even if the cleanup helper fails to unlink
+the marker. The cleanup helper still logs that failure, and the cleanup-only
+response remains available when no on-mask is confirmed. The check is
+best effort: missing identity, unsupported UCI output, or a later privileged
+commit can still evade this report. It is outside the logging lock and adds
+no commit or reload. Host fixtures cover a committed on-mask during reload
+with and without unlink failure, cleanup failure alone, and anonymous reorder
+where the old ordinal names a logged LAN. No ACL,
+DOM, command interpretation, or new state path changed. This scoped shell
+reporting pass does not meet the full-surface gate.
+
 **2026-12-07 #1466 adaptive overlap delta.** The poll carries the retained
 cap from the planning read to the record step. A completion from a changed cap
 that did not serve the current cap cannot reset its non-hot phase or estimate;
@@ -1626,6 +1640,7 @@ change. This scoped smoke review is not a full security audit.
 | Shell helpers and frontend — retained WAN baseline | 2026-12-05 | Scoped source + host and native libuci proof | #1433: failed unlink is reported after applied Disable; stale differing off masks fail closed on Enable and uninstall, while equality keeps reload retry. Identity, pending-change, generation and post-reload gates remain. No installed-router proof; full pass deferred. |
 | Shell helpers — WAN mask commit gate | 2026-12-07 | Scoped source + host proof | The pre-stage gate rejects a committed mask different from the value used to compute the target, before advancing the generation or staging. Host fixtures cover Enable and Disable with an intervening privileged commit, and reject an omitted expected value; matching-value controls remain in the toggle suite. For an unset mask, the native fixture spends five additional locked UCI calls on identity and two coherent pre-stage views (53 versus the parent's 48); a configured log=2 remains at 48. The package-wide privileged race after this check remains. No ACL or command surface changed; installed-router race proof remains open. Full surface pass deferred for this bounded gate change. |
 | Shell helpers — Disable current value | 2026-12-07 | Scoped source + host proof | Failed log reads are checked against a verified zone listing before the no-op path can advance generation, reload, or remove the baseline. Host fixtures cover a configured option unreadable through both routes, a coherent section-read recovery and a verified unset control. No ACL or command surface changed; installed-router read failures remain untested. Full surface pass deferred for this bounded read-handling delta. |
+| Shell helpers — already-off Disable retry report | 2026-12-08 | Scoped source + host proof | #1481: after a marker-backed retry reload and the existing baseline-cleanup attempt, a coherent identity-bound read reports `firewall_commit_raced` if the same selected WAN is now on. Host fixtures cover the privileged log=2→3 reload race with successful and failed marker unlink, cleanup failure without a race, and a logged LAN at a reordered anonymous ordinal. A verified on-mask takes precedence over the cleanup notice, and unlink failure remains in syslog. The read is best-effort, outside the lock; no router race injection or guarantee against a later privileged write. Full surface pass deferred for this reporting delta. |
 | Shell helpers — **disable baseline retirement** | 2026-10-05 | Scoped source + host coverage + installed 24.10.8 IPK smoke | Successful disable/reload, including already-disabled retries and raced commits, retires the marker only when the fwlive generation is unchanged and UCI reads successfully. Host cases cover cleanup success/failure, pending changes, generation mismatch, raced commit, operator mask edits during reload, the explicit drop sentinel, and the #1177 case where positional zone differs from caller-global `zone`. `scripts/qemu-logging-uninstall-smoke.sh` passed on a fresh OpenWrt 24.10.8 x86_64 QEMU guest with IPK `0.1.51-r1`: the existing enable → uninstall baseline restore passed with pre-existing `log=2`; the added cycle seeded explicit `log=0`, verified enable → disable cleared it and retired the marker, then operator `log=2` commit/reload → uninstall preserved that mask. APK runtime verification was not repeated for this delta; the 2026-10-01 installed IPK/APK evidence above remains historical and unchanged. No ACL or command-surface change. |
 | Shell helpers — **UCI commit scope and zone grammar** | 2026-10-01 | Full source + scoped fresh proof | Full source/host fixtures, current UCI grammar and named/anonymous identity rechecked. Installed artifact refuses foreign staging without committing or dropping it. Privileged package-wide commit race remains accepted. |
 | Release pipeline — secrets and key handling | 2026-10-01 | Full source + scoped fresh proof | Full source and both storage-format mode tests; full SDK usign/RSA validation plus three-line local signed feed staging with dummy keys. Native opkg/APK signatures and manifest hashes checked. No real keys or live publication. |
