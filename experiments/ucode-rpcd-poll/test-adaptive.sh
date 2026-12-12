@@ -4,6 +4,7 @@ set -euo pipefail
 
 here=$(dirname "$(realpath "$0")")
 root=$(git -C "$here" rev-parse --show-toplevel)
+bash "$here/test-policy.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 command -v jsonfilter >/dev/null || { echo 'OpenWrt jsonfilter is required' >&2; exit 1; }

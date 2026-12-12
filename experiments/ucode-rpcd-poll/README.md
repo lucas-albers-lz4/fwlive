@@ -54,7 +54,19 @@ with its fs module and a matched host `jshn` installation. Set
 `FWLIVE_JSHN_SH` to the installed library and include the corresponding
 `jshn` binary and `jsonfilter` on PATH.
 
-The harness uses the shipped adaptive planner and reply merge in both
+The same command runs `test-policy.sh`, which can also run separately
+with BusyBox ash, jq and ucode with its fs module. This comparison
+replays request starts and completions against the shipped shell and
+`adaptive.uc`. It checks the planned size, shed flag and retained cap,
+then all seven state fields after every event. Cases cover threshold
+boundaries, integer rounding, rejected samples and out-of-order completions.
+
+The native policy runs in memory with adaptive mode enabled. Start with
+null state, keep each plan with its request, and pass the latest shared
+state to `recordPoll` on completion. A failed poll supplies null instead
+of an elapsed time. No installed handler uses this policy yet.
+
+The original comparison uses the shipped adaptive planner and reply merge in both
 lanes. It replaces the log source and clock with deterministic fixtures
 and swaps only the classifier seam in the ucode lane. Both lanes process
 a hot sample, a failed read and twelve healthy samples drawn from the
