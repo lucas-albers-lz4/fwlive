@@ -290,6 +290,44 @@ a separate idle-guest run matched. rpcd RSS was 2,308 KiB before sampling,
 2,416 KiB at calls 100 and 500, and peak RSS was 2,504 KiB. Both runs
 verified cleanup. These observations do not cover forwarding load.
 
+### Routed forwarding smoke
+
+Use the disposable setup above with the two TAPs from
+`scripts/qemu-forwarding-slo-net.sh qemu-args`. Configure the guest with
+`scripts/qemu-forwarding-slo-guest.sh configure` and console level 4.
+Keep the default 25 log entries per second per direction.
+
+1. Run `scripts/qemu-forwarding-slo-traffic.sh --label no-viewer --duration 10 --bitrate 100M`
+   as root on the host for the control.
+2. Run `sh roles.sh --disposable-qemu --forwarding` in the guest bundle.
+   Wait for `READY forwarding` after the idle shell comparison.
+3. Repeat the host traffic command with `--label active-viewer` during the
+   20 sample calls. Here the viewer is an authenticated guest HTTP client
+   with a one-second pause between calls. No browser runs.
+4. Require a valid traffic result, matching direction from the guest
+   helper's `check-logs`, observed forwarding rows and successful cleanup.
+   After all pairs, clean up the guest helper and shut down the VM before
+   tearing down the host topology.
+
+The moving window check validates counts, adaptive metadata and summary
+presence. The printed forwarding count includes rows with the lab prefix.
+Rows can repeat across windows. Exact shell comparisons run before traffic
+because adjacent reads under load may see different records.
+
+Three pairs on the 25.12.5 Q35 guest above gave the following results.
+All six traffic samples had zero ping loss. All 60 HTTP calls across the
+three observation periods returned 50 rows before selection, with no hot
+flag. Each period included setup time and idle time around the transfer.
+
+| Pair | Control Mbps | Polling Mbps | Control retransmits | Polling retransmits |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 99.937 | 100.019 | 57 | 66 |
+| 2 | 99.912 | 100.027 | 56 | 53 |
+| 3 | 100.023 | 99.983 | 56 | 55 |
+
+This is a paced smoke test. It cannot establish maximum throughput,
+long-run stability or adaptive recovery under saturation.
+
 ### Selection cost without summaries
 
 On a disposable 25.12.5 x86/64 Q35 guest with two vCPUs and 512 MiB RAM,

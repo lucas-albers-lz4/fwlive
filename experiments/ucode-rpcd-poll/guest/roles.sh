@@ -4,7 +4,7 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 case "${2:-}" in
-	''|--parallel) measure='' ;;
+	''|--parallel|--forwarding) measure='' ;;
 	--measure) measure=count ;;
 	--measure-full|--soak) measure=sample ;;
 	*) exit 2 ;;
@@ -177,6 +177,21 @@ for role in neither app logs both writer; do
 		parallel_samples
 		response=$(fetch)
 		printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc "$role" sample
+	fi
+	if [ "$role" = both ] && [ "${2:-}" = --forwarding ]; then
+		# The request file still names sample. Report only aggregate counts
+		# because the forwarding traffic changes the window between calls.
+		daemon=$(pidof rpcd)
+		report_memory 0
+		echo 'READY forwarding'
+		i=0
+		while [ "$i" -lt 20 ]; do
+			response=$(fetch)
+			printf '%s' "$response" | ucode -S verify.uc both forwarding
+			i=$((i + 1))
+			sleep 1
+		done
+		report_memory "$i"
 	fi
 	echo "PASS $role count, sample and WAN scope"
 done

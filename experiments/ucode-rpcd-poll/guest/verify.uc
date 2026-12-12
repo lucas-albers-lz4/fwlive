@@ -44,6 +44,21 @@ if (ARGV[1] == 'login') {
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])
 		assert(allows('fwlive', method) == (role == 'writer'), 'WAN scope');
+} else if (ARGV[1] == 'forwarding' && role == 'both') {
+	assert(!('error' in data) && type(data.log) == 'array' && type(data.messages_received) == 'int' &&
+	       length(data.log) <= data.messages_received && data.messages_received <= 50, 'invalid moving window');
+	assert(data.adaptive === 1 && data.effective_limit === 50, 'unexpected adaptive plan');
+	const hot = 'shed' in data;
+	if (hot)
+		assert(data.shed?.level == 'hot' && data.shed.limit === 50, 'invalid shed');
+	assert(data.truncated === (hot ? 1 : 0), 'unexpected truncation');
+	assert(!length(data.log) || type(data.summary) == 'object', 'missing summary');
+	let forwarded = 0;
+	for (let row in data.log)
+		if (index(row.msg, 'fwlive-slo IN=') >= 0)
+			forwarded++;
+	printf('sample received=%d selected=%d forwarding=%d hot=%d\n',
+	       data.messages_received, length(data.log), forwarded, hot ? 1 : 0);
 } else if (sample && role == 'both') {
 	if (ARGV[1] == 'parallel' && same(data, { error: 'poll_busy' })) {
 		print('busy\n');
