@@ -71,12 +71,9 @@ an oversized hardware probe yields the existing unknown-device default of
 firewall package. Large UCI inputs, ambiguous or malformed CLI output, and
 changes during a shell call can differ from the single native snapshot.
 In particular, the shell may take an eight-zone fallback path after a text
-framing or freshness failure. The standalone prototype did not implement that CLI fallback. The package
-candidate preserves the eight-zone refusal for detected framing and list
-quoting cases. Large configuration latency and memory should be measured before
-an rpcd integration, which must declare the ucode module dependencies. WAN
-logging writes, rollback and reload remain on the shipped shell path.
-
+framing or freshness failure. The package candidate preserves the eight-zone
+refusal for detected framing and list quoting cases. WAN logging writes,
+rollback and reload use the shipped shell path.
 
 ## Package candidate
 
@@ -95,3 +92,38 @@ The shipped modules live under `root/usr/libexec/`. Older feed builds keep
 the shell status method at this stage. The package explicitly depends on
 `ucode-mod-uci`. The `0.1.61-r2` test build keeps the application version
 at 0.1.61 and uses the package revision for upgrade and downgrade tests.
+
+The candidate APK was built from `9e26a5e9ac79a0669effaec8b2971dc24b3f26ed`
+using the OpenWrt 25.12.5 x86/64 SDK image at
+`sha256:e916b7cc555890bdc4725c926e139b888294f0c8f56561b88d8da3a6348616a2`.
+The test artifact `luci-app-fwlive-0.1.61-r2.apk` has SHA-256
+`132006a2db76cca0dc26046c80dd35e8473517e42db164851b23149f48e4f2f9`.
+
+The native reader and shell writer agree on the selected zone in the
+real-UCI parity matrix. One malformed `list name 'local lan'` diagnostic
+can include literal quote characters in the native candidate label. Zone
+selection and readiness agree for that case.
+
+On the disposable 25.12.5 x86/64 guest (`r33051-f5dae5ece4`), the APK
+declared `ucode-mod-uci` and installed the same ACL bytes as v0.1.61-r1.
+All six method signatures and the four HTTP session combinations passed.
+An authenticated `logging_status` request returned a ten-field status
+object, and removing the worker temporarily produced ubus status 5 without
+a success object. The worker was restored after the check.
+
+The guest passed clean installation, r1-to-r2 upgrade with staged UCI,
+same-version reinstall, r2-to-r1 downgrade, and removal. The lifecycle
+check verified v2 marker restoration and preservation of a later operator
+change to the log mask. The downgrade preserved a separate v2 marker
+and mask. The guest was restored to r1 with matching firewall, rpcd, ACL
+and executable hashes, its original marker, and no staged firewall or
+rpcd changes.
+
+### Review follow-up
+
+The oversized procfs defaults and the broader native CPU-line pattern
+are compatibility cases for target coverage before release. The native
+UCI API returns strings for scalar options and arrays of strings for lists.
+The host fixtures deliberately use that real API. Run the [host parity
+and resource checks](logging-status-validation.md) with native UCI and
+the ucode modules installed.
