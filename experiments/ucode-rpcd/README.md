@@ -63,9 +63,12 @@ paths are absent. Run as root from the directory containing the files.
 		/usr/libexec/fwlive-ucode-prototype-rules; do
 		test ! -e "$path" && test ! -L "$path" || exit 1
 	done
-	install -m 0644 fwlive-prototype.uc /usr/share/rpcd/ucode/fwlive-prototype.uc
-	install -m 0755 fwlive_ucode_prototype_worker /usr/libexec/rpcd/fwlive_ucode_prototype_worker
-	install -m 0755 rules.uc /usr/libexec/fwlive-ucode-prototype-rules
+	cp fwlive-prototype.uc /usr/share/rpcd/ucode/fwlive-prototype.uc
+	chmod 0644 /usr/share/rpcd/ucode/fwlive-prototype.uc
+	cp fwlive_ucode_prototype_worker /usr/libexec/rpcd/fwlive_ucode_prototype_worker
+	chmod 0755 /usr/libexec/rpcd/fwlive_ucode_prototype_worker
+	cp rules.uc /usr/libexec/fwlive-ucode-prototype-rules
+	chmod 0755 /usr/libexec/fwlive-ucode-prototype-rules
 	/etc/init.d/rpcd restart
 )
 ```
@@ -93,8 +96,16 @@ ubus -v list fwlive
 ## Results on OpenWrt 25.12.5
 
 - The installed shell and native prototype returned equal structured replies
-  on the guest's default firewall. The host contract covered varied UCI and
+  on the guest's default firewall and after adding an unhooked nft chain with
+  a labeled prefix, cosmetic prefix and comment-only label. The host contract
+  covered varied UCI and
   nft rules, malformed and partial output, and reply limits.
+- On this idle x86/64 guest, the median of three batches of ten serial rules
+  calls was 31 ms per call for shell and 15 ms for the prototype. The batch
+  timing includes the ubus client and covers only this ruleset and guest.
+- The guest's `nftables-json` returned structured output for the test table,
+  and the ucode UCI cursor imported successfully. Check their availability on
+  target images before replacing the legacy text readers.
 - Two workers delayed for three seconds completed. The third call returned busy
   and the existing fwlive logging status method stayed responsive.
 - Worker exit failure and invalid JSON returned `prototype_worker_failed`.
