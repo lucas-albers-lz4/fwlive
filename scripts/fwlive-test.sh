@@ -135,6 +135,17 @@ if command -v busybox >/dev/null 2>&1; then
 		PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" busybox sh \
 			"${ROOT}/openwrt-feed/luci-app-fwlive/root/usr/libexec/rpcd/fwlive" __selftest
 		PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" SH='busybox sh' "$NODE" tests/fwlive-shell-filter.test.js
+		if [[ -n "${UCODE_BIN:-}" ]]; then
+			echo "== fwlive native poll and reverse DNS contracts ==" >&2
+			PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" bash experiments/ucode-rpcd-poll/test-contract.sh
+			ucode_args=("$UCODE_BIN")
+			if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
+				ucode_args+=(-L "$UCODE_MODULE_DIR")
+			fi
+			"$NODE" tests/fwlive-ucode-resolve.test.js "${ucode_args[@]}"
+		else
+			echo "SKIP: native poll and reverse DNS contracts (set UCODE_BIN)" >&2
+		fi
 	else
 		lane_status=$?
 		[[ "$lane_status" -eq 2 ]] || exit "$lane_status"

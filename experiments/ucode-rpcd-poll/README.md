@@ -28,7 +28,11 @@ experiments/ucode-rpcd-poll/test-contract.sh
 ```
 
 Use `UCODE_BIN` and `UCODE_MODULE_DIR` if the host interpreter and modules are
-outside their default paths.
+outside their default paths. Set `UCODE_BIN` explicitly (even to `ucode` on
+PATH) to run both this contract and the reverse DNS suite in the BusyBox
+awk lane of `scripts/fwlive-test.sh`. The latter also needs the 25.12 host
+jshn installation. For a separate module directory, pass a quoted search
+pattern such as `UCODE_MODULE_DIR='/path/to/modules/*.so'` to ucode.
 
 The authorization callback still needs the installed handler and log transport.
 The experiment leaves adaptive sampling, timeout supervision and legacy file
