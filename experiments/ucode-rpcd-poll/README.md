@@ -63,8 +63,9 @@ boundaries, integer rounding, rejected samples and out-of-order completions.
 
 The native policy runs in memory with adaptive mode enabled. Start with
 null state, keep each plan with its request, and pass the latest shared
-state to `recordPoll` on completion. A failed poll supplies null instead
-of an elapsed time. No installed handler uses this policy yet.
+state to `recordPoll` on completion. Skip recording on failure or supply
+null instead of an elapsed time. The disposable guest dispatcher uses the
+same policy for full samples only.
 
 The original comparison uses the shipped adaptive planner and reply merge in both
 lanes. It replaces the log source and clock with deterministic fixtures
@@ -75,7 +76,7 @@ including shed flags and the return to the requested cap. A separate
 ucode-lane test verifies that rejecting a mixed malformed batch does not
 clear hot shedding.
 
-Native adaptive state and timing, real logd fault injection and testing
+Persistent state, real logd fault injection and testing
 under forwarding load remain open before packaging.
 
 Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
@@ -92,7 +93,7 @@ jshn installation. For a separate module directory, pass a quoted search
 pattern such as `UCODE_MODULE_DIR='/path/to/modules/*.so'` to ucode.
 
 The disposable guest probe below exercises a temporary native handler.
-The packaged handler, adaptive sampling and legacy file and CGI paths
+The packaged handler and legacy file and CGI paths
 remain separate work.
 
 ## Role contract and installed verification still required
@@ -229,7 +230,7 @@ and stock System Log read received data. Neither, either alone, and an
 app writer without System Log read all received explicit denials.
 
 The count method returns only the total and selected row counts. The sample
-method returns ordered, projected firewall rows, received count and a
+method returns adaptive metadata, ordered firewall rows, received count and a
 summary for a nonempty selection. It validates the whole batch first. If
 the ucode JSON payload exceeds 65,536 bytes, the caller gets an error
 without partial rows. This budget excludes the JSON-RPC envelope and
@@ -237,8 +238,9 @@ does not bound the incoming ubus buffer before decoding. Host tests cover
 the exact byte limit and one byte over.
 
 The harness emits a firewall event and an unrelated message. It compares
-the complete parsed sample with the installed shell filter on an adjacent
-logd read. Use an idle guest because a changing log window can cause a
+the parsed sample with the installed shell filter on an adjacent logd
+read plus the expected healthy metadata (adaptive enabled, effective
+limit 50, no truncation or shedding). Use an idle guest because a changing log window can cause a
 mismatch. No log messages are printed by the harness. After each run it
 checks rpcd, firewall and application ACL hashes and removal of the
 temporary object.
@@ -264,6 +266,29 @@ matches and four busy replies. The next serial request succeeded each time.
 This temporary fixed-window probe relies on the local ubus trust boundary.
 It does not replace the shipped method. Legacy sources, adaptive limits,
 transport bounds and cancellation still require work.
+
+### Adaptive dispatcher on OpenWrt 25.12.5
+
+The sample timer starts after both permission checks and ends after
+rendering and checking the JSON budget, including adaptive fields.
+The dispatcher keeps state in memory until restart. Errors, missing or
+backward clock readings and count requests leave the last decision intact.
+The HTTP window stays at 50, below the 250-row hot cap. This exercises
+timing and metadata but cannot demonstrate a reduction from 500 rows.
+
+Run `ucode -S test-feedback.uc` in the extracted guest bundle or run the
+host contract suite. This separate replay uses synthetic logd responses,
+a 500-row window and a controlled clock. Both host and guest reproduced
+the 500 → 250 → 277 → 500 recovery sequence. A delayed completion at the
+old window preserved the current hot decision. Neither window size nor
+clock is configurable by the HTTP caller.
+
+On a disposable Q35 guest (2 vCPUs, 512 MiB, fwlive 0.1.61-r1), all
+five roles passed. The eight-client burst returned four matches and four
+busy replies, followed by a successful serial sample. All 500 samples in
+a separate idle-guest run matched. rpcd RSS was 2,308 KiB before sampling,
+2,416 KiB at calls 100 and 500, and peak RSS was 2,504 KiB. Both runs
+verified cleanup. These observations do not cover forwarding load.
 
 ### Selection cost without summaries
 

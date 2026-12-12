@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+
+import { createDispatcher } from './dispatch.uc';
+import { renderSample } from './render.uc';
+
+// Drive the real dispatcher and renderer with synthetic timing and logd.
+// The larger window is a test-only setting, never a request argument.
+let now = 1000, duration = 0, source = { log: [] }, status = 0, sizes = [];
+const dispatch = createDispatcher(
+	(object, method, args, done) => {
+		if (object == 'session') {
+			now += 100;
+			done(0, { access: true });
+		} else {
+			push(sizes, args.lines);
+			now += duration;
+			done(status, source);
+		}
+	},
+	(reply, full, plan) => renderSample(reply, full, () => () => true, plan),
+	() => now, 500
+);
+
+function poll(cs, lines, hot, failure) {
+	duration = cs;
+	const result = dispatch({ args: { ubus_rpc_session: '0123456789abcdef0123456789abcdef' } }, lines != 50);
+	assert(pop(sizes) == lines, 'unexpected logd request size');
+	if (lines == 50 || failure)
+		return result;
+	assert(!result.error && result.adaptive === 1 && result.effective_limit === lines, 'effective limit');
+	assert(result.truncated === (lines < 500 || hot ? 1 : 0), 'truncated');
+	if (hot)
+		assert(result.shed?.level == 'hot' && result.shed.limit === lines, 'hot metadata');
+	else
+		assert(!('shed' in result), 'unexpected shed');
+	return result;
+}
+
+poll(90, 500, false);
+assert(poll(1, 50, false).count === 0, 'count stays independent');
+status = 1;
+assert(poll(1, 250, true, true).error == 'poll_read_failed', 'read failed');
+status = 0;
+source = { log: [null] };
+assert(poll(1, 250, true, true).error == 'poll_read_failed', 'invalid batch');
+source = { log: [] };
+for (let i = 0; i < 251; i++)
+	push(source.log, { msg: 'x' });
+assert(poll(1, 250, true, true).error == 'poll_read_failed', 'validate against planned cap');
+source = { log: [] };
+poll(-1, 250, true);
+poll(10, 250, true);
+poll(10, 277, false);
+poll(10, 500, false);
+poll(10, 500, false);
+print('PASS dispatch feedback, failure isolation and recovery\n');
+
+// A slow request completes while a newer, fast request is pending. The
+// newer completion sampled the old window and must not clear hot state.
+{
+	const reads = [], results = [];
+	const overlap = createDispatcher(
+		(object, method, args, done) => {
+			if (object == 'session')
+				return done(0, { access: true });
+			push(reads, { lines: args.lines, done });
+			return { pending: true };
+		},
+		(reply, full, plan) => renderSample(reply, full, () => () => true, plan),
+		() => now, 500
+	);
+	function begin() {
+		const pending = overlap({
+			args: { ubus_rpc_session: '0123456789abcdef0123456789abcdef' },
+			reply: (result) => push(results, result)
+		}, true);
+		assert(pending?.pending, 'expected pending read');
+		return shift(reads);
+	}
+
+	const slow = begin();
+	now += 89;
+	const fast = begin();
+	now++;
+	slow.done(0, { log: [] });
+	fast.done(0, { log: [] });
+	assert(results[0].effective_limit == 500 && results[1].effective_limit == 500, 'original plans');
+	const next = begin();
+	assert(next.lines == 250, 'current cap survives a late completion');
+	next.done(0, { log: [] });
+	assert(results[2].shed?.level == 'hot', 'late completion preserved shedding');
+}
+print('PASS overlapping requests retain the current feedback state\n');

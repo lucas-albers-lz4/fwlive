@@ -51,6 +51,9 @@ if (ARGV[1] == 'login') {
 	}
 	assert(type(data.log) == 'array' && length(data.log) > 0 &&
 	       length(data.log) < data.messages_received && data.messages_received <= 50, 'bad filtered window');
+	input[1].adaptive = 1;
+	input[1].effective_limit = 50;
+	input[1].truncated = 0;
 	assert(type(data.summary) == 'object' && same(data, input[1]), 'sample differs from installed shell');
 	if (ARGV[1] == 'parallel')
 		print('match\n');

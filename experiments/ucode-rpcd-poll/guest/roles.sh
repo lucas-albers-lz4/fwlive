@@ -71,7 +71,7 @@ install_file() {
 }
 mkdir "$modules"
 created=1
-for file in poll-contract.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
+for file in poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
 	install_file "$modules/$file" <"$file"
 done
 install_file "$plugin" <count.uc

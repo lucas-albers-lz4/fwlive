@@ -18,6 +18,7 @@ trap 'rm -rf "$work"' EXIT
 sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
 
 "${ucode[@]}" -S "$here/test-dispatch.uc"
+"${ucode[@]}" -S "$here/test-feedback.uc"
 "${ucode[@]}" -S "$here/test-render.uc" "$work/spec.json"
 
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do

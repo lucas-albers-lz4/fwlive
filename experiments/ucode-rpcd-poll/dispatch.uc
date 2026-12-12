@@ -2,13 +2,23 @@
 'use strict';
 
 import { poll_grants } from './poll-contract.uc';
+import { planPoll, recordPoll } from './adaptive.uc';
+
+function centiseconds() {
+	const now = clock(true);
+	return now ? now[0] * 100 + int(now[1] / 10000000) : 0;
+}
 
 export const WINDOW = 50;
 const MAX_ACTIVE = 2;
 
 // Both operations share admission capacity. A callback owns its stage once,
 // including when defer completes inline before returning its pending handle.
-export function createDispatcher(defer, render) {
+export function createDispatcher(defer, render, ticks, window) {
+	ticks = ticks ?? centiseconds;
+	window = window ?? WINDOW;
+	// Only full samples share load feedback. The count control stays fixed.
+	let state = null;
 	let active = 0;
 	return function(request, full) {
 		const grants = poll_grants(request.args.ubus_rpc_session);
@@ -34,7 +44,7 @@ export function createDispatcher(defer, render) {
 
 		function start(stage) {
 			const reading = stage == 2;
-			let called = false;
+			let called = false, plan, started;
 			function receive(code, reply) {
 				if (called || done)
 					return;
@@ -42,7 +52,12 @@ export function createDispatcher(defer, render) {
 				if (reading) {
 					if (code === 0) {
 						try {
-							const result = render(reply, full);
+							const result = render(reply, full, plan);
+							if (plan && type(result?.messages_received) == 'int' && !('error' in result)) {
+								const end = ticks();
+								if (started > 0 && end >= started)
+									state = recordPoll(state, plan, (end - started) * 10);
+							}
 							if (type(result) == 'object')
 								return finish(result);
 						} catch (e) {}
@@ -58,8 +73,13 @@ export function createDispatcher(defer, render) {
 
 			let handle;
 			try {
+				if (reading && full) {
+					plan = planPoll(state, [window]);
+					plan.requested = window;
+					started = ticks();
+				}
 				handle = reading
-					? defer('log', 'read', { lines: WINDOW, stream: false }, receive)
+					? defer('log', 'read', { lines: plan ? plan.lines : WINDOW, stream: false }, receive)
 					: defer('session', 'access', grants[stage], receive);
 			} catch (e) {}
 			if (!called) {

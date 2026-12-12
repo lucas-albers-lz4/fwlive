@@ -6,4 +6,4 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -f "$work/spec.json"; rmdir "$work"' EXIT
 node -e 'process.stdout.write(JSON.stringify(require("../../core/fwlive-log").CLASSIFY_SPEC))' > "$work/spec.json"
-tar cf - poll-contract.uc dispatch.uc render.uc summary.uc -C ../ucode-rpcd classifier.uc -C ../ucode-rpcd-poll/guest count.uc verify.uc roles.sh -C "$work" spec.json
+tar cf - poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc test-feedback.uc -C ../ucode-rpcd classifier.uc -C ../ucode-rpcd-poll/guest count.uc verify.uc roles.sh -C "$work" spec.json

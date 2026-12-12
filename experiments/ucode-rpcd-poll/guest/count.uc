@@ -13,7 +13,7 @@ const matches = createClassifier(spec);
 const bus = connect(null, 1);
 const dispatch = createDispatcher(
 	(object, method, args, callback) => bus.defer(object, method, args, callback),
-	(reply, full) => renderSample(reply, full, (observe) => observe ? createClassifier(spec, observe) : matches)
+	(reply, full, plan) => renderSample(reply, full, (observe) => observe ? createClassifier(spec, observe) : matches, plan)
 );
 
 return {
