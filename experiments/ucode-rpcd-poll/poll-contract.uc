@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 const DEFAULT_LINES = 50;
-const MAX_LINES = 2000;
+export const MAX_LINES = 2000;
 const MAX_MESSAGE_BYTES = 1024;
 
 export function authorize_poll(sid, check_access) {
