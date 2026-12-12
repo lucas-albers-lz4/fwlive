@@ -65,14 +65,39 @@ npm run test:rpc-contract
 npm run test:rpc-contract -- --rules-worker ucode experiments/ucode-rpcd/rules.uc
 ```
 
-The worker keeps text-mode `nft list ruleset` and the stock UCI CLI as its
-inputs. It uses two fixed command strings, reads in chunks, and caps each dump
-at 4 MiB and 128 KiB per line. An oversized nft input returns
-`ruleset_too_large` with only UCI data. An oversized UCI input discards partial
-UCI records and reports truncation. Both failed commands discard partial
-records. The shell can retain records from a failed UCI command, so this is an
-intentional prototype difference. Total JSON output is capped at 64 KiB independently of the number
-of rule labels.
+The worker uses two fixed commands, `uci -q show firewall` and
+`nft list ruleset`. It reads in chunks and caps each dump at 4 MiB total and
+128 KiB per line, excluding the line separator from the line limit. The
+64 KiB JSON limit is independent of the input and record limits.
+
+### Failed and incomplete UCI reads
+
+The rules reply treats a zero exit from UCI within both byte limits as the
+minimum evidence for using that source. A failed command can emit a valid
+prefix while omitting another rule with the same name and a different target.
+The prefix alone cannot establish either an exact or a folded target. An
+independently successful nft dump can still supply display labels. These
+labels carry no UCI target evidence.
+
+| UCI outcome | Lab worker | Shipped shell |
+| --- | --- | --- |
+| Success within both byte limits | Uses eligible labels and consistent target evidence. A 513th named rule truncates the map and suppresses targets. | Applies the existing record and reply limits. |
+| Nonzero exit, including a partial dump | Discards every UCI label, target and fold marker. Successful nft still supplies labels. Exit failure alone does not set `truncated`. | Can use the partial output and retain UCI labels, targets and fold markers. |
+| More than 4 MiB total or 128 KiB in one line | Discards the entire UCI dump, retains independent nft labels within their limits and sets `truncated: true`. | Has no equivalent UCI input byte or line cap. Its record, key and reply limits still apply. |
+
+The worker preserves the public reply fields and nft outcomes. When nft
+succeeds, it sets `backend: "nft"`. When nft fails, it returns
+`backend: "unknown"` and `error: "no_backend"`; exceeding an nft input cap
+gives `error: "ruleset_too_large"`. A failed or over-limit nft dump cannot
+supply labels. The two source failures do not restore discarded UCI evidence.
+
+The paired host contract injects command output and exit status. It covers
+colliding UCI/nft labels, a later contradictory target, failure after the
+record cap, inclusive input boundaries, and the final reply cap on surviving
+nft labels. Before selecting this policy for an installed method, review
+these intentional shell differences and exercise a supervised worker under
+faults on a disposable router. The fixtures do not prove that a particular
+real UCI failure emits partial stdout or that a stalled child is reaped.
 
 ## Register on a disposable guest
 

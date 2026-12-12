@@ -97,8 +97,8 @@ function readUciRules() {
 	});
 	finishSection();
 	if (status != 'ok')
-		return { records: [], truncated: status == 'too_large' };
-	return { records, truncated };
+		return { records: [], truncated: false, inputTooLarge: status == 'too_large' };
+	return { records, truncated, inputTooLarge: false };
 }
 
 function lastQuoted(line, start) {
@@ -227,7 +227,10 @@ function buildRules() {
 		reply.error = nft.status == 'too_large' ? 'ruleset_too_large' : 'no_backend';
 	}
 
-	if (uci.truncated)
+	// An over-limit UCI dump supplied no labels. Report its loss after allowing
+	// the independent nft source to use the label budget.
+	reply.truncated ||= uci.inputTooLarge;
+	if (uci.truncated || uci.inputTooLarge)
 		return reply;
 
 	const exact = {};

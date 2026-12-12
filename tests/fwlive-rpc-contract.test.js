@@ -211,10 +211,89 @@ test('worker rejects an oversized nft line and keeps other sources', { skip: !ru
 	));
 });
 
-test('worker discards UCI output from a failed command', { skip: !rulesWorker }, t => {
-	const uci = "firewall.@rule[0].name='half-read'\nfirewall.@rule[0].target='DROP'\n";
-	const nft = nftTable('log prefix "nft-only"');
-	assert.deepEqual(rules(t, { uci, uciStatus: 1, nft }).body, expectedRules({ 'nft-only': 'nft only' }));
+const uciWithTargets = "firewall.@rule[0].name='Allow_SSH'\nfirewall.@rule[0].target='ACCEPT'\n";
+const nftWithLabels = nftTable(
+	'log prefix "allow-ssh" comment "!fw4: Nft_SSH"',
+	'log prefix "nft-only"'
+);
+const allLabels = { Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH', 'nft-only': 'nft only' };
+const nftLabels = { 'allow-ssh': 'Nft_SSH', 'nft-only': 'nft only' };
+const uciTargets = { Allow_SSH: 'ACCEPT', 'allow-ssh': 'ACCEPT' };
+const uciFolds = { 'allow-ssh': true };
+
+test('successful UCI owns the label, target and fold even when nft supplies the same key', t => {
+	assert.deepEqual(rules(t, { uci: uciWithTargets, nft: nftWithLabels }).body,
+		expectedRules(allLabels, uciTargets, uciFolds));
+});
+
+test('a failed UCI prefix can shadow an nft label and falsely suggest a target', t => {
+	// A missing later duplicate could have contradicted this prefix's target.
+	const complete = uciWithTargets
+		+ "firewall.@rule[1].name='Allow_SSH'\nfirewall.@rule[1].target='DROP'\n";
+	assert.deepEqual(rules(t, { uci: complete, nft: nftWithLabels }).body,
+		expectedRules(allLabels));
+	assert.deepEqual(rules(t, { uci: uciWithTargets, uciStatus: 1, nft: nftWithLabels }).body,
+		rulesWorker ? expectedRules(nftLabels) : expectedRules(allLabels, uciTargets, uciFolds));
+});
+
+test('failed UCI without output leaves nft-only or the existing no-backend reply', t => {
+	assert.deepEqual(rules(t, { uciStatus: 2, nft: nftWithLabels }).body, expectedRules(nftLabels));
+	assert.deepEqual(rules(t, { uciStatus: 2, nftStatus: 1 }).body,
+		expectedRules({}, {}, {}, { backend: 'unknown', error: 'no_backend' }));
+	assert.deepEqual(rules(t, { uci: uciWithTargets, uciStatus: 2, nftStatus: 1 }).body,
+		rulesWorker
+			? expectedRules({}, {}, {}, { backend: 'unknown', error: 'no_backend' })
+			: expectedRules({ Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH' }, uciTargets, uciFolds,
+				{ backend: 'unknown', error: 'no_backend' }));
+});
+
+test('UCI failure after the record cap cannot masquerade as a successful capped read', t => {
+	const uci = uciWithTargets + Array.from({ length: 512 }, (_, i) =>
+		`firewall.@rule[${i + 1}].name='Allow_SSH'\n`).join('');
+	const retained = expectedRules(
+		{ Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH' }, {}, {}, { truncated: true }
+	);
+	assert.deepEqual(rules(t, { uci, nft: nftWithLabels }).body, retained);
+	assert.deepEqual(rules(t, { uci, uciStatus: 1, nft: nftWithLabels }).body,
+		rulesWorker ? expectedRules(nftLabels) : retained);
+});
+
+test('UCI line and total input limits discard only UCI, with truncation', t => {
+	const lineLimit = 128 * 1024;
+	const inputLimit = 4 * 1024 * 1024;
+	const block = `#${'x'.repeat(1022)}\n`;
+	const remaining = inputLimit - Buffer.byteLength(uciWithTargets);
+	const totalBoundary = uciWithTargets + block.repeat(Math.floor(remaining / block.length))
+		+ block.slice(0, remaining % block.length);
+	const inputs = [
+		[uciWithTargets + 'x'.repeat(lineLimit), uciWithTargets + 'x'.repeat(lineLimit + 1)],
+		[totalBoundary, totalBoundary + 'x']
+	];
+	for (const [boundary, oversized] of inputs) {
+		assert.deepEqual(rules(t, { uci: boundary, nft: nftWithLabels }).body,
+			expectedRules(allLabels, uciTargets, uciFolds));
+		const { body, bytes } = rules(t, { uci: oversized, nft: nftWithLabels });
+		assert.ok(bytes <= 65536, `got ${bytes} bytes`);
+		assert.deepEqual(body, rulesWorker
+			? expectedRules(nftLabels, {}, {}, { truncated: true })
+			: expectedRules(allLabels, uciTargets, uciFolds));
+	}
+	const first = 'é'.repeat(16000);
+	const second = 'ë'.repeat(16000);
+	const bounded = rules(t, {
+		uci: inputs[0][1], nft: nftTable(`log prefix "${first}"`, `log prefix "${second}"`)
+	});
+	assert.ok(bounded.bytes <= 65536, `got ${bounded.bytes} bytes`);
+	assert.deepEqual(bounded.body, rulesWorker
+		? expectedRules({ [first]: first }, {}, {}, { truncated: true })
+		: expectedRules({ Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH', [first]: first },
+			uciTargets, uciFolds, { truncated: true }));
+
+	const { body } = rules(t, { uci: inputs[0][1], uciStatus: 1, nftStatus: 1 });
+	assert.deepEqual(body, rulesWorker
+		? expectedRules({}, {}, {}, { backend: 'unknown', truncated: true, error: 'no_backend' })
+		: expectedRules({ Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH' }, uciTargets, uciFolds,
+			{ backend: 'unknown', error: 'no_backend' }));
 });
 
 test('worker bounds total nft input as well as individual lines', { skip: !rulesWorker }, t => {
