@@ -170,3 +170,46 @@ test('empty and invalid requests remain typed and hot state sheds before validat
 	assert.deepEqual(runWorker(fixture(null, { hot: true, resolver_available: false })),
 		{ reply: { names: {}, error: 'no_resolver' }, queries: [] });
 });
+
+test('token bounds apply to the whole request before deduplication or lookup', () => {
+	const address = '0'.repeat(119) + '127.0.0.1';
+	const addresses = Array(128).fill(address);
+	assert.deepEqual(runWorker(fixture({ addresses })), {
+		reply: { names: { [address]: '' } }, queries: [address]
+	});
+	for (const invalid of [[...addresses, address], ['::1', '0' + address]])
+		assert.deepEqual(runWorker(fixture({ addresses: invalid })), {
+			reply: { names: {}, error: 'invalid_input' }, queries: []
+		});
+});
+
+test('lookup timeout shrinks to remaining budget', () => {
+	const addresses = ['::1', '::2', '::3', '::4'];
+	const result = runWorker(fixture({ addresses }, { lookup_cs: 245, deadlines: [1000, 1000, 100] }));
+	assert.deepEqual(result.queries, addresses.slice(0, 3));
+	assert.equal(result.reply.truncated, true);
+});
+
+test('reply budget accounts for escaped bytes and preserves a prefix of complete entries', () => {
+	const addresses = Array.from({ length: 32 }, (_, i) => '192.0.2.' + (i + 1));
+	const name = '"'.repeat(253);
+	const lookups = Object.fromEntries(addresses.map(ip => [ip, 'name = ' + name]));
+	const { reply, queries } = runWorker(fixture({ addresses }, { lookups }));
+	assert.equal(reply.truncated, true);
+	assert.equal(Object.keys(reply.names).length, 31);
+	assert.deepEqual(Object.keys(reply.names), queries.slice(0, -1));
+	assert.ok(Object.values(reply.names).every(value => value === name));
+	assert.ok(Buffer.byteLength(JSON.stringify(reply)) < 16384);
+});
+
+test('bounded stdin accepts 16 KiB and rejects trailing excess or NUL before decoding', t => {
+	const cli = path.join(__dirname, '../experiments/ucode-rpcd/resolve-stdin.uc');
+	const invoke = input => JSON.parse(execFileSync(ucode, [...flags, cli], { input, encoding: 'utf8' }));
+	const raw = '{}'.padEnd(16384);
+	const result = invoke(raw);
+	if (result.error === 'no_resolver')
+		return t.skip('optional resolv module unavailable');
+	assert.deepEqual(result, { names: {} });
+	for (const bad of [raw + ' ', '{}\0', '{'])
+		assert.deepEqual(invoke(bad), { names: {}, error: 'invalid_input' });
+});

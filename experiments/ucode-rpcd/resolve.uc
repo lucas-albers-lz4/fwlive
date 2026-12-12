@@ -2,6 +2,10 @@
 
 // SPDX-License-Identifier: Apache-2.0
 
+export const REQUEST_BYTES = 16384;
+const REPLY_BYTES = 16384;
+const MAX_TOKENS = 128;
+const TOKEN_BYTES = 128;
 const MAX_LOOKUPS = 32;
 const MAX_NAME_BYTES = 253;
 const MAX_LOOKUP_OUTPUT_BYTES = 64 * 1024;
@@ -123,18 +127,30 @@ export function resolve(request, resolver_available, is_hot, lookup, now) {
 		return reply;
 
 	// The shell starts its clock before validating the whole request.
+	if (length(request.addresses) > MAX_TOKENS)
+		return { ...reply, error: 'invalid_input' };
+	for (let token in request.addresses)
+		if (type(token) == 'string' && length(token) > TOKEN_BYTES)
+			return { ...reply, error: 'invalid_input' };
+
 	let addresses = filter(request.addresses, is_address);
 	let lookups = 0;
 	for (let address in addresses) {
 		if (exists(reply.names, address))
 			continue;
 
-		if (lookups >= MAX_LOOKUPS || now() - start >= LOOKUP_BUDGET_CS)
+		let remaining = LOOKUP_BUDGET_CS - (now() - start);
+		if (lookups >= MAX_LOOKUPS || remaining <= 0)
 			return { ...reply, truncated: true };
 
 		lookups++;
-		let name = parse_name(lookup(address));
+		let name = parse_name(lookup(address, min(1000, remaining * 10)));
 		reply.names[address] = length(name) <= MAX_NAME_BYTES ? name : '';
+		// Reserve the flag and newline even if the next key will not fit.
+		if (length(sprintf('%J\n', { ...reply, truncated: true })) > REPLY_BYTES) {
+			delete reply.names[address];
+			return { ...reply, truncated: true };
+		}
 	}
 
 	return reply;
