@@ -43,7 +43,10 @@ function ptr(address, timeout) {
 	if (index(ARGV, '--lab-sink') >= 0)
 		options.nameserver = ['127.0.0.2'];
 	let result = dns.query(owner, options);
-	let name = result?.[owner]?.PTR?.[0];
+	const records = result?.[owner]?.PTR;
+	if (type(records) != 'array')
+		return null;
+	let name = records[0];
 	return type(name) == 'string' ? 'name = ' + name : null;
 }
 

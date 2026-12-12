@@ -44,7 +44,9 @@ that a restarted daemon recovers before the interrupted client times out.
 
 The stock guest passed the missing-module case. With module
 `2026.07.09~b885dd0f-r5`, both loopback addresses returned
-`localhost.lan` and the duplicate IPv4 address appeared once. The SDK
+`localhost.lan` and the duplicate IPv4 address appeared once. A direct query
+also verified that the module supplies an array with a string first
+element. The worker treats unexpected PTR shapes as a failed lookup. The SDK
 reader was 14,512 bytes and the installed module was 20,482 bytes before
 filesystem compression. The fixture receiver is test-only.
 

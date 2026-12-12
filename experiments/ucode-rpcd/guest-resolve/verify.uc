@@ -10,6 +10,10 @@ case 'missing':
 	assert(reply.error == 'no_resolver' && !length(keys(names)), 'missing resolver');
 	break;
 case 'local':
+	// Pin the resolver API independently of the worker's parsed reply.
+	const owner = '1.0.0.127.in-addr.arpa';
+	const records = require('resolv').query(owner, { type: ['PTR'], retries: 1, timeout: 1000 })?.[owner]?.PTR;
+	assert(type(records) == 'array' && type(records[0]) == 'string', 'expected PTR string array');
 	assert(!reply.error && !reply.truncated && length(keys(names)) == 2, 'deduplicated addresses');
 	for (let key in ['127.0.0.1', '::1'])
 		assert(match(names[key], /^localhost([.]lan)?$/), 'expected loopback PTR');
