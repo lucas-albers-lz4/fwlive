@@ -17,4 +17,6 @@ let reply = resolve(fixture.request, fixture.resolver_available, fixture.hot,
 		return fixture.lookups[address];
 	},
 	() => time);
+if (fixture.check_wire)
+	assert(length(sprintf('%J\n', reply)) <= 16384, 'wire reply limit');
 printf('%J\n', { reply, queries });

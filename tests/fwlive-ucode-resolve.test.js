@@ -194,12 +194,11 @@ test('reply budget accounts for escaped bytes and preserves a prefix of complete
 	const addresses = Array.from({ length: 32 }, (_, i) => '192.0.2.' + (i + 1));
 	const name = '"'.repeat(253);
 	const lookups = Object.fromEntries(addresses.map(ip => [ip, 'name = ' + name]));
-	const { reply, queries } = runWorker(fixture({ addresses }, { lookups }));
+	const { reply, queries } = runWorker(fixture({ addresses }, { lookups, check_wire: true }));
 	assert.equal(reply.truncated, true);
 	assert.equal(Object.keys(reply.names).length, 31);
 	assert.deepEqual(Object.keys(reply.names), queries.slice(0, -1));
 	assert.ok(Object.values(reply.names).every(value => value === name));
-	assert.ok(Buffer.byteLength(JSON.stringify(reply)) < 16384);
 });
 
 test('bounded stdin accepts 16 KiB and rejects trailing excess or NUL before decoding', t => {
