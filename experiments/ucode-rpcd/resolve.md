@@ -9,6 +9,10 @@ admitting work. It uses a monotonic clock by default and accepts a
 centisecond clock callback for tests.
 
 The lookup limit is 32 unique tokens and the admission window is five seconds.
+The worker validates the whole array before lookup admission and preserves the
+original address spelling as a JSON key. The installed transport needs
+independent bounds on input bytes, address count, token length and total
+reply bytes, including zero-padded addresses.
 A lookup already underway can finish after the window. PTR values over 253
 bytes are returned as empty strings. The worker uses the declared array
 signature for `addresses`. A numeric-key object submitted to the shell
