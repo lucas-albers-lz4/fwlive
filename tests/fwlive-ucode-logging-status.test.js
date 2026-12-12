@@ -91,7 +91,7 @@ build_logging_status_json
 		env,
 		input: JSON.stringify({ config, savedir, overrides, paths })
 	});
-	assert.deepEqual(JSON.parse(output), expected, 'native ucode status worker');
+	assert.deepEqual(JSON.parse(output), expected, 'native ucode status module');
 
 	assert.deepEqual(fs.readdirSync(savedir), fixture.delta == null ? [] : ['firewall']);
 	if (fixture.delta != null)
@@ -160,6 +160,50 @@ test('large real UCI package observes the saved delta', t => {
 		config: firewallBytes(256 * 1024),
 		delta: deltaBytes(16 * 1024)
 	}, { wan_zone: 'uplink', wan_zone_candidates: ['lan', 'internet'], wan_log: true, ready: true });
+});
+
+test('worker enforces the combined firewall input limit at 256 KiB', t => {
+	assert.throws(() => fs.lstatSync('/tmp/.uci/firewall'), { code: 'ENOENT' });
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-status-worker-'));
+	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+	const config = path.join(work, 'config');
+	const savedir = path.join(work, 'savedir');
+	const overrides = path.join(work, 'overrides');
+	for (const directory of [config, savedir, overrides])
+		fs.mkdirSync(directory);
+	const libexec = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec');
+	function substitute(source, original, replacement) {
+		assert.equal(source.split(original).length, 2, `expected one occurrence of ${original}`);
+		return source.replace(original, () => replacement);
+	}
+	let module = fs.readFileSync(path.join(libexec, 'fwlive-logging-status.uc'), 'utf8');
+	for (const [original, replacement] of [
+		['/etc/config/firewall', path.join(config, 'firewall')],
+		['/var/run/uci/firewall', path.join(overrides, 'firewall')],
+		['/tmp/.uci/firewall', path.join(savedir, 'firewall')]
+	])
+		module = substitute(module, `'${original}'`, JSON.stringify(replacement));
+	fs.writeFileSync(path.join(work, 'fwlive-logging-status.uc'), module);
+	let worker = fs.readFileSync(path.join(libexec, 'fwlive-logging-status-worker.uc'), 'utf8');
+	worker = substitute(worker, 'cursor()', `cursor(${[config, savedir, overrides].map(value => JSON.stringify(value)).join(', ')})`);
+	const workerPath = path.join(work, 'fwlive-logging-status-worker.uc');
+	fs.writeFileSync(workerPath, worker);
+	const delta = deltaBytes(4096);
+	fs.writeFileSync(path.join(savedir, 'firewall'), delta);
+	for (const extra of [0, 1]) {
+		const firewall = firewallBytes(256 * 1024 - Buffer.byteLength(delta) + extra);
+		fs.writeFileSync(path.join(config, 'firewall'), firewall);
+		assert.equal(Buffer.byteLength(firewall) + Buffer.byteLength(delta), 256 * 1024 + extra);
+		const result = JSON.parse(execFileSync(ucode, [...flags, workerPath], { encoding: 'utf8' }));
+		if (extra === 0) {
+			assert.equal(result.wan_zone, 'uplink');
+			assert.equal(result.wan_log, true);
+			assert.ok(!result.blockers.includes('no_wan_zone'));
+		} else {
+			assert.equal(result.wan_zone, null);
+			assert.ok(result.blockers.includes('no_wan_zone'));
+		}
+	}
 });
 
 test('native configuration overlay replaces the package before applying a delta', t => {
