@@ -14,20 +14,44 @@ return {
 					return { error: 'prototype_busy_or_unavailable' };
 
 				active++;
-				let pending = bus.defer('fwlive_ucode_prototype_worker', 'rules', {},
-					function(code, result) {
+				let released = false;
+				let starting = true;
+				let synchronous = null;
+				function release() {
+					if (!released) {
+						released = true;
 						active--;
+					}
+				}
+				let pending;
+				try {
+					pending = bus.defer('fwlive_ucode_prototype_worker', 'rules', {},
+					function(code, result) {
+						if (released)
+							return;
+						release();
+						let reply = code == 0 && type(result) == 'object'
+							? result : { error: 'prototype_worker_failed' };
+						if (starting) {
+							synchronous = reply;
+							return;
+						}
 						/* rpcd may already have timed out the outer request. */
 						try {
-							if (code == 0 && type(result) == 'object')
-								request.reply(result);
-							else
-								request.reply({ error: 'prototype_worker_failed' });
+							request.reply(reply);
 						}
 						catch (e) {}
 					});
+				}
+				catch (e) {
+					release();
+					return synchronous || { error: 'prototype_worker_unavailable' };
+				}
+				starting = false;
+				if (synchronous)
+					return synchronous;
 				if (!pending) {
-					active--;
+					release();
 					return { error: 'prototype_worker_unavailable' };
 				}
 				return pending;
