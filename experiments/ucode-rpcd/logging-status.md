@@ -7,16 +7,28 @@ including saved UCI deltas and reads only the network logger, address, legacy
 table, and hardware probes used by the shell. It selects the first qualifying
 zone and preserves the ordered candidate list through that match.
 
-Run the host parity suite with Node.js, a native UCI CLI, and a ucode
-interpreter with `fs` and `uci` modules. The CLI and ucode module should use
-the same libuci revision. A standalone CLI build is described in the
+Before merging changes to the native status reader or its tests, run both host
+suites with Node.js, a native UCI CLI, and a ucode interpreter with `fs` and
+`uci` modules. The CLI and ucode module must use the same libuci revision.
+A standalone CLI build is described in the
 [build and test guide](../../docs/developer/build-and-test.md#formal-models-tlatlc).
-The paths below represent a host build and its separate module directory.
+Set the optional module path to a pattern passed literally to ucode's `-L` option.
+It must find both modules. Without it ucode uses its built-in module paths.
+The runner invokes both suites when `FWLIVE_NATIVE_UCI` is set and reports a
+skip otherwise. `UCODE_BIN` defaults to `ucode`. Broken configured tools
+fail the run. This optional lane does not change the existing logging suite's zero-skips gate.
 
 ```sh
-FWLIVE_NATIVE_UCI=/path/to/uci node tests/fwlive-ucode-logging-status.test.js \
-  /path/to/ucode -L '/path/to/modules/*.so'
+export UCODE_BIN=/path/to/ucode
+export UCODE_MODULE_DIR='/path/to/modules/*.so'
+export FWLIVE_NATIVE_UCI=/path/to/uci
+node tests/fwlive-logging-status-package-input.test.js "$UCODE_BIN" -L "$UCODE_MODULE_DIR"
+node tests/fwlive-ucode-logging-status.test.js "$UCODE_BIN" -L "$UCODE_MODULE_DIR"
 ```
+
+Record the tested commit, tool and libuci versions, commands, and passing
+results for both suites in the PR's validation evidence. A skipped lane is
+not evidence for this pre-merge requirement.
 
 The shell side uses the shipped v0.1.61 implementation with a separate
 temporary config, overlay, and saved delta directory. The test requires
