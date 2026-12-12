@@ -430,6 +430,7 @@ echo "== fwlive rules map (nft) ==" >&2
 
 echo "== fwlive RPC contract ==" >&2
 "$NODE" tests/fwlive-rpc-contract.test.js
+"$NODE" tests/fwlive-ucode-slot-accounting.test.js
 
 echo "== fwlive linkcheck classifier ==" >&2
 python3 tests/fwlive-linkcheck-classify.test.py
