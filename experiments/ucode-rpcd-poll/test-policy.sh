@@ -25,6 +25,18 @@ fi
 		printf '%s\n' reset '2000 defer' '2000 900' "finish $ms" '2000 100' '2000 100'
 	done
 	printf '%s\n' reset '2000 900' '250 defer' '2000 100' 'finish 100' '2000 100'
+	# Mirror tests/fixtures/adaptive-overlap.sh. A late warm result after
+	# growth and a late cool result after halving must preserve the phase.
+	printf '%s\n' reset '2000 900' '2000 defer' '2000 150' 'finish 600'
+	printf '%s\n' reset '2000 900' '2000 150' '2000 defer' '2000 600' 'finish 150' '2000 600'
+	# A late hot result cannot relax the newer 250-row recovery estimate.
+	printf '%s\n' reset '2000 defer' '2000 900' '2000 500' 'finish 900' '2000 150' '2000 150'
+	printf '%s\n' reset '2000 40' '400 800'
+	printf '%s\n' reset '2000 40' '100 900' '100 100' '100 100'
+	# At a retained cool cap, 500 ms holds 250 rows and 501 halves to 125.
+	for ms in 500 501; do
+		printf '%s\n' reset '2000 100' "2000 $ms"
+	done
 } > "$work/trace"
 
 # Keep the actual shell planner and record logic. Isolate its state from

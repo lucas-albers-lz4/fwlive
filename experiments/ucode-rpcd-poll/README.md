@@ -49,7 +49,8 @@ with its fs module and a matched host `jshn` installation. Set
 `FWLIVE_JSHN_SH` to the installed library and include the corresponding
 `jshn` binary and `jsonfilter` on PATH.
 
-The same command runs `test-policy.sh`, which can also run separately
+The native `UCODE_BIN` lane in `scripts/fwlive-test.sh` and the adaptive
+harness both run `test-policy.sh`. It can also run separately
 with BusyBox ash, jq and ucode with its fs module. This comparison
 replays request starts and completions against the shipped shell and
 `adaptive.uc`. It checks the planned size, shed flag and retained cap,
