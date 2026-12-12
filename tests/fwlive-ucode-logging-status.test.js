@@ -6,12 +6,13 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { execFileSync } = require('./lib/child-process-timeout');
+const { firewallBytes, deltaBytes } = require('./fixtures/fwlive-logging-status-large');
 
 const [ucode = 'ucode', ...flags] = process.argv.slice(2);
 const uci = process.env.FWLIVE_NATIVE_UCI;
 assert.ok(path.isAbsolute(uci ?? ''), 'set FWLIVE_NATIVE_UCI to the absolute path of a native UCI CLI');
 const driver = path.join(__dirname, 'fixtures/fwlive-ucode-logging-status-driver.uc');
-const plugin = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh');
+const legacy = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh');
 
 const procFixtures = {
 	ipv4Log: ['FWLIVE_NF_LOG_IPV4_PATH', 'nf_log_ipv4\n'],
@@ -49,6 +50,8 @@ function compare(t, fixture, partial, { compareShell = true } = {}) {
 		fs.mkdirSync(directory);
 	if (fixture.config != null)
 		fs.writeFileSync(path.join(config, 'firewall'), fixture.config);
+	if (fixture.override != null)
+		fs.writeFileSync(path.join(overrides, 'firewall'), fixture.override);
 	if (fixture.delta != null)
 		fs.writeFileSync(path.join(savedir, 'firewall'), fixture.delta);
 
@@ -73,13 +76,14 @@ function compare(t, fixture, partial, { compareShell = true } = {}) {
 	const expected = { ...base, ...partial };
 	if (compareShell) {
 		const output = execFileSync('/bin/sh', ['-c', `
+set -eu
 uci() {
 	"$FWLIVE_STATUS_TEST_UCI" -c "$FWLIVE_STATUS_TEST_CONFIG" -C "$FWLIVE_STATUS_TEST_OVERRIDES" \
 		-t "$FWLIVE_STATUS_TEST_SAVEDIR" "$@"
 }
-. "$0"
+. "$1"
 build_logging_status_json
-`, plugin], { encoding: 'utf8', env });
+`, 'logging-status-shell', legacy], { encoding: 'utf8', env });
 		assert.deepEqual(JSON.parse(output), expected, 'v0.1.61 shell');
 	}
 	const output = execFileSync(ucode, [...flags, driver], {
@@ -94,6 +98,8 @@ build_logging_status_json
 		assert.equal(fs.readFileSync(path.join(savedir, 'firewall'), 'utf8'), fixture.delta);
 	if (fixture.config != null)
 		assert.equal(fs.readFileSync(path.join(config, 'firewall'), 'utf8'), fixture.config);
+	if (fixture.override != null)
+		assert.equal(fs.readFileSync(path.join(overrides, 'firewall'), 'utf8'), fixture.override);
 }
 
 test('finds the first matching named or anonymous zone with the stock type index', t => {
@@ -147,6 +153,55 @@ config zone 'uplink'
 `,
 		delta: "firewall.uplink.network='wan'\nfirewall.uplink.log='3'\n"
 	}, { wan_zone: 'uplink', wan_zone_candidates: ['transit'], wan_log: true, ready: true });
+});
+
+test('large real UCI package observes the saved delta', t => {
+	compare(t, {
+		config: firewallBytes(256 * 1024),
+		delta: deltaBytes(16 * 1024)
+	}, { wan_zone: 'uplink', wan_zone_candidates: ['lan', 'internet'], wan_log: true, ready: true });
+});
+
+test('native configuration overlay replaces the package before applying a delta', t => {
+	compare(t, {
+		config: "config zone 'base'\n\toption name 'wan'\n",
+		override: firewallBytes(128 * 1024),
+		delta: deltaBytes(4096)
+	}, { wan_zone: 'uplink', wan_zone_candidates: ['lan', 'internet'], wan_log: true, ready: true });
+});
+
+test('both status readers preserve the eight-zone fallback for a multiline option', t => {
+	const local = i => `config zone 'lan_${i}'\n\toption name 'lan_${i}'\n`;
+	for (const count of [7, 8]) {
+		const zones = Array.from({ length: count }, (_, i) => local(i)).join('');
+		const config = zones + "config zone 'uplink'\n\toption name 'wan'\n\toption log '1'\n" +
+			"config rule 'multiline'\n\toption name 'line one\nline two'\n";
+		const expected = {
+			wan_zone: 'uplink',
+			wan_zone_candidates: [...Array.from({ length: count }, (_, i) => `lan_${i}`), 'wan'],
+			wan_log: true,
+			ready: true
+		};
+		compare(t, { config }, count === 7 ? expected : { blockers: ['no_wan_zone'] });
+	}
+});
+
+test('only first-match CLI freshness triggers the eight-zone fallback for quoted network lists', t => {
+	const otherZones = Array.from({ length: 7 }, (_, i) => `config zone 'lan_${i}'\n`).join('');
+	const inventory = firstNetwork => "config zone 'edge'\n" + firstNetwork + otherZones +
+		"config zone 'uplink'\n\toption name 'wan'\n\toption log '1'\n";
+	for (const network of [
+		"\tlist network 'a b'\n\tlist network 'wan'\n",
+		"\tlist network 'wan guest'\n"
+	]) {
+		compare(t, { config: inventory(network) }, { blockers: ['no_wan_zone'] });
+	}
+	compare(t, { config: inventory("\tlist network 'a b'\n") }, {
+		wan_zone: 'uplink',
+		wan_zone_candidates: ['edge', ...Array.from({ length: 7 }, (_, i) => `lan_${i}`), 'wan'],
+		wan_log: true,
+		ready: true
+	});
 });
 
 test('missing logger backends report independent ordered blockers and legacy-table warning', t => {
