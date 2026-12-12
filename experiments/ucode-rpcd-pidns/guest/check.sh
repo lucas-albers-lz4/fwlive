@@ -4,12 +4,12 @@
 set -eu
 
 if [ "$#" -ne 1 ]; then
-	echo "Usage: $0 {pair-timeout|restart|rpcd-timeout|client-timeout}" >&2
+	echo "Usage: $0 {pair-timeout|restart|rpcd-timeout|client-timeout|rules-timeout|rules-restart}" >&2
 	exit 2
 fi
 mode=$1
 case "$mode" in
-	pair-timeout|restart|rpcd-timeout|client-timeout) ;;
+	pair-timeout|restart|rpcd-timeout|client-timeout|rules-timeout|rules-restart) ;;
 	*) echo "Unknown check mode: $mode" >&2; exit 2 ;;
 esac
 
@@ -130,6 +130,56 @@ healthy() {
 	[ "$bytes" -eq "$stock" ] || return 1
 	echo "healthy: $bytes bytes at $(elapsed) cs"
 }
+
+# Hold a read-only descriptor on the disposable guest's real config.
+# The worker is unchanged. Its first UCI read must wait until interrupted.
+rules_wait() {
+	local tree gone before
+	[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ] || fail "wrong guest"
+	before=$(sha256sum /etc/config/firewall)
+	exec 8</etc/config/firewall
+	flock -n -x 8 || fail "firewall lock unavailable"
+	client_timeout=8
+	start=$(uptime_cs)
+	call_probe rules rules 8<&- &
+	client=$!
+	# shellcheck disable=SC2329 # Invoked through poll_for.
+	rules_ready() {
+		tree=$(tree_for uci rules)
+	}
+	poll_for 100 rules_ready || fail "rules worker did not reach UCI"
+	sleep 1
+	[ "$(tree_for uci rules)" = "$tree" ] || fail "UCI did not stay blocked"
+	echo "blocked rules tree: $tree at $(elapsed) cs"
+	if [ "$mode" = rules-restart ]; then
+		/etc/init.d/rpcd restart 8<&- || fail "rpcd restart failed"
+	else
+		expect_error "$client" rules 'No response'
+		[ "$finished" -ge 490 ] && [ "$finished" -lt 700 ] || fail "missed five-second deadline"
+	fi
+	# shellcheck disable=SC2086 # Namespace and three numeric PIDs.
+	poll_for 200 tree_gone $tree || fail "rules tree survived"
+	gone=$(elapsed)
+	if [ "$mode" = rules-restart ]; then
+		[ "$gone" -lt 490 ] || fail "restart did not beat deadline"
+	fi
+	# A separate open must still conflict before we release our lock.
+	if (flock -n -x 7) 7</etc/config/firewall; then fail "lock released early"; fi
+	# Release the lock explicitly even if ash has saved a duplicate fd.
+	flock -u 8 || fail "could not release firewall lock"
+	exec 8<&-
+	[ "$(sha256sum /etc/config/firewall)" = "$before" ] || fail "firewall changed"
+	poll_for 250 healthy || fail "healthy probe failed"
+	ubus -t 7 call fw1500 rules >"$work/recovered.json" || fail "rules did not recover"
+	ucode ./rules-check.uc direct.json "$work/recovered.json"
+	if [ "$mode" = rules-restart ]; then
+		expect_error "$client" rules 'Request timed out'
+	fi
+	echo "PASS $mode: tree gone at $gone cs with lock still held"
+}
+case "$mode" in
+	rules-timeout|rules-restart) rules_wait; exit 0 ;;
+esac
 
 pair=0
 nft_method=nft

@@ -162,6 +162,25 @@ node tests/fwlive-rpc-contract.test.js --rules-worker "$work/rules.uc"
 unshare -Ur node tests/fwlive-rpc-contract.test.js --rules-worker "$work/reader"
 ```
 
+## Installed rules worker under UCI lock contention
+
+On the disposable 25.12.5 guest, the temporary object called the actual
+rules worker through the five-second reader. The child blocked on UCI
+before reaching nft. The test held the firewall file lock until it observed
+that the reader, ucode, UCI and namespace had disappeared.
+
+| Event | Client result | Tree gone by | Recovery |
+| --- | --- | ---: | --- |
+| Reader deadline | No response at 5.01 s | 5.04 s | All 18 labels and 18 targets matched |
+| rpcd restart after 1.03 s | Client timed out at 8.01 s | 1.08 s | All 18 labels and 18 targets matched |
+
+Times are from the start of each case. Both errors had empty stdout.
+The firewall checksum stayed unchanged. In an initial restart run, closing
+the test descriptor alone left the next rules call blocked. Explicit
+unlocking before the recovery probe fixed the fixture. These cases cover
+a real blocked UCI read, independently of the synthetic nft and DNS stalls.
+An early client timeout still requires the worker deadline.
+
 ## Packaging decision
 
 Keep #1500 open. The guest results justify testing this topology with the
