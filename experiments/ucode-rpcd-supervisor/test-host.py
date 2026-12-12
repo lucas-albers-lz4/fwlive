@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Isolated host process tests; uses only processes created by this test."""
 import os
+import fcntl
 import pathlib
 import signal
 import subprocess
@@ -53,31 +54,45 @@ with tempfile.TemporaryDirectory(prefix='fwlive-nft-supervisor-') as tmp:
     subprocess.run(['cc', '-O2', str(tmp / 'fake.c'), '-o', str(fake)], check=True)
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2',
                     f'-DNFT_PATH="{fake}"', '-DDEADLINE_MS=700', str(SOURCE), '-o', str(binary)], check=True)
+    slow_binary = tmp / 'supervisor-long'
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2',
+                    f'-DNFT_PATH="{fake}"', '-DDEADLINE_MS=10000', str(SOURCE), '-o', str(slow_binary)], check=True)
     env = dict(os.environ, TEST_PIDFILE=str(pidfile))
     for mode, expected in [('ok', 0), ('bad', 1), ('large', 1)]:
         result = subprocess.run([str(binary)], env=dict(env, TEST_MODE=mode), capture_output=True, timeout=4)
         assert result.returncode == expected, (mode, result.returncode)
         assert result.stdout == (b'fixed output\n' if mode == 'ok' else b'')
-    proc = subprocess.Popen([str(binary)], env=dict(env, TEST_MODE='publish'), stdout=subprocess.PIPE)
-    start = time.monotonic()
-    assert proc.wait(timeout=4) == 1
-    assert time.monotonic() - start < 3, 'stalled output exceeded deadline'
-    proc.stdout.close()
+    reader, writer = os.pipe()
+    try:
+        initial_flags = fcntl.fcntl(writer, fcntl.F_GETFL)
+        proc = subprocess.Popen([str(binary)], env=dict(env, TEST_MODE='publish'), stdout=writer)
+        start = time.monotonic()
+        assert proc.wait(timeout=4) == 1
+        assert time.monotonic() - start < 3, 'stalled output exceeded deadline'
+        assert fcntl.fcntl(writer, fcntl.F_GETFL) == initial_flags, 'stdout flags changed'
+    finally:
+        os.close(reader)
+        os.close(writer)
     result = subprocess.run([str(binary)], env=dict(env, TEST_MODE='early-eof'), capture_output=True, timeout=4)
     assert result.returncode == 1
     print('PASS stalled output and early EOF honor deadline')
     for mode in ['timeout', 'owner-death']:
         pidfile.unlink(missing_ok=True)
-        proc = subprocess.Popen([str(binary)], env=dict(env, TEST_MODE=mode), stdout=subprocess.DEVNULL)
+        selected = slow_binary if mode == 'owner-death' else binary
+        proc = subprocess.Popen([str(selected)], env=dict(env, TEST_MODE=mode), stdout=subprocess.DEVNULL)
         wait_for(pidfile.exists, 'fixture process IDs not written')
         leader, child = map(int, pidfile.read_text().split())
         if mode == 'owner-death':
+            killed_at = time.monotonic()
             os.kill(proc.pid, signal.SIGKILL)
         proc.wait(timeout=4)
         wait_for(
             lambda leader=leader, child=child: not alive(leader) and not alive(child),
             f'{mode}: descendants survived',
+            timeout=3 if mode == 'owner-death' else 4,
         )
+        if mode == 'owner-death':
+            assert time.monotonic() - killed_at < 3, 'owner death cleanup exceeded three seconds'
         if mode == 'timeout':
             assert proc.returncode == 1
         print(f'PASS {mode}: direct worker and descendant stopped')

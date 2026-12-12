@@ -82,24 +82,26 @@ static int guard(int owner_fd) {
 		close(owner_fd); free(data); return 1;
 	}
 	signal(SIGPIPE, SIG_IGN);
+	int result = 0;
 	for (size_t offset = 0; offset < used;) {
 		int64_t now = now_ms();
-		if (now < 0 || now - start >= DEADLINE_MS) { close(owner_fd); free(data); return 1; }
+		if (now < 0 || now - start >= DEADLINE_MS) { result = 1; break; }
 		struct pollfd fds[] = {{ owner_fd, POLLIN | POLLHUP, 0 }, { STDOUT_FILENO, POLLOUT, 0 }};
 		int n = poll(fds, 2, (int)(DEADLINE_MS - (now - start)));
-		if (n < 0) { if (errno == EINTR) continue; close(owner_fd); free(data); return 1; }
+		if (n < 0) { if (errno == EINTR) continue; result = 1; break; }
 		if (fds[0].revents || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) {
-			close(owner_fd); free(data); return 1;
+			result = 1; break;
 		}
 		if (!(fds[1].revents & POLLOUT)) continue;
 		ssize_t nwrite = write(STDOUT_FILENO, data + offset, used - offset);
-		if (nwrite < 0) { if (errno == EINTR || errno == EAGAIN) continue; close(owner_fd); free(data); return 1; }
-		if (!nwrite) { close(owner_fd); free(data); return 1; }
+		if (nwrite < 0) { if (errno == EINTR || errno == EAGAIN) continue; result = 1; break; }
+		if (!nwrite) { result = 1; break; }
 		offset += (size_t)nwrite;
 	}
+	if (fcntl(STDOUT_FILENO, F_SETFL, flags) < 0) result = 1;
 	close(owner_fd);
 	free(data);
-	return 0;
+	return result;
 }
 
 int main(int argc, char **argv) {

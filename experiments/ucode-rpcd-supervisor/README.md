@@ -8,7 +8,10 @@ The guardian launches nft in a new process group, reads its output with poll,
 rejects output over 4 MiB, enforces a five-second monotonic deadline, sends
 SIGKILL to the group, and reaps its direct child before publishing output.
 Output publication remains nonblocking and subject to the same deadline and
-owner-liveness check; failure may leave partial output in the pipe.
+owner-liveness check; failure may leave partial output in the pipe. The
+guardian restores stdout flags on normal success and error exits; if the
+guardian itself is killed while publishing, it cannot restore flags on the
+shared open file description.
 The owner requests a Linux parent-death signal, so rpcd exiting also kills the
 owner and closes the guardian's liveness pipe. `waitid(WNOWAIT)` retains the
 child PID until the group has been killed, guarding against premature PID reuse.
@@ -28,7 +31,9 @@ safe packaging recommendation.
 Run `python3 experiments/ucode-rpcd-supervisor/test-host.py` on Linux with a C
 compiler. The test compiles a fixed fake executable and tests success, exit
 failure, overflow, timeout, early stdout EOF, a live stalled reader and
-request-owner SIGKILL. It signals only its own
+request-owner SIGKILL. The owner-death case uses a ten-second deadline and
+requires cleanup within three seconds, independently of timeout. The stalled
+reader case checks that the caller-retained stdout flags are restored. It signals only its own
 created process. Compile-time test overrides select the fake fixed executable
 and shorten the deadline; production defaults do not read these from callers.
 
