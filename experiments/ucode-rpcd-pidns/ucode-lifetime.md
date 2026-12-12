@@ -128,6 +128,40 @@ fault cases, individual procfs RSS samples were 668–680 KiB for the
 reader, 968–1,000 KiB for ucode and 2,752–2,760 KiB for nft. These include
 shared pages and do not measure peak memory with a full output buffer.
 
+### Rules worker integration
+
+On a second fresh x86/64 guest the harness ran the [rules worker](../ucode-rpcd/rules.uc)
+unchanged, directly and as PID 1 behind a reader with a 65,536-byte cap.
+Both outputs were byte-identical (1,324 bytes). The temporary `fw1500.rules`
+method returned the same parsed reply with 18 labels and 18 targets. The
+comparison rejected a copy with one label changed. The four lifetime checks
+passed again. Those fault cases use dedicated probe methods, so they do not
+establish cancellation for an actual rules lookup in every failure mode.
+
+Five batches of 100 direct rules calls took 1.23–1.37 s, with a median
+of 1.30 s. Supervised calls took 1.25–1.54 s, with a median of 1.33 s.
+That difference is 0.3 ms per call. The ranges overlap. These measurements
+exclude ubus and the lock. They do not predict latency on embedded hardware.
+
+The host RPC contract also passed all 11 applicable cases on each path.
+The worker mode intentionally skips the separate registration and ACL case.
+To repeat on a Linux host with nested namespaces, set `UCODE_BIN` and
+`UCODE_MODULE_DIR` as in the [host test](README.md) and run from the
+repository root. Only the host interpreter line changes.
+
+```sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+printf '#!%s -L%s\n' "$UCODE_BIN" "$UCODE_MODULE_DIR" >"$work/rules.uc"
+tail -n +2 experiments/ucode-rpcd/rules.uc >>"$work/rules.uc"
+chmod 700 "$work/rules.uc"
+cc -std=c11 -Os -Wall -Wextra -Werror "-DNFT_PATH=\"$work/rules.uc\"" \
+  -DMAX_BYTES=65536 experiments/ucode-rpcd-pidns/read-nft.c -o "$work/reader"
+node tests/fwlive-rpc-contract.test.js --rules-worker "$work/rules.uc"
+unshare -Ur node tests/fwlive-rpc-contract.test.js --rules-worker "$work/reader"
+```
+
 ## Packaging decision
 
 Keep #1500 open. The guest results justify testing this topology with the

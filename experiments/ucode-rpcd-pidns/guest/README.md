@@ -18,11 +18,14 @@ docker run --rm --network=none --entrypoint /bin/sh \
   -v "$PWD:/src:ro" -v "$out:/out" \
   ghcr.io/openwrt/sdk:x86-64-25.12.5 /src/guest/build.sh
 cp guest/*.uc guest/fw1500 guest/check.sh guest/run.sh guest/measure.sh "$out/"
+cp ../ucode-rpcd/rules.uc "$out/"
+chmod 755 "$out/rules.uc"
 ```
 
 Each method uses a separate build of the same reader with fixed paths and
-a 3.5 s deadline, except the 45 s reader used to test the stock rpcd
-timeout. The `limit` fixture runs only as a direct child of the test shell.
+a 3.5 s deadline for the short probes. The rules method runs the existing
+ucode rules worker with a 64 KiB reply cap and a five-second deadline.
+The long probe allows 45 s to test the stock rpcd timeout. The `limit` fixture runs only as a direct child of the test shell.
 It has no corresponding RPC method.
 
 ## Run on the guest
@@ -40,13 +43,19 @@ timeout 90 ssh "$guest" 'cd /tmp/fw1500 && ./run.sh --disposable-qemu'
 ```
 
 The measurement script checks the 4 MiB cap and runs five batches of 100
-calls for each path. The lifecycle script reports time in centiseconds from
+calls for each path. It measures the byte-count probe and the actual rules worker
+separately. The lifecycle script reports time in centiseconds from
 the start of each case. It checks two concurrent stalled workers, rejection
 of a third call, restart cleanup, early client timeout and the rpcd deadline.
 It expects the current client-timeout behavior so a future change to prompt
 cancellation will require updating that assertion.
 
-Look for four PASS lines and the cleanup confirmation. The exit trap stops
+The stock firewall must contain named rules and targets. The harness
+compares the raw direct and supervised replies, then parses the ubus
+reply and compares the full object in its original key order. Keep the
+firewall stable during the run.
+
+Look for the rules parity result, four lifecycle PASS lines and the cleanup confirmation. The exit trap stops
 the receiver, removes its plugin link and checks that the system and session
 objects return without the probe. Discard the VM after testing, including
 after an interrupted run.

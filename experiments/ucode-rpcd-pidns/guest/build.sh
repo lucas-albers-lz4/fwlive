@@ -21,4 +21,5 @@ for method in nft dns ok long limit; do
 	build "-DNFT_PATH=\"/tmp/fw1500/$script.uc\"" "-DDEADLINE_MS=$deadline" \
 		read-nft.c -o "/out/reader-$method"
 done
+build '-DNFT_PATH="/tmp/fw1500/rules.uc"' -DMAX_BYTES=65536 read-nft.c -o /out/reader-rules
 wc -c /out/reader-ok

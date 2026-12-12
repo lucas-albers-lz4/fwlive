@@ -27,4 +27,6 @@ for round in 1 2 3 4 5; do
 	echo "Batch $round (100 calls per path)"
 	batch direct ./ok.uc list ruleset
 	batch supervised ./reader-ok
+	batch rules-direct ./rules.uc
+	batch rules-supervised ./reader-rules
 done

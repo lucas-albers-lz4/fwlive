@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 case "$1" in
-	list) echo '{"nft":{},"dns":{},"ok":{},"long":{}}'; exit 0 ;;
+	list) echo '{"nft":{},"dns":{},"ok":{},"long":{},"rules":{}}'; exit 0 ;;
 	call) ;;
 	*) exit 1 ;;
 esac
 cd /tmp/fw1500
 case "$2" in
-	nft|dns|ok|long) ;;
+	nft|dns|ok|long|rules) ;;
 	*) exit 1 ;;
 esac
 
