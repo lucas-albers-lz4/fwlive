@@ -4,7 +4,7 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 case "${2:-}" in
-	''|--parallel|--recovery) measure='' ;;
+	''|--parallel|--recovery|--logd-outage) measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -33,11 +33,24 @@ cp -p /etc/config/rpcd "$work/original"
 before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
 owned=''
 created=0
+restore_log=0
+start_log() {
+	/etc/init.d/log start || return 1
+	for _ in 1 2 3 4 5; do
+		sleep 1
+		if ubus -t 1 call log read '{"lines":1,"stream":false}' >/dev/null 2>&1; then
+			restore_log=0
+			return 0
+		fi
+	done
+	return 1
+}
 cleanup() {
 	result=$?
 	trap - EXIT
 	trap '' HUP INT TERM
 	failed=0
+	if [ "$restore_log" = 1 ]; then start_log || failed=1; fi
 	uci revert rpcd || failed=1
 	cp -p "$work/original" /etc/config/rpcd || failed=1
 	for file in $owned; do rm "$file" || failed=1; done
@@ -139,6 +152,33 @@ report_memory() {
 			printf "calls=%d rss_kib=%d peak_kib=%d\n", calls, rss, peak
 		}' "/proc/$daemon/status"
 }
+logd_outage() {
+	# Run only after a successful authorized sample. Keep its request file
+	# and login throughout. Stopping logd discards this VM's log buffer.
+	daemon=$(pidof rpcd)
+	ubus -t 1 call log read '{"lines":1,"stream":false}' >/dev/null
+	restore_log=1
+	/etc/init.d/log stop
+	sleep 1
+	objects=$(ubus list)
+	if echo "$objects" | grep -qx log; then return 1; fi
+	# More failures than the two admission slots must still reach the reader.
+	for _ in 1 2 3; do
+		response=$(fetch)
+		printf '%s' "$response" | ucode -S verify.uc both outage
+	done
+	objects=$(ubus list)
+	if echo "$objects" | grep -qx log; then return 1; fi
+	start_log
+	logger -t fw1502 'after logd restart'
+	logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+	sleep 1
+	response=$(fetch)
+	expected=$(ubus call log read '{"lines":50,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
+	printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both sample
+	[ "$(pidof rpcd)" = "$daemon" ]
+	echo 'PASS three logd failures and same-session recovery without rpcd restart'
+}
 for role in neither app logs both writer; do
 	echo "Checking $role"
 	login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-$role\",\"password\":\"$password\"}")
@@ -199,6 +239,9 @@ for role in neither app logs both writer; do
 			fi
 		done
 	done
+	if [ "$role" = both ] && [ "${2:-}" = --logd-outage ]; then
+		logd_outage
+	fi
 	if [ "$role" = both ] && [ "${2:-}" = --parallel ]; then
 		parallel_samples
 		response=$(fetch)

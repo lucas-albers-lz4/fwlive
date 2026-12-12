@@ -77,7 +77,7 @@ including shed flags and the return to the requested cap. A separate
 ucode-lane test verifies that rejecting a mixed malformed batch does not
 clear hot shedding.
 
-Persistent state, real logd fault injection and repeated forwarding
+Persistent state, in-flight logd cancellation and repeated forwarding
 measurements under saturation remain open before packaging.
 
 Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
@@ -309,6 +309,25 @@ still reported hot shedding at 250 rows. Healthy polls then read 277 and
 reads plus the expected adaptive fields. This demonstrates state retention
 through installed HTTP calls with scripted feedback. Natural overload and
 a real logd service outage remain separate tests.
+
+### Real logd outage on the disposable guest
+
+Use the guest procedure above with `--logd-outage` after
+`--disposable-qemu`. This mode stops the OpenWrt log service and discards
+the guest log buffer. Use only a throwaway VM. The exit trap attempts to
+start the service again if the check is interrupted.
+
+After a successful sample the harness stops the service, confirms the
+ubus log object is absent and repeats the same HTTP request three times.
+Each response must contain only `poll_unavailable`. A leak of either
+admission slot on every failure would make the third request busy. The
+harness confirms the object is still absent, starts the service, waits
+for reads to succeed, emits a mixed pair and compares the same session's
+next response with the shell filter. rpcd must retain its original PID.
+
+This passed on the 25.12.5 guest with the 0.1.61-r2 candidate, including
+all five roles and the cleanup checks. It covers service absence at
+dispatch. The separate replay injects a failure after dispatch.
 
 ### Routed forwarding smoke
 
