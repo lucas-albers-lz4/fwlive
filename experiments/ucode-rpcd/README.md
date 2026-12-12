@@ -26,6 +26,8 @@ Keep the real-UCI and failure injection evidence separate.
   classifier against native logd-shaped rows.
 - [Reverse DNS contract](resolve.md) compares reply shape, lookup order, byte
   bounds and admission limits with the shell against shared resolver fixtures.
+- [Typed classifier decision](classifier.md) verifies a ucode port of the
+  generated awk decision against the shared classifier spec and five corpora.
 
 The installed v0.1.61 APK passed the four-session HTTP ACL smoke, the
 same-version APK reinstall check, and the uninstall checks for restoring the
@@ -33,6 +35,23 @@ saved mask and preserving a later operator change. That evidence applies to the
 shell baseline. The poll and DNS workers are reusable logic with injected
 dependencies. They still need request binding, native transport, adaptive
 handling and package tests before activation.
+
+## First packaged slice
+
+Keep rpcd's existing executable plugin interface for the first package
+candidate. An executable ucode entry point can reuse the existing
+`fwlive` object and isolate the work from the rpcd event loop. Start with
+methods that can use bounded direct APIs or an already supervised helper.
+The exec interface alone cannot terminate a subprocess tree. Keep the
+native wrapper as a lab candidate until its process supervisor can bound
+worker stdout, enforce an absolute deadline, and terminate and reap the
+whole worker group after failure or service restart.
+
+Recheck the actual nft and DNS processes under timeout and restart in a
+disposable guest. Capture both the returned RPC outcome and proof that all
+tracked workers and descendants exited. If a separate worker service is
+needed, test its local ubus ACL and shutdown path before exposing an
+installed method. See the [25.12.5 rpcd package pin](https://github.com/openwrt/openwrt/blob/v25.12.5/package/system/rpcd/Makefile).
 
 ## Run the rules contract on a host
 
