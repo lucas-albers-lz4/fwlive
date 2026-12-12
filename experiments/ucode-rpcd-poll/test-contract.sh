@@ -10,16 +10,20 @@ if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
 	ucode+=( -L "$UCODE_MODULE_DIR" )
 fi
 runner=( "${ucode[@]}" -S "$here/test-contract.uc" )
+"${ucode[@]}" -S "$here/test-role-contract.uc" "$root/openwrt-feed/luci-app-fwlive/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
 classify=( env LC_ALL=C awk -v MODE=json_reply -v SUMMARY=1 -f "$classifier" )
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for fixture in logread-mixed.json logread-2000.json; do
-	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" | jq -S . > "$work/prototype"
+for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
+	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" > "$work/reply"
+	"${ucode[@]}" -S "$here/test-reply.uc" "$(jq '.log | length' "$fixtures/$fixture")" < "$work/reply" | jq -S . > "$work/prototype"
 	jq -c '.log[]' "$fixtures/$fixture" | "${classify[@]}" | jq -S . > "$work/baseline"
 	diff -u "$work/baseline" "$work/prototype"
+	if [[ "$fixture" == logread-2000.json ]]; then
+		jq -e '.messages_received == 2000 and (.log | length) > 0 and (.log | length) < 2000' "$work/prototype" >/dev/null
+	fi
 done
-jq -e '.messages_received == 2000 and (.log | length) > 0 and (.log | length) < 2000' "$work/prototype" >/dev/null
 
 # The nested fields are deliberately shaped like real firewall messages. Only
 # each row's typed top-level msg may influence the generated classifier.
@@ -32,4 +36,15 @@ jq -n '{
 	.messages_received == 2 and (.log | length) == 1 and
 	(.log[0] | (keys | sort) == ["id","msg","priority","source","time"] and .id == 0 and .time == 1717675750123)
 ' >/dev/null
+# Exercise the real stdin driver at 4 MiB and one byte past it.
+printf '%4194294s%s' '' '{"log":[]}' |
+	"${ucode[@]}" -S "$here/test-input.uc" 1 > "$work/input-boundary"
+test ! -s "$work/input-boundary"
+if printf '%4194295s%s' '' '{"log":[]}' |
+	"${ucode[@]}" -S "$here/test-input.uc" 1 > "$work/input-boundary" 2> "$work/input-error"; then
+	printf '%s\n' 'FAIL accepted oversized logd stdin' >&2
+	exit 1
+fi
+test ! -s "$work/input-boundary"
+grep -Fq 'invalid logd batch' "$work/input-error"
 printf '%s\n' 'PASS direct logd contract and generated classifier parity'
