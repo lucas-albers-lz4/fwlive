@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { stdin } from 'fs';
-import { authorize_poll, poll_lines, logd_rows } from './poll-contract.uc';
+import { authorize_poll, poll_lines, logd_rows, read_poll_bytes, classifier_input, classifier_reply } from './poll-contract.uc';
 
 const sid = '0123456789abcdef0123456789abcdef';
 const other_sid = 'fedcba9876543210fedcba9876543210';
@@ -65,8 +65,39 @@ assert(length(logd_rows({log:[{msg:sprintf('%01024d', 0)}]}, 1)) === 1, 'max mes
 assert(logd_rows({log:[{msg:sprintf('%01025d', 0)}]}, 1) === null, 'oversize message');
 assert(logd_rows({log:[{msg:'a' + chr(0) + 'b'}]}, 1) === null, 'embedded NUL');
 
-const input = json(stdin);
-const rows = logd_rows(input, 2000);
-assert(rows !== null, 'fixture was invalid');
-for (let row in rows)
-	printf('%J\n', row);
+assert(classifier_input('{"log":[{"msg":"ok"},null]}', 2) === null, 'mixed batch rejected');
+assert(classifier_input('{"log":[]}', 1) === '', 'empty classifier input');
+assert(classifier_input('{', 1) === null, 'malformed input');
+const input_at_cap = sprintf('%4194294s', '') + '{"log":[]}';
+assert(length(input_at_cap) == 4194304 && classifier_input(input_at_cap, 1) === '', 'input at cap');
+assert(classifier_input(input_at_cap + ' ', 1) === null, 'input over cap');
+const empty_reply = '{"log":[],"messages_received":0}';
+assert(classifier_reply(empty_reply, 0) !== null, 'valid empty reply');
+const reply_at_cap = sprintf('%4194272s', '') + empty_reply;
+assert(length(reply_at_cap) == 4194304 && classifier_reply(reply_at_cap, 0) !== null, 'reply at cap');
+assert(classifier_reply(reply_at_cap + ' ', 0) === null, 'reply over cap');
+assert(classifier_reply('{"log":[],"messages_received":0,"error":"filter_failed"}', 0) === null,
+       'classifier error is not a healthy sample');
+
+function bounded_read(data, expected) {
+	let consumed = 0;
+	const result = read_poll_bytes({read: function(size) {
+		assert(size > 0 && size <= 4096, 'read chunk bound');
+		const part = substr(data, consumed, size);
+		consumed += length(part);
+		return part;
+	}});
+	assert(result === expected && consumed <= 4194305, 'bounded read result');
+}
+bounded_read(input_at_cap, input_at_cap);
+bounded_read(input_at_cap + ' more than one byte', null);
+assert(read_poll_bytes({read: function() { die('read failed'); }}) === null, 'failed read');
+let reads = ['{"log":[]}', null];
+assert(read_poll_bytes({read: function() { return shift(reads); }}) === null,
+       'native read error after a complete-looking prefix');
+for (let bad in ['{', '{"log":[],"messages_received":2}', '{"log":[{}],"messages_received":0}',
+                 '{"log":[],"messages_received":0,"summary":[]}', sprintf('%4194305s', 'x')])
+	assert(classifier_reply(bad, 1) === null, 'invalid classifier reply');
+const encoded = classifier_input(read_poll_bytes(stdin), 2000);
+assert(encoded !== null, 'fixture was invalid');
+print(encoded);

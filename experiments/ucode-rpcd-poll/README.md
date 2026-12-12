@@ -21,6 +21,47 @@ handler.
   unrelated top-level message, checks millisecond time and ID zero, and
   compares classifier output against the mixed and 2,000-row fixtures.
 
+### Bounded classifier seam
+
+The lab policy rejects an entire batch if any row is malformed, including a
+mixed batch with otherwise valid records. It does not silently return a partial
+snapshot. The limit is 2,000 rows, 1,024 bytes per message, unsigned 32-bit
+IDs, priorities and sources, and a nonnegative integer timestamp. Extra fields
+are discarded. The serialized logd input and classifier reply are each capped
+at 4 MiB; the intermediate serialized rows are capped at 4 MiB as well. The
+reply check validates the envelope, row count and received count. The AWK
+classifier remains trusted code; this is not a general validator of arbitrary
+classifier output.
+
+The host drivers apply the byte cap incrementally to stdin before parsing.
+The reader requests at most 4 KiB at once and checks at most one byte beyond
+the cap. The fixture covers exact-cap input, over-limit input and read failure.
+The installed transport still needs a bounded read and a deadline.
+
+The host contract passes five fixture batches through the typed seam and the
+same generated classifier as the shell, then compares complete JSON replies,
+including row order, message content and summary verdict counts.
+
+### Adaptive recovery on a host
+
+Run `test-adaptive.sh` with BusyBox ash, OpenWrt `jsonfilter`, `jq`, ucode
+with its fs module and a matched host `jshn` installation. Set
+`FWLIVE_JSHN_SH` to the installed library and include the corresponding
+`jshn` binary and `jsonfilter` on PATH.
+
+The harness uses the shipped adaptive planner and reply merge in both
+lanes. It replaces the log source and clock with deterministic fixtures
+and swaps only the classifier seam in the ucode lane. Both lanes process
+a hot sample, a failed read and twelve healthy samples drawn from the
+2,000-row fixture. The test compares complete replies and final state,
+including shed flags and the return to the requested cap. A separate
+ucode-lane test verifies that rejecting a mixed malformed batch does not
+clear hot shedding.
+
+Native adaptive state and timing, real logd fault injection, admission,
+device resource measurements and installed authorization remain open
+before packaging.
+
 Run with ucode, its fs module, jq and awk:
 
 ```sh
@@ -37,6 +78,51 @@ pattern such as `UCODE_MODULE_DIR='/path/to/modules/*.so'` to ucode.
 The authorization callback still needs the installed handler and log transport.
 The experiment leaves adaptive sampling, timeout supervision and legacy file
 and CGI paths for later stages.
+
+## Role contract and installed verification still required
+
+The host test models four distinct session IDs across both combinations of
+`fwlive.poll` and the experiment's injected log-read decision. It repeats
+the matrix with WAN write permission present and absent, checks that every
+lookup uses the same session, and checks the shipped ACL keeps poll in read
+scope and WAN changes in write scope. This exercises injected decisions only;
+it does not authenticate a session or establish any installed role grant. In
+particular, do not grant sessions `ubus log.read` to reproduce this model.
+
+Before packaging a replacement, use separate authenticated HTTP sessions on
+supported releases and verify both, either, and neither read capability. The
+same trusted session must bind both checks; a write-only difference must not
+change read access, and read access must not imply WAN writes. Exercise the
+actual legacy file and CGI paths with their real stock System Log permissions,
+including partial grants, denied sources and authorized live/file markers.
+Record the release, package and role setup, results and cleanup. The existing
+`scripts/qemu-acl-session-smoke.sh` and its source-contract test provide a
+starting point; they do not prove an uninstalled native replacement. Keep the
+current ACL scopes and independently review the installed handler and matrix.
+
+### Existing installed baseline evidence
+
+These are baseline tests of the shipped shell handler, not proof of an
+installed native replacement. The cached stock-role smoke reports record
+successful source-specific System Log polling and denial of WAN writes for
+read-only roles on x86/64 OpenWrt 23.05.5 and 24.10.8. The 23.05.5 run
+used source `9be15cee305c309e0a9001d9211ee078e00861d5` and IPK SHA-256
+`f025cf415e8225f2f044ce6466493c8edd795457870433b72820b5a64a2bc8b1`;
+its wrapper recorded matching pre/post state. The 24.10.8 report used
+source `d6320923553b8158eafb24a551f78cbd7d8762bf` and records restored
+rpcd and system backup hashes; the cached IPK SHA-256 is
+`26032c76fa1e250324fab6d13a3a0a761a6ced8bd9103ce51fcefbc9ffa6001a`.
+
+A separate 25.12.5 x86/64 baseline run used source
+`de35a1ccc402d15fc3418def835b6310324b636a` and APK SHA-256
+`132006a2db76cca0dc26046c80dd35e8473517e42db164851b23149f48e4f2f9`.
+It passed stock-role source-specific polling and its wrapper recorded clean,
+matching before/after hashes. The prior harness also exercised synthetic
+roles with temporary ACLs; that is historical evidence, not a proposed ACL
+change. The shipped fwlive ACL remains unchanged. No new legacy guest run
+was made: the existing harness creates temporary ACLs and does not offer a
+stock-only, no-ACL-change mode. All installed replacement checks above remain
+open.
 
 ## HTTP session binding on the guest
 
@@ -67,3 +153,35 @@ sample (1,250 firewall rows). A root-only ucode ubus call to stock
 rows and zero firewall rows from an idle guest, with no unrelated messages
 emitted. This observes the actual decoded stock logd shape. The controlled
 fixture supplies the positive firewall classification case.
+
+### Guest classifier measurements
+
+A disposable x86/64 OpenWrt 25.12.5 QEMU guest (2 vCPUs, 512 MiB) ran
+ten paired passes per fixture with the installed 0.1.61-r2 classifier.
+The pipeline below uses the fixture's known row count for both arguments.
+Run in the directory containing the three lab ucode files, setting
+`count` to 8 for logread-mixed.json or 2000 for logread-2000.json.
+
+```sh
+set -eo pipefail
+ucode -S test-input.uc "$count" |
+	LC_ALL=C awk -v MODE=json_reply -v SUMMARY=1 -f /usr/libexec/fwlive-is-firewall-event.awk |
+	ucode -S test-reply.uc "$count"
+```
+
+Feed the same file to the pipeline script and /usr/libexec/fwlive-log-filter.sh.
+Measure each with BusyBox `time -f '%e %U %S %M'` and compare parsed JSON
+with sorted object keys. Both outputs matched, including array order.
+The mixed fixture runs finished within one 10 ms timer tick of each other.
+
+| 2,000 rows | Median / max wall ms | Median CPU ms (user + system) | Max reported RSS KiB |
+| --- | ---: | ---: | ---: |
+| Shipped filter | 1150 / 1160 | 1120 | 3456 |
+| Lab pipeline | 1205 / 1230 | 1335 | 5452 |
+
+Joining the encoded rows once reduced the isolated input stage from
+140–150 ms to 30 ms over four paired runs with byte-identical output.
+The complete lab pipeline still used more CPU and memory. RSS is the
+reported high-water mark, not a sum of simultaneous process footprints.
+This measures CLI processes and pipes with file input. Installed rpcd,
+live logd, forwarding under load and low-power hardware remain unmeasured.

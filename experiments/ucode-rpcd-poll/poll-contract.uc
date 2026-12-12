@@ -73,3 +73,61 @@ export function logd_rows(reply, lines) {
 
 	return rows;
 };
+
+const MAX_BYTES = 4 * 1024 * 1024;
+
+// Read one byte beyond the budget to distinguish exact-cap input from a
+// stream with more data. Never parse or retain an over-limit response.
+export function read_poll_bytes(stream) {
+	const chunks = [];
+	let bytes = 0;
+	try {
+		while (true) {
+			const part = stream.read(min(4096, MAX_BYTES - bytes + 1));
+			if (part === '')
+				return join('', chunks);
+			if (type(part) != 'string' || length(part) > MAX_BYTES - bytes)
+				return null;
+			bytes += length(part);
+			push(chunks, part);
+		}
+	} catch (e) {
+		return null;
+	}
+};
+
+// A malformed row rejects the entire batch: no partial result can masquerade
+// as a complete snapshot. Unknown fields are stripped by logd_rows().
+export function classifier_input(raw, lines) {
+	if (type(raw) != 'string' || length(raw) > MAX_BYTES || index(raw, chr(0)) >= 0)
+		return null;
+	let reply;
+	try { reply = json(raw); } catch (e) { return null; }
+	const rows = logd_rows(reply, lines);
+	if (rows === null)
+		return null;
+	const encoded = [];
+	let size = 0;
+	for (let row in rows) {
+		const next = sprintf('%J\n', row);
+		if (size + length(next) > MAX_BYTES)
+			return null;
+		size += length(next);
+		push(encoded, next);
+	}
+	return join('', encoded);
+};
+
+// The classifier is trusted generated code. Accept only its success envelope.
+export function classifier_reply(raw, expected) {
+	if (type(raw) != 'string' || length(raw) > MAX_BYTES || index(raw, chr(0)) >= 0 ||
+	    type(expected) != 'int' || expected < 0 || expected > MAX_LINES)
+		return null;
+	let reply;
+	try { reply = json(raw); } catch (e) { return null; }
+	if (type(reply) != 'object' || 'error' in reply || type(reply.log) != 'array' || length(reply.log) > expected ||
+	    type(reply.messages_received) != 'int' || reply.messages_received < length(reply.log) ||
+	    reply.messages_received != expected || ('summary' in reply && type(reply.summary) != 'object'))
+		return null;
+	return raw;
+};
