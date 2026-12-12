@@ -65,6 +65,25 @@ heading anchors against a GitHub-style slugger.
 The criteria for deciding what to test and which environment to use are in
 [`test-approach.md`](test-approach.md).
 
+### RPC contract tests
+
+`npm run test:rpc-contract` runs the host contract suite against the shipped
+shell plugin. It checks the method signatures, the package ACL, and typed
+`rules` replies using controlled UCI and nft fixtures.
+
+To run the same cases against another implementation, use
+`npm run test:rpc-contract -- /path/to/adapter [args...]`. The runner appends
+`list` or `call rules` to the command, passes an empty JSON object on stdin,
+and expects exit status zero with one JSON reply on stdout. The `rules` cases
+put `uci -q show firewall` and `nft list ruleset` stubs first on `PATH`.
+Adapters with native dependencies can read fixture files from
+`FWLIVE_RPC_TEST_UCI_SHOW` and `FWLIVE_RPC_TEST_NFT_RULESET`, with
+`FWLIVE_RPC_TEST_NFT_STATUS` giving the dump exit status. A failing dump can
+include partial output.
+
+The suite checks the source ACL and host replies. Live rpcd registration,
+session ACL enforcement, and device behavior require the QEMU checks.
+
 ## Native configured-file integration
 
 The optional host test follows an OpenWrt 24.10 configured file through the
