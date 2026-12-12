@@ -78,6 +78,17 @@ export function logd_rows(reply, lines) {
 	return rows;
 };
 
+// Preserve received order. Validate every row before invoking the classifier.
+export function select_rows(reply, lines, matches) {
+	const rows = logd_rows(reply, lines);
+	if (rows === null)
+		return null;
+	return {
+		messages_received: length(rows),
+		log: filter(rows, (row) => matches(row.msg))
+	};
+};
+
 const MAX_BYTES = 4 * 1024 * 1024;
 
 // Read one byte beyond the budget to distinguish exact-cap input from a

@@ -3,15 +3,21 @@
 # Run only inside a throwaway, isolated, single-user OpenWrt QEMU guest.
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
+case "${2:-}" in
+	''|--parallel) measure='' ;;
+	--measure) measure=count ;;
+	--measure-full|--soak) measure=sample ;;
+	*) exit 2 ;;
+esac
 [ "$(id -u)" = 0 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 [ "$PWD" = /tmp/fw1502 ]
 umask 077
 plugin=/usr/share/rpcd/ucode/fw1502
-module=/usr/share/ucode/fw1502_contract.uc
+modules=/usr/share/ucode/fw1502
 acl=/usr/share/rpcd/acl.d/fw1502.json
-for file in "$plugin" "$module" "$acl"; do
+for file in "$plugin" "$modules" "$acl"; do
 	[ ! -e "$file" ] && [ ! -L "$file" ] || exit 1
 done
 changes=$(uci changes rpcd)
@@ -24,6 +30,7 @@ work=$(mktemp -d /tmp/fw1502.XXXXXX)
 cp -p /etc/config/rpcd "$work/original"
 before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
 owned=''
+created=0
 cleanup() {
 	result=$?
 	trap - EXIT
@@ -32,6 +39,7 @@ cleanup() {
 	uci revert rpcd || failed=1
 	cp -p "$work/original" /etc/config/rpcd || failed=1
 	for file in $owned; do rm "$file" || failed=1; done
+	if [ "$created" = 1 ]; then rmdir "$modules" || failed=1; fi
 	/etc/init.d/rpcd restart || failed=1
 	sleep 2
 	after=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json) || failed=1
@@ -42,7 +50,9 @@ cleanup() {
 	echo "$objects" | grep -qx session || failed=1
 	echo "$objects" | grep -qx fwlive || failed=1
 	if echo "$objects" | grep -qx fw1502; then failed=1; fi
-	if [ -f "$work/request" ]; then rm "$work/request" || failed=1; fi
+	for file in "$work/request" "$work"/status.*; do
+		if [ -f "$file" ]; then rm "$file" || failed=1; fi
+	done
 	if [ "$failed" != 0 ]; then
 		echo "Cleanup failed. Original rpcd config retained at $work/original. Discard the guest." >&2
 		exit 1
@@ -59,10 +69,14 @@ install_file() {
 	owned="$owned $1"
 	cat > "$1"
 }
-install_file "$module" <poll-contract.uc
+mkdir "$modules"
+created=1
+for file in poll-contract.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
+	install_file "$modules/$file" <"$file"
+done
 install_file "$plugin" <count.uc
 install_file "$acl" <<'JSON'
-{"fw1502":{"description":"Disposable count probe","read":{"ubus":{"fw1502":["count"]}}}}
+{"fw1502":{"description":"Disposable poll probe","read":{"ubus":{"fw1502":["count","sample"]}}}}
 JSON
 password=$(cat /proc/sys/kernel/random/uuid)
 hash=$(uhttpd -m "$password")
@@ -79,10 +93,44 @@ uci commit rpcd
 /etc/init.d/rpcd restart
 sleep 2
 ubus list fw1502 | grep -qx fw1502
-logger -t fw1502 'guest count test'
-rpc() {
+prepare_request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$1" "$2" "$3" "$4" >"$work/request"
+}
+fetch() {
 	uclient-fetch -T 5 -q -O - --header='Content-Type: application/json' --post-file="$work/request" http://127.0.0.1/ubus
+}
+rpc() {
+	prepare_request "$@"
+	fetch
+}
+# All clients read the same immutable request. Only a status word is saved.
+parallel_samples() {
+	pids=''
+	for n in 1 2 3 4 5 6 7 8; do
+		(
+			response=$(fetch) || exit 1
+			printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both parallel
+		) >"$work/status.$n" &
+		pids="$pids $!"
+	done
+	failed=0
+	for job in $pids; do wait "$job" || failed=1; done
+	[ "$failed" = 0 ] || return 1
+	awk '/^match$/ { ok++ } /^busy$/ { busy++ }
+		END {
+			if (!ok || ok + busy != 8) exit 1
+			printf "PASS concurrent requests: %d matched, %d busy\n", ok, busy
+		}' "$work"/status.*
+}
+report_memory() {
+	[ "$(pidof rpcd)" = "$daemon" ] || return 1
+	awk -v calls="$1" '
+		/^VmRSS:/ { rss=$2 }
+		/^VmHWM:/ { peak=$2 }
+		END {
+			if (!rss || !peak) exit 1
+			printf "calls=%d rss_kib=%d peak_kib=%d\n", calls, rss, peak
+		}' "/proc/$daemon/status"
 }
 for role in neither app logs both writer; do
 	echo "Checking $role"
@@ -90,7 +138,45 @@ for role in neither app logs both writer; do
 	printf '%s' "$login" | ucode -S verify.uc "$role" login
 	sid=$(printf '%s' "$login" | jsonfilter -e '@.result[1].ubus_rpc_session')
 	[ "${#sid}" = 32 ]
-	out=$(rpc "$sid" fw1502 count '{}')
-	printf '%s' "$out" | ucode -S verify.uc "$role" count
-	echo "PASS $role and WAN scope"
+	expected=null
+	if [ "$role" = both ]; then
+		pairs=1
+		if [ -n "$measure" ]; then pairs=25; fi
+		while [ "$pairs" -gt 0 ]; do
+			logger -t fw1502 'guest count test'
+			logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+			pairs=$((pairs - 1))
+		done
+		# Use an idle guest. A changing log window fails this comparison.
+		expected=$(ubus call log read '{"lines":50,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
+	fi
+	for method in count sample; do
+		prepare_request "$sid" fw1502 "$method" '{}'
+		calls=1
+		if [ "$role" = both ] && [ "$measure" = "$method" ]; then
+			calls=100
+			if [ "${2:-}" = --soak ]; then calls=500; fi
+			daemon=$(pidof rpcd)
+			report_memory 0
+		fi
+		i=0
+		while [ "$i" -lt "$calls" ]; do
+			response=$(fetch)
+			if [ "$method" = sample ]; then
+				printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc "$role" sample
+			else
+				printf '%s' "$response" | ucode -S verify.uc "$role" count
+			fi
+			i=$((i + 1))
+			if [ "$calls" -gt 1 ]; then
+				case "$i" in 1|10|50|100|200|300|400|500) report_memory "$i" ;; esac
+			fi
+		done
+	done
+	if [ "$role" = both ] && [ "${2:-}" = --parallel ]; then
+		parallel_samples
+		response=$(fetch)
+		printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc "$role" sample
+	fi
+	echo "PASS $role count, sample and WAN scope"
 done

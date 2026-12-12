@@ -36,11 +36,16 @@ classifier output.
 The host drivers apply the byte cap incrementally to stdin before parsing.
 The reader requests at most 4 KiB at once and checks at most one byte beyond
 the cap. The fixture covers exact-cap input, over-limit input and read failure.
-The installed transport still needs a bounded read and a deadline.
+The native ubus probe still needs an input byte limit before decoding.
 
 The host contract passes five fixture batches through the typed seam and the
 same generated classifier as the shell, then compares complete JSON replies,
 including row order, message content and summary verdict counts.
+
+The same test separately compares the native selector with the shipped AWK
+decisions for all five fixtures (2,034 rows). It checks ordered row contents
+and received counts, then compares full replies with summaries on. A mixed valid
+and invalid batch must fail before any classifier call.
 
 ### Adaptive recovery on a host
 
@@ -58,11 +63,10 @@ including shed flags and the return to the requested cap. A separate
 ucode-lane test verifies that rejecting a mixed malformed batch does not
 clear hot shedding.
 
-Native adaptive state and timing, real logd fault injection, admission,
-device resource measurements and installed authorization remain open
-before packaging.
+Native adaptive state and timing, real logd fault injection and testing
+under forwarding load remain open before packaging.
 
-Run with ucode, its fs module, jq and awk:
+Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
 
 ```sh
 experiments/ucode-rpcd-poll/test-contract.sh
@@ -75,9 +79,9 @@ awk lane of `scripts/fwlive-test.sh`. The latter also needs the 25.12 host
 jshn installation. For a separate module directory, pass a quoted search
 pattern such as `UCODE_MODULE_DIR='/path/to/modules/*.so'` to ucode.
 
-The authorization callback still needs the installed handler and log transport.
-The experiment leaves adaptive sampling, timeout supervision and legacy file
-and CGI paths for later stages.
+The disposable guest probe below exercises a temporary native handler.
+The packaged handler, adaptive sampling and legacy file and CGI paths
+remain separate work.
 
 ## Role contract and installed verification still required
 
@@ -186,37 +190,181 @@ reported high-water mark, not a sum of simultaneous process footprints.
 This measures CLI processes and pipes with file input. Installed rpcd,
 live logd, forwarding under load and low-power hardware remain unmeasured.
 
-## Installed count probe on 25.12.5
+## Installed poll probe on 25.12.5
 
 Use a disposable, isolated, single-user Q35 x86/64 OpenWrt 25.12.5 guest with
 stock LuCI, rpcd-mod-ucode and the 0.1.61-r2 package installed. This test
 temporarily changes rpcd logins and restarts rpcd twice. Use a fresh guest
 with no active users. Discard the overlay if cleanup is interrupted.
 
+The host bundle script requires Node.js and tar. It exports the current
+`CLASSIFY_SPEC` from core and includes the existing native classifier.
 From this directory, with `guest` set to the guest SSH alias, run
 
 ```sh
-tar cf - poll-contract.uc -C guest count.uc verify.uc roles.sh |
+sh guest/bundle.sh |
 	ssh "$guest" 'mkdir -m 700 /tmp/fw1502 && cd /tmp/fw1502 && tar xf - && sh roles.sh --disposable-qemu'
 ```
 
-Each login receives only the test endpoint plus its selected existing
-roles. The script checks the grants returned by the normal HTTP login.
-It verifies both WAN write permissions without invoking a mutation.
-Only the account with both fwlive read and stock System Log read received
-a count of 1 to 50 typed logd rows before classification. Neither role, either alone and an app writer
-without System Log all received an explicit application denial. The test
-ACL grants only `fw1502.count`. No package ACL is modified.
+The disposable ACL grants access to `fw1502.count` and `fw1502.sample`.
+Each account also receives its selected existing roles. No package ACL
+changes. The script checks grants returned by normal HTTP login, including
+both WAN permissions without invoking a mutation. Both methods require
+two affirmative permission checks on the same uhttpd session before
+reading the most recent 50 rows. It defers each check so rpcd can answer
+requests to its own session service. Only the account with both app read
+and stock System Log read received data. Neither, either alone, and an
+app writer without System Log read all received explicit denials.
 
-The native method derives both checks from the same uhttpd session.
-A synchronous call back into rpcd stalled in an initial run. Deferring
-the two checks in order let the daemon answer its own session requests.
-Only two affirmative answers lead to a fixed-size logd request. The
-method validates the typed rows and returns their count, never their contents.
-The HTTP client uses a five-second timeout. Cleanup verified the original
-rpcd, firewall and app ACL hashes and removal of the temporary object.
+The count method returns only the total and selected row counts. The sample
+method returns ordered, projected firewall rows, received count and a
+summary for a nonempty selection. It validates the whole batch first. If
+the ucode JSON payload exceeds 65,536 bytes, the caller gets an error
+without partial rows. This budget excludes the JSON-RPC envelope and
+does not bound the incoming ubus buffer before decoding. Host tests cover
+the exact byte limit and one byte over.
 
-This verifies an installed probe, not a packaged poll replacement. It relies
-on the guest's local ubus trust boundary. It does not cover legacy file/CGI
-sources, classifier output, concurrent requests, cancellation or an encoded
-transport byte limit before ubus decodes data.
+The harness emits a firewall event and an unrelated message. It compares
+the complete parsed sample with the installed shell filter on an adjacent
+logd read. Use an idle guest because a changing log window can cause a
+mismatch. No log messages are printed by the harness. After each run it
+checks rpcd, firewall and application ACL hashes and removal of the
+temporary object.
+
+### Concurrent requests and recovery
+
+Both methods share two slots. The ubus connection requests one second
+per deferred operation and the HTTP client times out after five seconds.
+Neither setting proves immediate cancellation when a caller disconnects.
+The host dispatcher test holds two requests, rejects a third before any
+further bus work, and completes the first pair in reverse order. It also
+checks slot recovery after denial, callback errors, synchronous completion,
+duplicate callbacks and a caller going away. The same deterministic test
+passed on guest ucode.
+
+Append `--parallel` after `--disposable-qemu` to launch eight authorized
+clients against the same sample and check a subsequent serial request.
+The harness requires at least one matching reply and accepts only exact
+matches or explicit busy replies. Scheduling determines how many overlap.
+Two guest runs returned five matches and three busy replies, then four
+matches and four busy replies. The next serial request succeeded each time.
+
+This temporary fixed-window probe relies on the local ubus trust boundary.
+It does not replace the shipped method. Legacy sources, adaptive limits,
+transport bounds and cancellation still require work.
+
+### Selection cost without summaries
+
+On a disposable 25.12.5 x86/64 Q35 guest with two vCPUs and 512 MiB RAM,
+ten paired CLI runs of logread-2000.json selected 1,250 of 2,000 rows.
+The final parsed replies matched after sorting object keys. Each pair ran
+the installed filter first and then the native test driver. Both read the
+same file and wrote JSON to separate files on tmpfs.
+
+| Path | Median / max wall ms | Median user + system ms | Max reported RSS KiB |
+| --- | ---: | ---: | ---: |
+| Installed filter, summaries off | 940 / 950 | 925 | 3452 |
+| Native selection, summaries off | 110 / 110 | 110 | 5600 |
+
+To repeat, copy the fixture, test-native.uc, poll-contract.uc and classifier.uc
+with their repository paths intact. Use the spec.json from the guest bundle.
+From the copied tree root in the guest, repeat the following pair ten times.
+
+```sh
+export LC_ALL=C FWLIVE_SUMMARY=0
+input=tests/fixtures/logread-2000.json
+time -f '%e %U %S %M' /usr/libexec/fwlive-log-filter.sh <"$input" >shell.json
+time -f '%e %U %S %M' ucode -S experiments/ucode-rpcd-poll/test-native.uc /tmp/fw1502/spec.json <"$input" >native.json
+```
+
+The native driver includes classifier setup and assertion checks. BusyBox
+time reports to 10 ms and its RSS figure does not sum parallel processes.
+This is a different comparison from the earlier summary-enabled pipeline.
+It excludes logd IPC, HTTP, adaptive state and concurrent load.
+
+### Native summary parity and cost
+
+The host driver uses the classifier's optional observer to collect the first
+action, normalized source (or destination) and rule label only for accepted
+rows. It builds the top three of each category with the same tie order,
+label collision rules and compact 1,024-byte summary limit as the generated
+AWK filter. The observer is scoped to one sample. The count method continues to return only counts. The sample method
+builds a fresh summary for each request.
+
+Run `test-contract.sh` with the prerequisites above and Node.js. It checks
+the five ordered fixture replies with summaries enabled and disabled.
+`test-summaries.js` adds 13 differential cases including labels that still
+collide after shortening, UTF-8 boundaries and the exact 1,024 / 1,025-byte
+transition. The limit is measured in the compact shell encoding. The ucode
+test driver's pretty-printed JSON can use more whitespace.
+
+On a fresh guest of the same configuration, repeat the selection timing
+procedure above with `FWLIVE_SUMMARY=1` and the native command below.
+Copy `summary.uc` alongside `test-native.uc`. Alternate which lane runs
+first in each pair.
+
+```sh
+time -f '%e %U %S %M' ucode -S -- experiments/ucode-rpcd-poll/test-native.uc /tmp/fw1502/spec.json --summary <"$input" >native.json
+```
+
+| 2,000 rows, ten runs each | Median / max wall ms | Median user + system ms | Max reported RSS KiB |
+| --- | ---: | ---: | ---: |
+| Installed shell with summaries | 1140 / 1160 | 1130 | 3452 |
+| Native selection and summaries | 140 / 140 | 135 | 5548 |
+
+Both produced identical parsed replies with 1,250 selected rows. In a
+separate diagnostic run, reading the fixture alone peaked at 1,532 KiB,
+and decoding the whole JSON object already reached 5,472 KiB. Reusing
+validated objects instead of copying rows did not lower peak RSS in three
+trials, so the explicit field projection remains. These numbers characterize
+file-based CLI decoding. The installed probe receives a decoded ubus reply
+and requires its own memory measurement.
+
+### Installed count probe memory
+
+On the disposable guest, add `--measure` after `--disposable-qemu` to
+emit 25 pairs of sample messages and repeat the authorized count request
+100 times. The harness verifies every reply, checks that rpcd kept the same
+PID, and samples its VmRSS and VmHWM before the first authorized call and
+after calls 1, 10, 50 and 100. Other roles still exercise one denial each.
+
+In the earlier count-only experiment at 11541fcb62, three runs per lane
+on the 25.12.5 guest compared two versions. The control used the original
+`count.uc` and `verify.uc` from 67b5cc1619 in the same bundle. The native
+lane used the classifier-enabled versions. Each run restarted rpcd, verified
+the five roles and checked cleanup. Run order was control, native, native,
+control, control, native.
+
+| rpcd memory in KiB | Median RSS before | Median RSS at call 100 | Highest VmHWM |
+| --- | ---: | ---: | ---: |
+| Count only | 2004 | 2012 | 2012 |
+| Count and classify | 2244 | 2280 | 2292 |
+
+RSS was unchanged at calls 10, 50 and 100 within each run. The 268 KiB
+difference between final medians includes loading the classifier. This is
+a short serial test of a 50-row window. Neither lane returns messages or
+summaries. It does not characterize sustained growth or peak memory under
+concurrency.
+
+### Installed sample memory
+
+Use `--measure-full` instead of `--measure` to repeat the classified
+sample 100 times, or `--soak` for 500 calls. Each mode seeds the 50-row
+window with 25 message pairs on an idle guest. The script verifies a
+count response before measuring the full replies, compares every sample
+with the same shell reference, and checks the rpcd PID when reading memory.
+
+Across three 100-call trials the median rpcd RSS rose from 2,304 KiB
+before the first sample to 2,400 KiB after 100. The highest observed
+VmHWM was 2,508 KiB. In the 500-call repeat, RSS was 2,400 KiB at each
+100-call checkpoint from 100 through 500. All five roles and cleanup checks
+passed. This measures serial, fixed-window calls on x86/64. It does not
+establish memory use under sustained concurrency or on a low-memory router.
+
+A second configuration used one vCPU and 128 MiB of RAM. The EFI stub
+could not decompress the kernel at this size. QEMU booted the same image's
+`/boot/vmlinuz` directly with its existing root partition. All five roles
+and cleanup checks passed in both modes. Four of eight parallel clients
+matched and four received busy replies, followed by a successful serial
+call. In the 100-sample run rpcd RSS went from 2,300 to 2,396 KiB and
+VmHWM reached 2,432 KiB. This is a constrained x86 VM, not router evidence.

@@ -15,15 +15,27 @@ classify=( env LC_ALL=C awk -v MODE=json_reply -v SUMMARY=1 -f "$classifier" )
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
+
+"${ucode[@]}" -S "$here/test-dispatch.uc"
+"${ucode[@]}" -S "$here/test-render.uc" "$work/spec.json"
+
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" > "$work/reply"
 	"${ucode[@]}" -S "$here/test-reply.uc" "$(jq '.log | length' "$fixtures/$fixture")" < "$work/reply" | jq -S . > "$work/prototype"
 	jq -c '.log[]' "$fixtures/$fixture" | "${classify[@]}" | jq -S . > "$work/baseline"
 	diff -u "$work/baseline" "$work/prototype"
+	"${ucode[@]}" -S "$here/test-native.uc" "$work/spec.json" < "$fixtures/$fixture" | jq -S . > "$work/native"
+	jq -S 'del(.summary)' "$work/baseline" > "$work/selected"
+	diff -u "$work/selected" "$work/native"
+	"${ucode[@]}" -S -- "$here/test-native.uc" "$work/spec.json" --summary < "$fixtures/$fixture" | jq -S . > "$work/summary"
+	diff -u "$work/baseline" "$work/summary"
 	if [[ "$fixture" == logread-2000.json ]]; then
 		jq -e '.messages_received == 2000 and (.log | length) > 0 and (.log | length) < 2000' "$work/prototype" >/dev/null
 	fi
 done
+
+"${NODE:-node}" "$here/test-summaries.js" "${ucode[@]}"
 
 # The nested fields are deliberately shaped like real firewall messages. Only
 # each row's typed top-level msg may influence the generated classifier.
