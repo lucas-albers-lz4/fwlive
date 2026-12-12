@@ -1,5 +1,7 @@
 # fwlive ucode migration prototype
 
+See the [read-only prototype recommendation](prototype-decision.md) for the method decisions, guest evidence and remaining package checks.
+
 The first target is the OpenWrt 25.12.5 x86/64 and LuCI combination used for the v0.1.61 upstream snapshot. These experiments are outside the shipped package. Run them on a disposable guest.
 
 ## Stages and acceptance checks
