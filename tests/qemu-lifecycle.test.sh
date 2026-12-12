@@ -63,27 +63,49 @@ empty="$(env FWLIVE_OPKG_KEY_URL='https://example.com/k' printf '%s' "${FWLIVE_O
 got="$(env FWLIVE_OPKG_KEY_URL='https://example.com/k' sh -c 'printf %s "$FWLIVE_OPKG_KEY_URL"')"
 [[ "$got" == 'https://example.com/k' ]] || fail "env sh -c must expand after set (got $got)"
 
+# Argument-only probes must never signal a host guest, even if the runner's
+# fallback control flow changes. Real-process tests below use the real tools.
+mkdir "$TMP/no-guest"
+cat >"$TMP/no-guest/pgrep" <<'EOF'
+#!/bin/sh
+: >"$FWLIVE_TEST_PGREP_MARKER"
+exit 1
+EOF
+cat >"$TMP/no-guest/pkill" <<'EOF'
+#!/bin/sh
+: >"$FWLIVE_TEST_PKILL_MARKER"
+exit 1
+EOF
+chmod +x "$TMP/no-guest/pgrep" "$TMP/no-guest/pkill"
+argument_probe() {
+	PATH="$TMP/no-guest:$PATH" FWLIVE_TEST_PGREP_MARKER="$TMP/pgrep-called" \
+		FWLIVE_TEST_PKILL_MARKER="$TMP/pkill-called" OWRT_QEMU_PIDFILE="$TMP/missing.pid" \
+		"$X86" "$@"
+}
+
 # --stop with no pidfile is success (nothing to kill).
-out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --stop 2>&1)"
+out="$(argument_probe --stop 2>&1)"
 [[ "$out" == *"No x86 QEMU pid file"* ]] || fail "x86 --stop without pidfile: $out"
 [[ "$out" == *"--force"* ]] || fail "x86 --stop must mention --force"
 
-out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --force --stop 2>&1)"
-[[ "$out" == *"No x86 QEMU"* ]] || fail "x86 --force --stop must take the stop path: $out"
+out="$(argument_probe --force --stop 2>&1)"
+[[ "$out" == *"No x86 QEMU instance was running."* ]] || fail "x86 --force --stop must take the stop path: $out"
+[[ -f "$TMP/pgrep-called" ]] || fail "x86 --force --stop did not check for a guest"
 
 set +e
-out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --stop --force extra 2>&1)"
+out="$(argument_probe --stop --force extra 2>&1)"
 extra_rc=$?
 set -e
 [[ "$extra_rc" -ne 0 ]] || fail "--stop --force extra must fail"
 [[ "$out" == *"unknown arg: extra"* ]] || fail "extra arg must be named ($out)"
 
 set +e
-out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --force 2>&1)"
+out="$(argument_probe --force 2>&1)"
 force_only_rc=$?
 set -e
 [[ "$force_only_rc" -ne 0 ]] || fail "--force without --stop must fail"
 [[ "$out" == *"--force requires --stop"* ]] || fail "--force alone must require --stop ($out)"
+[[ ! -e "$TMP/pkill-called" ]] || fail "argument-only probes must not invoke pkill"
 
 # Live pidfile whose cmdline matches the pattern: stop kills that PID only.
 sleep 60 &
