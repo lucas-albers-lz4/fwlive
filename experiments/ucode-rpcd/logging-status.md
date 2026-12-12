@@ -39,6 +39,31 @@ The two replies matched on the guest's existing configuration, including
 `@zone[1]`, candidates `["lan","wan"]`, and `ready:true`. The ucode worker
 ran standalone. The existing rpcd registration served the shell response.
 
+### Installed RPC source overlay
+
+On the same OpenWrt 25.12.5 x86/64 guest (`r33051-f5dae5ece4`), temporarily
+replacing only the installed executable's `logging_status` branch with a
+fixed exec of the native worker preserved all six `fwlive` method
+signatures. The direct ubus status reply matched all ten stock fields.
+The guest ran `luci-app-fwlive-0.1.61-r1` and ucode with its fs and UCI modules
+at `2026.01.16~85922056-r2`.
+
+The repository's `scripts/qemu-acl-session-smoke.sh` passed through uhttpd
+with the temporary source overlay. The fwlive-only session could call
+`logging_status` and was denied raw `log.read`. The session without either
+grant was denied `logging_status`. Poll allowed the session with both grants,
+returned an app denial with the fwlive grant alone, and was denied at the
+HTTP boundary with the log grant alone or neither grant. The unchanged WAN
+write methods were exercised by the script. Its checks establish HTTP method
+access, while the direct comparison covers the status response.
+
+The smoke restored the rpcd configuration, but its writer cleanup left the
+WAN log option disabled. The pre-test firewall bytes were recovered and
+verified against their saved SHA-256, then restored and reloaded. The
+original plugin bytes and mode, original ACL and configuration hashes,
+staged-change checks, direct status and six method signatures were verified
+after cleanup. This run used a source overlay on the release APK.
+
 Procfs reads have per-file byte limits. An oversized logger selector counts
 as unavailable, an oversized IPv6 inventory requires the IPv6 logger, and
 an oversized hardware probe yields the existing unknown-device default of
