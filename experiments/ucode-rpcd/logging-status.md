@@ -119,6 +119,16 @@ and mask. The guest was restored to r1 with matching firewall, rpcd, ACL
 and executable hashes, its original marker, and no staged firewall or
 rpcd changes.
 
+With a temporary effective firewall override on the same installed APK,
+a 262,144-byte input returned the WAN and `ready:true`. At 262,145 bytes
+the ubus reply reported no WAN and `ready:false` while still reporting the
+independent logger diagnostics. The override was removed without editing
+the committed firewall config or restarting the firewall.
+
+Five serial stock-config ubus calls took 0–10 ms at 10 ms timer resolution
+on the two-vCPU guest (488,120 KiB of RAM, 2,548-byte firewall config).
+These measurements describe ubus round-trip wall time.
+
 ### Review follow-up
 
 The oversized procfs defaults and the broader native CPU-line pattern
