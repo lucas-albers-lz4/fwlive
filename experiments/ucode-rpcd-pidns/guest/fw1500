@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+case "$1" in
+	list) echo '{"nft":{},"dns":{},"ok":{},"long":{},"rules":{}}'; exit 0 ;;
+	call) ;;
+	*) exit 1 ;;
+esac
+cd /tmp/fw1500
+case "$2" in
+	nft|dns|ok|long|rules) ;;
+	*) exit 1 ;;
+esac
+
+# The open descriptor keeps the slot locked across exec.
+exec 9>first
+if ! flock -n 9; then
+	exec 9>second
+	flock -n 9 || { echo '{"busy":true}'; exit 0; }
+fi
+exec "./reader-$2"
