@@ -6,7 +6,7 @@ const MAX_MESSAGE_BYTES = 1024;
 
 export function authorize_poll(sid, check_access) {
 	if (type(sid) != 'string' || length(sid) != 32 ||
-	    !match(sid, /^[a-f0-9]+$/) || sid == '00000000000000000000000000000000')
+	    index(sid, chr(0)) >= 0 || !match(sid, /^[a-f0-9]+$/) || sid == '00000000000000000000000000000000')
 		return 'poll_access_denied';
 
 	try {
@@ -33,7 +33,7 @@ export function poll_lines(addresses) {
 	const first = type(addresses) == 'array' ? addresses[0] : null;
 	if (type(first) == 'int')
 		return first > 0 ? min(first, MAX_LINES) : DEFAULT_LINES;
-	if (type(first) != 'string' || !match(first, /^[0-9]+$/))
+	if (type(first) != 'string' || index(first, chr(0)) >= 0 || !match(first, /^[0-9]+$/))
 		return DEFAULT_LINES;
 
 	const digits = replace(first, /^0+/, '');

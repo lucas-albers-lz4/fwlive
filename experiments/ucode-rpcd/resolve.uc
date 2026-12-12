@@ -4,6 +4,7 @@
 
 const MAX_LOOKUPS = 32;
 const MAX_NAME_BYTES = 253;
+const MAX_LOOKUP_OUTPUT_BYTES = 64 * 1024;
 const LOOKUP_BUDGET_CS = 500;
 
 function is_ipv4(address) {
@@ -64,7 +65,7 @@ function is_address(address) {
 }
 
 function parse_name(output) {
-	if (type(output) != 'string')
+	if (type(output) != 'string' || length(output) > MAX_LOOKUP_OUTPUT_BYTES || index(output, chr(0)) >= 0)
 		return '';
 
 	let in_answer = false;

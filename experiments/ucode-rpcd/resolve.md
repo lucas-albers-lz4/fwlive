@@ -19,8 +19,9 @@ transport must canonicalize the accepted decimal IPv4 octets as needed,
 including those in IPv6 tails, or use a reverse-only resolver API that accepts
 the parsed numeric address. Raw callback tokens can contain leading zeroes
 because those are accepted by the shell baseline. The transport also owns
-output capture, process deadlines, descendant cleanup, and reading adaptive
-state. The worker makes no queries or state changes itself.
+bounded output capture, process deadlines, descendant cleanup, and reading
+adaptive state. The worker rejects callback output over 64 KiB or containing
+a NUL before parsing it. The worker makes no queries or state changes itself.
 
 Run the paired worker and shell checks on Linux with Node.js, BusyBox, and the
 matched host jshn binary and shell library for 25.12. The repository helper

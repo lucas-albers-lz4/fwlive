@@ -149,7 +149,18 @@ test('five-second admission limit lets the in-flight lookup finish', t => {
 	const lookups = { '192.0.2.1': 'name = first.\n', '192.0.2.2': 'name = second.\n' };
 	const names = { '192.0.2.1': 'first', '192.0.2.2': 'second' };
 	parity(t, fixture({ addresses }, { lookups, lookup_cs: 250 }), { names, truncated: true }, addresses.slice(0, 2));
-	parity(t, fixture({ addresses: addresses.slice(0, 2) }, { lookups, lookup_cs: 250 }), { names }, addresses.slice(0, 2));
+	parity(t, fixture({ addresses: addresses.slice(0, 2) }, { lookups, lookup_cs: 251 }), { names }, addresses.slice(0, 2));
+});
+
+test('worker drops replies with oversized or binary resolver output', () => {
+	const addresses = ['192.0.2.1', '192.0.2.2'];
+	const lookups = {
+		'192.0.2.1': 'name = early.example.\n' + 'x'.repeat(65536),
+		'192.0.2.2': 'name = invalid.example.\0trailer\n'
+	};
+	assert.deepEqual(runWorker(fixture({ addresses }, { lookups })), {
+		reply: { names: { '192.0.2.1': '', '192.0.2.2': '' } }, queries: addresses
+	});
 });
 
 test('empty and invalid requests remain typed and hot state sheds before validation', t => {

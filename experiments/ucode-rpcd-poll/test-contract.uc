@@ -14,11 +14,11 @@ for (let test in [
 	[['-1'], 50], [['0'], 50], [['000'], 50], [['000120'], 120],
 	[['008'], 8], [['2000'], 2000], [['2001'], 2000], [[900000], 2000],
 	[['99999999999999999999999999999999'], 2000], [['１２'], 50],
-	[['1e2'], 50], [['1\n'], 50], [[' 1'], 50], [['1', '999'], 1]
+	[['1e2'], 50], [['20' + chr(0) + '0'], 50], [['1\n'], 50], [[' 1'], 50], [['1', '999'], 1]
 ])
 	assert(poll_lines(test[0]) === test[1], 'line clamp');
 
-for (let invalid_sid in [null, 10, '', substr(sid, 1), uc(sid), '00000000000000000000000000000000']) {
+for (let invalid_sid in [null, 10, '', substr(sid, 1), 'a' + chr(0) + substr(sid, 2), uc(sid), '00000000000000000000000000000000']) {
 	assert(authorize_poll(invalid_sid, () => die('invalid session reached access lookup')) ==
 	       'poll_access_denied', 'invalid session');
 }
