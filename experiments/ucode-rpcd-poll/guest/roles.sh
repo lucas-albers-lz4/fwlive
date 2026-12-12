@@ -153,8 +153,8 @@ report_memory() {
 		}' "/proc/$daemon/status"
 }
 logd_outage() {
-	# Run only after a successful authorized sample. Keep its request file
-	# and login throughout. Stopping logd discards this VM's log buffer.
+	# Run only after a successful authorized sample. Pin the sample call
+	# explicitly and keep the same login throughout. Stopping logd discards this VM's log buffer.
 	daemon=$(pidof rpcd)
 	ubus -t 1 call log read '{"lines":1,"stream":false}' >/dev/null
 	restore_log=1
@@ -240,6 +240,7 @@ for role in neither app logs both writer; do
 		done
 	done
 	if [ "$role" = both ] && [ "${2:-}" = --logd-outage ]; then
+		prepare_request "$sid" fw1502 sample '{}'
 		logd_outage
 	fi
 	if [ "$role" = both ] && [ "${2:-}" = --parallel ]; then
