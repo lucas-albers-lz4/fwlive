@@ -428,6 +428,9 @@ bash tests/fwlive-generation-limit.test.sh
 echo "== fwlive rules map (nft) ==" >&2
 "$NODE" tests/fwlive-rules-map.test.js
 
+echo "== fwlive RPC contract ==" >&2
+"$NODE" tests/fwlive-rpc-contract.test.js
+
 echo "== fwlive linkcheck classifier ==" >&2
 python3 tests/fwlive-linkcheck-classify.test.py
 echo "== fwlive linkcheck same-file anchor (#942) ==" >&2

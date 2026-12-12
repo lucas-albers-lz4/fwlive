@@ -10,6 +10,7 @@
     "test:ci": "bash tests/install-host-jshn.test.sh && ./scripts/fwlive-test.sh && npm run test:view",
     "bench:parser": "node tests/fwlive-parser-bench.js",
     "test:links": "./scripts/fwlive-linkcheck.sh",
+    "test:rpc-contract": "node tests/fwlive-rpc-contract.test.js",
     "test:ui": "node scripts/capture-fwlive-screenshots.mjs",
     "test:view": "node tests/fwlive-view-smoke.mjs",
     "lint:js": "eslint \"openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/**/*.js\" \"openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js\" \"core/**/*.js\"",
