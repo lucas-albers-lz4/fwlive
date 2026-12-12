@@ -1,61 +1,118 @@
-# Isolated rpcd ucode registration experiment
+# fwlive ucode migration prototype
 
-This is an opt-in guest-only fixture, not a package or migration. It registers
-`fwlive_ucode_prototype.rules` alongside the unchanged shipped `fwlive` object.
-It uses a distinct rpcd exec object as an asynchronous process supervisor:
-rpcd's `ubus.defer()` callback is supported by the rpcd source pinned by
-OpenWrt 25.12.5; that version also includes `request.defer()`. The wrapper allows at most two outstanding
-calls and forwards no input or credentials. The worker object has no web ACL.
+The first target is the OpenWrt 25.12.5 x86/64 and LuCI combination used for the v0.1.61 upstream snapshot. These experiments are outside the shipped package. Run them on a disposable guest.
 
-The fixed `/usr/libexec/fwlive-ucode-prototype-rules` executable must accept no
-arguments, read no stdin, return one JSON object on stdout, bound its own work
-and output, and exit nonzero on failure. This fixture does not include that
-worker. The rpcd exec timeout is the final process deadline; verify the actual
-configured rpcd timeout and child termination on the guest. This is not proof
-of descendant cleanup, restart cleanup, session authorization, ACL separation,
-production readiness, or result equivalence. Do not expose the experiment to
-untrusted clients.
+## Stages and acceptance checks
 
-## Disposable guest procedure
+| Stage | Scope | Evidence required before a package change |
+| --- | --- | --- |
+| RPC contract | Capture the shell object signatures, read and write grants, rule labels and targets, and response limits. | Run the same case files against every candidate. Verify registration and session grants through the installed HTTP endpoint. |
+| Rules | Build labels, suffix targets and fold evidence in a ucode worker, then call it through a native rpcd object. | Compare structured replies and limits. Under concurrent calls, verify that other rpcd methods respond. Observe timed-out workers, restart cleanup, and default and larger rulesets. |
+| Poll and DNS | Port pure input, authorization and reply logic before moving the process and adaptive state plumbing. | Test all four combinations of fwlive and System Log grants with actual sessions. Cover malformed inputs, logd errors, adaptive recovery and bounded lookups. Measure CPU, memory, latency and forwarding impact against v0.1.61. |
+| WAN logging | Keep the existing helper as the sole writer while the read paths stabilize. Port the transaction and uninstall behavior together. | Replay initial mask, zone identity, concurrent staging and reload-failure cases with real UCI. Keep the same baseline format across upgrade and rollback. Prove disable, same-version reinstall, version-changing upgrade and removal on APK. |
+| Package transition | Move the proven methods to a single owner of the `fwlive` ubus object. | Exercise clean install, upgrade from the exec plugin, downgrade, removal, registration after restart and in-flight request handling. Repeat dependency and compatibility checks for supported feed builds. |
 
-Arrange console access and coordinate with the guest owner before changing the
-VM. Install `rpcd-mod-ucode` and `ucode-mod-ubus` in the guest. Copy the two
-fixture files and the independently reviewed worker to a staging directory on
-the guest. Ensure all three destination paths below are absent first; do not
-overwrite existing files. On the guest, as root, from the staging directory:
+The WAN baseline uses `tests/fwlive-logging.test.sh`, `tests/fwlive-logging-lock.test.sh`,
+`scripts/qemu-uci-stage-revert-smoke.sh`, `scripts/qemu-reload-revert-smoke.sh`,
+and `scripts/qemu-logging-uninstall-smoke.sh`. When a ucode writer exists,
+drive both versions through their public methods and compare the reply,
+committed mask, pending delta, and baseline marker after each transition.
+Keep the real-UCI and failure injection evidence separate.
+
+## Run the rules contract on a host
+
+Run the shell contract and the worker against the same UCI and nft fixtures.
+The worker invocation skips the object signature test because registration
+is exercised separately below. The host needs a ucode interpreter with the
+`fs` module.
 
 ```sh
-install -m 0644 fwlive-prototype.uc /usr/share/rpcd/ucode/fwlive-prototype.uc
-install -m 0755 fwlive_ucode_prototype_worker /usr/libexec/rpcd/fwlive_ucode_prototype_worker
-install -m 0755 fwlive-ucode-prototype-rules /usr/libexec/fwlive-ucode-prototype-rules
-/etc/init.d/rpcd restart
-ubus list fwlive
-ubus list fwlive_ucode_prototype
-ubus list fwlive_ucode_prototype_worker
-ubus call fwlive_ucode_prototype rules '{}'
+npm run test:rpc-contract
+npm run test:rpc-contract -- --rules-worker ucode experiments/ucode-rpcd/rules.uc
 ```
 
-Check registration and compare the result to `ubus call fwlive rules '{}'` on
-representative nft rulesets. While a deliberately delayed test worker runs, call
-an unrelated rpcd method and check it stays responsive; exercise three
-concurrent requests to check the cap. Separately test worker failure, invalid
-JSON, missing worker and a hung worker until rpcd timeout, then check new calls
-and child process cleanup. Restart rpcd during an active request and inspect
-for surviving descendants. Never infer success from a timeout alone. Record
-versions, timing, outputs and any gaps. Remove only the files installed for
-this experiment, then restart rpcd and verify both prototype objects are absent
-and shipped `fwlive` still works:
+The worker keeps text-mode `nft list ruleset` and the stock UCI CLI as its
+inputs. It uses two fixed command strings, reads in chunks, and caps each dump
+at 4 MiB and 128 KiB per line. An oversized nft input returns
+`ruleset_too_large` with only UCI data. An oversized UCI input discards partial
+UCI records and reports truncation. A failed nft dump also discards partial nft
+records. Total JSON output is capped at 64 KiB independently of the number
+of rule labels.
+
+## Register on a disposable guest
+
+The native script registers `fwlive_ucode_prototype.rules` alongside the
+shipped `fwlive` object. It defers via a separate rpcd exec object so a slow
+nft subprocess does not occupy the rpcd event loop. It allows two calls in
+flight. Both prototype objects lack web ACL grants, and the fixed worker
+receives no arguments, input, or session credentials. Keep this experiment
+confined to a disposable guest.
+
+Install `rpcd-mod-ucode`, `ucode-mod-ubus` and `ucode-mod-fs` on the guest.
+Copy the three experiment files to the guest and check that the destination
+paths are absent. Run as root from the directory containing the files.
+
+```sh
+(
+	set -eu
+	for path in /usr/share/rpcd/ucode/fwlive-prototype.uc \
+		/usr/libexec/rpcd/fwlive_ucode_prototype_worker \
+		/usr/libexec/fwlive-ucode-prototype-rules; do
+		test ! -e "$path" && test ! -L "$path" || exit 1
+	done
+	install -m 0644 fwlive-prototype.uc /usr/share/rpcd/ucode/fwlive-prototype.uc
+	install -m 0755 fwlive_ucode_prototype_worker /usr/libexec/rpcd/fwlive_ucode_prototype_worker
+	install -m 0755 rules.uc /usr/libexec/fwlive-ucode-prototype-rules
+	/etc/init.d/rpcd restart
+)
+```
+
+Wait for rpcd to register both objects. Compare parsed JSON from
+`ubus call fwlive rules '{}'` and
+`ubus call fwlive_ucode_prototype rules '{}'`. With a deliberately slow test
+worker and both slots in use, confirm a third prototype call returns busy
+and that an unrelated rpcd call still responds. A timeout result only proves
+the caller got an error. Check the worker, its descendants, and whether a
+later call can get a slot. Repeat the cleanup check after an rpcd restart with
+an active request.
+
+Remove the three installed files, then restart rpcd. Verify both prototype
+objects are absent and the shipped six methods are still registered.
 
 ```sh
 rm /usr/share/rpcd/ucode/fwlive-prototype.uc
 rm /usr/libexec/rpcd/fwlive_ucode_prototype_worker
 rm /usr/libexec/fwlive-ucode-prototype-rules
 /etc/init.d/rpcd restart
-ubus list fwlive
+ubus -v list fwlive
 ```
 
-The `install` command and directories must exist on the guest; create missing
-package directories only when needed, and avoid deleting pre-existing data.
-The normal fwlive ACL grants neither prototype object. Do not add ACL grants.
+## Results on OpenWrt 25.12.5
 
-References: [rpcd ucode example](https://github.com/openwrt/rpcd/blob/master/examples/ucode/example-plugin.uc), [rpcd exec supervisor](https://github.com/openwrt/rpcd/blob/master/plugin.c), and [request.defer addition](https://git.openwrt.org/project/rpcd.git/commit/?id=a545f008da91).
+- The installed shell and native prototype returned equal structured replies
+  on the guest's default firewall. The host contract covered varied UCI and
+  nft rules, malformed and partial output, and reply limits.
+- Two workers delayed for three seconds completed. The third call returned busy
+  and the existing fwlive logging status method stayed responsive.
+- Worker exit failure and invalid JSON returned `prototype_worker_failed`.
+  At the configured 30-second rpcd timeout a request returned that error and
+  a new call succeeded, but the test worker's sleep child survived. Restarting
+  rpcd while the worker was active left both the worker and its child alive
+  two seconds later. The test used a deliberate sleep child in place of nft.
+  The fixture and its processes were removed and the shipped object verified
+  after restart.
+- A separate native probe reported the same root peer metadata for a direct
+  ubus call and for a non-root HTTP session. Before connecting poll, verify the
+  authenticated HTTP session value explicitly and require both access checks
+  for that same session. Peer metadata cannot establish the browser's grants.
+
+Before packaging, supervise the worker and its children, bound their lifetime
+after timeout or restart, and retest the actual nft and resolver processes.
+This scoped result does not prove loaded-router performance or feed upgrades.
+
+The installed target uses rpcd and rpcd-mod-ucode `2026.10.04~d99f703e-r1`
+and ucode `2026.01.16~85922056-r2`. The older feed releases need separate
+dependency and API checks.
+
+References: [rpcd ucode example](https://github.com/openwrt/rpcd/blob/master/examples/ucode/example-plugin.uc)
+and [rpcd exec supervisor](https://github.com/openwrt/rpcd/blob/master/plugin.c).

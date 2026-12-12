@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Lab-only rpcd exec adapter. Its worker and method are fixed; stdin is ignored.
 case "$1" in
 	list) printf '%s\n' '{"rules":{}}' ;;

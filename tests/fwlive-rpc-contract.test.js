@@ -8,13 +8,20 @@ const test = require('node:test');
 const { execFileSync } = require('./lib/child-process-timeout');
 
 const packageRoot = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root');
-const [command, ...args] = process.argv.slice(2).length
-	? process.argv.slice(2)
+const argv = process.argv.slice(2);
+const rulesWorker = argv[0] === '--rules-worker';
+if (rulesWorker) {
+	argv.shift();
+	if (!argv.length)
+		throw new Error('--rules-worker requires a command');
+}
+const [command, ...args] = argv.length
+	? argv
 	: ['/bin/sh', path.join(packageRoot, 'usr/libexec/rpcd/fwlive')];
 const aclPath = path.join(packageRoot, 'usr/share/rpcd/acl.d/luci-app-fwlive.json');
 
 function invoke(env, ...action) {
-	const stdout = execFileSync(command, [...args, ...action], {
+	const stdout = execFileSync(command, rulesWorker ? args : [...args, ...action], {
 		encoding: 'utf8',
 		env,
 		input: '{}\n'
@@ -57,7 +64,7 @@ function expectedRules(labels = {}, targets = {}, targetFolds = {}, extra = {}) 
 	return { backend: 'nft', rules: labels, targets, target_folds: targetFolds, truncated: false, ...extra };
 }
 
-test('fwlive method signatures and package grants', () => {
+test('fwlive method signatures and package grants', { skip: rulesWorker }, () => {
 	assert.deepEqual(invoke(process.env, 'list').body, {
 		rules: {},
 		poll: { addresses: [] },
@@ -191,4 +198,13 @@ test('targets consume remaining bytes without setting label truncation', t => {
 		assert.equal(permitted, true);
 		assert.equal(body.targets[name], 'ACCEPT');
 	}
+});
+
+test('worker rejects an oversized nft line and keeps other sources', { skip: !rulesWorker }, t => {
+	const uci = "firewall.@rule[0].name='allowed'\nfirewall.@rule[0].target='ACCEPT'\n";
+	const nft = nftTable('log prefix "partial-dump"', 'a'.repeat(128 * 1024 + 1));
+	assert.deepEqual(rules(t, { uci, nft }).body, expectedRules(
+		{ allowed: 'allowed' }, { allowed: 'ACCEPT' }, { allowed: true },
+		{ backend: 'unknown', error: 'ruleset_too_large' }
+	));
 });

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 'use strict';
 
 /* Lab only. No session or caller arguments are forwarded to the worker. */
