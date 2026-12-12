@@ -18,9 +18,9 @@
 #define NFT_PATH "/usr/sbin/nft"
 #endif
 #ifndef DEADLINE_MS
-#define DEADLINE_MS 3000
+#define DEADLINE_MS 5000
 #endif
-#define OUTPUT_MAX (1024 * 1024)
+#define OUTPUT_MAX (4 * 1024 * 1024)
 
 static int64_t now_ms(void) {
 	struct timespec ts;
@@ -35,10 +35,10 @@ static int guard(int owner_fd) {
 	char *data = malloc(OUTPUT_MAX + 1);
 	int64_t start = now_ms();
 	if (!data || start < 0 || pipe2(output, O_CLOEXEC)) return 1;
+	pid_t guardian = getpid();
 	child = fork();
 	if (child < 0) return 1;
 	if (!child) {
-		pid_t guardian = getppid();
 		close(owner_fd);
 		close(output[0]);
 		if (setpgid(0, 0) || prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != guardian ||
@@ -53,8 +53,9 @@ static int guard(int owner_fd) {
 	while (!failed && (!eof || !reaped)) {
 		int64_t now = now_ms();
 		if (now < 0 || now - start >= DEADLINE_MS) { failed = 1; break; }
-		struct pollfd fds[] = {{ owner_fd, POLLIN | POLLHUP, 0 }, { output[0], POLLIN | POLLHUP, 0 }};
-		int n = poll(fds, 2, (int)(DEADLINE_MS - (now - start)));
+		struct pollfd fds[] = {{ owner_fd, POLLIN | POLLHUP, 0 }, { eof ? -1 : output[0], POLLIN | POLLHUP, 0 }};
+		int remaining = (int)(DEADLINE_MS - (now - start));
+		int n = poll(fds, 2, eof && remaining > 50 ? 50 : remaining);
 		if (n < 0) { if (errno == EINTR) continue; failed = 1; break; }
 		if (fds[0].revents) { failed = 1; break; }
 		if (fds[1].revents & (POLLIN | POLLHUP)) {
@@ -74,13 +75,29 @@ static int guard(int owner_fd) {
 	// Always end the group, including descendants after the leader exited.
 	kill(-child, SIGKILL);
 	while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
-	close(output[0]); close(owner_fd);
-	if (failed || !WIFEXITED(status) || WEXITSTATUS(status)) { free(data); return 1; }
-	for (size_t offset = 0; offset < used;) {
-		ssize_t n = write(STDOUT_FILENO, data + offset, used - offset);
-		if (n < 0) { if (errno == EINTR) continue; free(data); return 1; }
-		offset += (size_t)n;
+	close(output[0]);
+	if (failed || !WIFEXITED(status) || WEXITSTATUS(status)) { close(owner_fd); free(data); return 1; }
+	int flags = fcntl(STDOUT_FILENO, F_GETFL);
+	if (flags < 0 || fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) < 0) {
+		close(owner_fd); free(data); return 1;
 	}
+	signal(SIGPIPE, SIG_IGN);
+	for (size_t offset = 0; offset < used;) {
+		int64_t now = now_ms();
+		if (now < 0 || now - start >= DEADLINE_MS) { close(owner_fd); free(data); return 1; }
+		struct pollfd fds[] = {{ owner_fd, POLLIN | POLLHUP, 0 }, { STDOUT_FILENO, POLLOUT, 0 }};
+		int n = poll(fds, 2, (int)(DEADLINE_MS - (now - start)));
+		if (n < 0) { if (errno == EINTR) continue; close(owner_fd); free(data); return 1; }
+		if (fds[0].revents || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+			close(owner_fd); free(data); return 1;
+		}
+		if (!(fds[1].revents & POLLOUT)) continue;
+		ssize_t nwrite = write(STDOUT_FILENO, data + offset, used - offset);
+		if (nwrite < 0) { if (errno == EINTR || errno == EAGAIN) continue; close(owner_fd); free(data); return 1; }
+		if (!nwrite) { close(owner_fd); free(data); return 1; }
+		offset += (size_t)nwrite;
+	}
+	close(owner_fd);
 	free(data);
 	return 0;
 }

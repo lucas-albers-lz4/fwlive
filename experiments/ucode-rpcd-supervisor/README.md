@@ -5,14 +5,18 @@ ready. It runs only the fixed `/usr/sbin/nft list ruleset` operation; it does
 not accept RPC input or arbitrary arguments. The request-owner process forks
 a guardian; a close-on-exec liveness pipe tells the guardian if its owner dies.
 The guardian launches nft in a new process group, reads its output with poll,
-rejects output over 1 MiB, enforces a three-second monotonic deadline, kills
-the group, and reaps its direct child before emitting successful output.
+rejects output over 4 MiB, enforces a five-second monotonic deadline, sends
+SIGKILL to the group, and reaps its direct child before publishing output.
+Output publication remains nonblocking and subject to the same deadline and
+owner-liveness check; failure may leave partial output in the pipe.
 The owner requests a Linux parent-death signal, so rpcd exiting also kills the
 owner and closes the guardian's liveness pipe. `waitid(WNOWAIT)` retains the
 child PID until the group has been killed, guarding against premature PID reuse.
 
 These controls assume child processes remain in the assigned process group.
 A descendant can escape the group; this experiment does not prevent that.
+The guardian waits only for the direct child: sending SIGKILL to a process
+group does not itself prove every descendant has exited or been reaped.
 If the guardian itself is killed, the nft leader receives a parent-death
 signal but its own descendants may survive. A guardian stuck in the kernel is
 also outside the deadline guarantee. There is no guardian restart registry,
@@ -23,7 +27,8 @@ safe packaging recommendation.
 
 Run `python3 experiments/ucode-rpcd-supervisor/test-host.py` on Linux with a C
 compiler. The test compiles a fixed fake executable and tests success, exit
-failure, overflow, timeout and request-owner SIGKILL. It signals only its own
+failure, overflow, timeout, early stdout EOF, a live stalled reader and
+request-owner SIGKILL. It signals only its own
 created process. Compile-time test overrides select the fake fixed executable
 and shorten the deadline; production defaults do not read these from callers.
 

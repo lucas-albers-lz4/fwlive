@@ -18,7 +18,11 @@ int main(int argc, char **argv) {
  const char *mode = getenv("TEST_MODE");
  if (!strcmp(mode,"ok")) { puts("fixed output"); return 0; }
  if (!strcmp(mode,"bad")) return 7;
- if (!strcmp(mode,"large")) { for (int i=0;i<1100000;i++) putchar('x'); return 0; }
+ if (!strcmp(mode,"large") || !strcmp(mode,"publish")) {
+  int limit = !strcmp(mode,"large") ? 4300000 : 200000;
+  for (int i=0;i<limit;i++) putchar('x'); return 0;
+ }
+ if (!strcmp(mode,"early-eof")) { close(1); sleep(20); return 0; }
  pid_t p=fork(); if (p<0) return 8;
  if (!p) { sleep(20); return 0; }
  FILE *f=fopen(getenv("TEST_PIDFILE"),"w"); if (!f) return 9;
@@ -54,6 +58,14 @@ with tempfile.TemporaryDirectory(prefix='fwlive-nft-supervisor-') as tmp:
         result = subprocess.run([str(binary)], env=dict(env, TEST_MODE=mode), capture_output=True, timeout=4)
         assert result.returncode == expected, (mode, result.returncode)
         assert result.stdout == (b'fixed output\n' if mode == 'ok' else b'')
+    proc = subprocess.Popen([str(binary)], env=dict(env, TEST_MODE='publish'), stdout=subprocess.PIPE)
+    start = time.monotonic()
+    assert proc.wait(timeout=4) == 1
+    assert time.monotonic() - start < 3, 'stalled output exceeded deadline'
+    proc.stdout.close()
+    result = subprocess.run([str(binary)], env=dict(env, TEST_MODE='early-eof'), capture_output=True, timeout=4)
+    assert result.returncode == 1
+    print('PASS stalled output and early EOF honor deadline')
     for mode in ['timeout', 'owner-death']:
         pidfile.unlink(missing_ok=True)
         proc = subprocess.Popen([str(binary)], env=dict(env, TEST_MODE=mode), stdout=subprocess.DEVNULL)
