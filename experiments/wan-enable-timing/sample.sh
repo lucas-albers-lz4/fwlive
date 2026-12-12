@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# One isolated Enable sample. stdout is: lock nanoseconds, locked UCI calls.
+# One isolated Enable sample. stdout is: lock nanoseconds, Enable nanoseconds, locked UCI calls.
 set -eu
 helper=${1:?helper path}
 fixture=${2:?small or quoted}

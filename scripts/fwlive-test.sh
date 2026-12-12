@@ -169,6 +169,7 @@ python3 tests/fwlive-jshn-compat.test.py
 echo "== fwlive logging ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
 bash tests/fwlive-logging-zone-baseline.test.sh
+bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	dash tests/fwlive-logging-native-budget.test.sh
 	dash tests/fwlive-logging-native-budget.test.sh empty

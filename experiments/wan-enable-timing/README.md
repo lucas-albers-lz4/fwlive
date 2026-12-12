@@ -73,11 +73,14 @@ preflight; the guard now accepts an empty regular file but refuses a nonempty
 one or symlink. No file was removed as part of that adjustment.
 
 To repeat only on an explicitly authorized disposable matching guest, copy
-`guest-run.sh` and `guest-sample.sh` plus the three extracted helper revisions
+`guest-run.sh`, `guest-sample.sh`, `guest-guard.sh` and the three extracted helper revisions
 as `before.sh`, `after.sh` and `current.sh` into a new private `/tmp/fw1507`.
 Run `cd /tmp/fw1507 && ./guest-run.sh --disposable-qemu` as root. It requires
 OpenWrt 25.12.5 QEMU, refuses a nonempty ambient firewall delta or a runtime
 firewall override, runs ten samples by default and checks firewall/network
-config hashes at exit. A real firewall reload can interrupt connectivity; use a
+config hashes at exit. A direct `guest-sample.sh` invocation also requires
+`--disposable-qemu` as its first argument and runs the same guard and state
+verification. `sh tests/wan-enable-guest-guard.test.sh` checks host-side
+refusal without starting a guest. A real firewall reload can interrupt connectivity; use a
 console and do not run on a production router. This is not proof of nft
 runtime state equality or of restoration after forced termination.

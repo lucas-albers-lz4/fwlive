@@ -2,12 +2,29 @@
 # SPDX-License-Identifier: Apache-2.0
 # Disposable OpenWrt only; isolated UCI and real reload of unchanged guest config.
 set -eu
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=experiments/wan-enable-timing/guest-guard.sh
+. "$SCRIPT_DIR/guest-guard.sh"
+guest_preflight "${1:-}"
+shift
 helper=${1:?helper path}
 fixture=${2:?small or quoted}
+guest_snapshot
 : "${FWLIVE_TEST_UCI_NATIVE:=/sbin/uci}"
 case "$FWLIVE_TEST_UCI_NATIVE" in /*) ;; *) exit 2 ;; esac
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+cleanup() {
+	result=$?
+	trap - EXIT
+	rm -rf "$WORK"
+	if ! guest_verify; then
+		echo 'FAIL guest firewall or network state changed' >&2
+		exit 1
+	fi
+	exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 umask 077
 mkdir -p "$WORK/config" "$WORK/overrides" "$WORK/delta" "$WORK/state"
 export FWLIVE_WAN_LOG_LOCK_FILE="$WORK/state/lock"
