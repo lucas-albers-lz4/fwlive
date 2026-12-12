@@ -256,8 +256,16 @@ testSelftestHarnessBoundaries();
 const out = runMatchedRpcdSelftest();
 console.log('fwlive rpcd security: ' + out.trim());
 
-if (process.env.FWLIVE_LOGGING_VIA_RUNNER !== '1')
-	execFileSync('bash', [LOGGING_TEST], { stdio: 'inherit' });
+if (process.env.FWLIVE_LOGGING_VIA_RUNNER !== '1') {
+	// This runs the entire logging suite, which can exceed the child helper's
+	// 30-second cap for individual commands even on a passing run.
+	require('node:child_process').execFileSync('bash', [LOGGING_TEST], {
+		stdio: 'inherit',
+		shell: false,
+		timeout: 120_000,
+		killSignal: 'SIGKILL'
+	});
+}
 
 // --- #303 fail-closed structured error contract (host) ---
 //

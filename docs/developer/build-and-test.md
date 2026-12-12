@@ -309,8 +309,10 @@ even when their shell libraries have identical contents.
 handling. Ordinary dash tests remain separate from these BusyBox ash tests.
 `./scripts/fwlive-test.sh` runs `tests/fwlive-logging.test.sh` as its own
 labelled step. `tests/fwlive-rpcd-security.test.js` still execs that file
-when run standalone; the runner sets `FWLIVE_LOGGING_VIA_RUNNER=1` so the
-suite is not executed twice. The rpcd selftest uses the matched BusyBox/jshn
+when run standalone. That invocation allows two minutes for the entire logging
+suite. Individual commands keep their 30-second cap. The runner sets
+`FWLIVE_LOGGING_VIA_RUNNER=1` to avoid running the suite twice.
+The rpcd selftest uses the matched BusyBox/jshn
 pair (24.10 by default; select another supported pair with
 `FWLIVE_JSHN_RELEASE`). A missing pair is a test failure, not a successful skip.
 
