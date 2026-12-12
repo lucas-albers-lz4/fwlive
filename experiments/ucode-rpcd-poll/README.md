@@ -77,8 +77,8 @@ including shed flags and the return to the requested cap. A separate
 ucode-lane test verifies that rejecting a mixed malformed batch does not
 clear hot shedding.
 
-Persistent state, real logd fault injection and testing
-under forwarding load remain open before packaging.
+Persistent state, real logd fault injection and repeated forwarding
+measurements under saturation remain open before packaging.
 
 Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
 
@@ -328,6 +328,34 @@ flag. Each period included setup time and idle time around the transfer.
 
 This is a paced smoke test. It cannot establish maximum throughput,
 long-run stability or adaptive recovery under saturation.
+
+### Native and shipped HTTP timing under load
+
+Repeat the routed smoke with `--bitrate 10G`, then omit the bitrate for a
+single unpaced TCP stream. Use separate guest runs of `--forwarding` for
+the native sample and `--forwarding-shell` for the installed fwlive poll
+method. Both seed 25 message pairs, use the same role and 50-row window,
+and verify each reply. The idle comparison still runs before forwarding.
+
+Each row below represents one 10-second transfer on the 2-vCPU 512 MiB
+guest. The rows follow execution order. Fetch times include starting the
+guest HTTP client and reading its output, measured at 10 ms resolution
+using /proc/uptime. Median and maximum cover all 20 calls in each run,
+including calls before and after the transfer.
+
+| Pacing | Polling | Gbps | TCP retransmits | Ping stddev ms | Median / max fetch ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 Gbps | None | 9.998 | 95 | 0.960 | — |
+| 10 Gbps | Native | 9.996 | 248 | 2.206 | 20 / 30 |
+| 10 Gbps | Shell | 10.000 | 161 | 1.158 | 100 / 140 |
+| Unpaced | None | 15.293 | 102 | 0.928 | — |
+| Unpaced | Shell | 15.257 | 220 | 0.522 | 100 / 130 |
+| Unpaced | Native | 15.108 | 48 | 1.197 | 20 / 30 |
+
+All 80 calls passed without shedding. All six transfers had zero ping loss.
+The native unpaced result was 1.2% below the control. Repeat with alternating
+order before attributing throughput, retransmit or jitter differences to
+polling. The fixed window cannot demonstrate recovery from a larger cap.
 
 ### Selection cost without summaries
 

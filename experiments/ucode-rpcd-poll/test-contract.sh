@@ -21,6 +21,18 @@ sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
 "${ucode[@]}" -S "$here/test-feedback.uc"
 "${ucode[@]}" -S "$here/test-render.uc" "$work/spec.json"
 
+# Guest fetch durations use centiseconds. Exercise a second boundary
+# and ensure an invalid timestamp cannot appear as a fast sample.
+verify=( "${ucode[@]}" -S "$here/guest/verify.uc" both forwarding )
+sample='{"result":[0,{"log":[],"messages_received":0,"adaptive":1,"effective_limit":50,"truncated":0}]}'
+"${verify[@]}" 99.99 100.01 <<< "$sample" | grep -qx 'sample received=0 selected=0 forwarding=0 hot=0 fetch_ms=20'
+for end in 99.98 100.1; do
+	if "${verify[@]}" 99.99 "$end" <<< "$sample" > /dev/null 2>&1; then
+		echo "FAIL accepted invalid guest end time $end" >&2
+		exit 1
+	fi
+done
+
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" > "$work/reply"
 	"${ucode[@]}" -S "$here/test-reply.uc" "$(jq '.log | length' "$fixtures/$fixture")" < "$work/reply" | jq -S . > "$work/prototype"
