@@ -65,7 +65,7 @@ print(output);
                 return None
             # A shell may exec the fixture directly. Check both fixture
             # processes rather than counting an optional intermediary.
-            if sum(os.path.realpath(f'/proc/{pid}/exe') == str(fixture)
+            if sum(os.path.realpath(f'/proc/{pid}/exe') == str(fixture.resolve())
                    for pid in base.members(identity)) < 2:
                 return None
             status = Path(f'/proc/{init}/status').read_text().splitlines()

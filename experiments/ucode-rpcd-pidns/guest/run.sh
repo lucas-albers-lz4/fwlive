@@ -11,6 +11,7 @@ grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 objects=$(ubus list)
 if printf '%s\n' "$objects" | grep -qx fw1500; then exit 1; fi
 plugin=/usr/libexec/rpcd/fw1500
+plugin_created=0
 mkdir -p /usr/libexec/rpcd
 [ ! -e "$plugin" ] && [ ! -L "$plugin" ] || exit 1
 umask 077
@@ -21,7 +22,7 @@ cleanup() {
 	trap - EXIT
 	kill "$sink" 2>/dev/null || :
 	wait "$sink" 2>/dev/null || :
-	if [ "$(readlink "$plugin")" = "$PWD/fw1500" ]; then
+	if [ "$plugin_created" = 1 ] && [ "$(readlink "$plugin")" = "$PWD/fw1500" ]; then
 		rm "$plugin"
 		/etc/init.d/rpcd restart
 		for attempt in 1 2 3 4 5; do
@@ -42,6 +43,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 ln -s "$PWD/fw1500" "$plugin"
+plugin_created=1
 /etc/init.d/rpcd restart
 sleep 1
 kill -0 "$sink"
