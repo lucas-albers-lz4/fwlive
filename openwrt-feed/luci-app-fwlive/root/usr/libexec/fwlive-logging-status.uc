@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+/* SPDX-License-Identifier: Apache-2.0 */
 'use strict';
 
 import { readfile, stat } from 'fs';
@@ -122,11 +122,20 @@ function shellShowCanFrame(section) {
 	return true;
 }
 
+function showValue(value) {
+	return type(value) == 'array' ? join(' ', value) : legacyValue(value);
+}
+
+function wanMatches(name, network) {
+	return name == 'wan' || !!match(' ' + (network || name) + ' ', / wan6? /);
+}
+
 function wanSelection(config) {
 	let zone = null;
 	let section = null;
 	let ordinal = 0;
 	let shellCanFrame = true;
+	let shellMatched = false;
 	const candidates = [];
 
 	config?.foreach('firewall', null, (current) => {
@@ -138,20 +147,33 @@ function wanSelection(config) {
 		// libuci's @zone[N] indexes all zones, including named sections.
 		const id = current['.anonymous'] ? '@zone[' + ordinal + ']' : current['.name'];
 		ordinal++;
+		const getName = legacyValue(current.name);
+		const getNetwork = legacyValue(current.network);
+
+		// The writer selects from decoded uci show, then verifies the first
+		// match with uci get, which can quote list elements. A mismatch takes
+		// the writer's bounded per-option fallback even in a stable snapshot.
+		if (shellCanFrame && !shellMatched) {
+			const shownName = showValue(current.name);
+			const shownNetwork = showValue(current.network);
+			if (wanMatches(shownName || id, shownNetwork)) {
+				shellMatched = true;
+				shellCanFrame = shownName == getName && shownNetwork == getNetwork;
+			}
+		}
 		if (zone != null)
 			return;
 
-		const name = legacyValue(current.name) || id;
-		const network = legacyValue(current.network) || name;
+		const name = getName || id;
 		push(candidates, name);
-		if (name == 'wan' || match(' ' + network + ' ', / wan6? /)) {
+		if (wanMatches(name, getNetwork)) {
 			zone = id;
 			section = current;
 		}
 	});
 
-	// The unchanged writer refuses an unframed scan above eight zones.
-	// Do not offer a WAN zone that the writer would refuse on that path.
+	// The unchanged writer refuses an unframed or mismatched scan above
+	// eight zones. Keep the read result aligned with that refusal.
 	if (!shellCanFrame && ordinal > BOUNDED_ZONE_FALLBACK)
 		return { zone: null, section: null, candidates: [] };
 

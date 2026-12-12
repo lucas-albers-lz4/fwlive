@@ -71,8 +71,9 @@ an oversized hardware probe yields the existing unknown-device default of
 firewall package. Large UCI inputs, ambiguous or malformed CLI output, and
 changes during a shell call can differ from the single native snapshot.
 In particular, the shell may take an eight-zone fallback path after a text
-framing or freshness failure. This prototype does not implement that CLI
-fallback. Large configuration latency and memory should be measured before
+framing or freshness failure. The standalone prototype did not implement that CLI fallback. The package
+candidate preserves the eight-zone refusal for detected framing and list
+quoting cases. Large configuration latency and memory should be measured before
 an rpcd integration, which must declare the ucode module dependencies. WAN
 logging writes, rollback and reload remain on the shipped shell path.
 
@@ -82,11 +83,13 @@ logging writes, rollback and reload remain on the shipped shell path.
 The 25.12 executable RPC entry point replaces itself with the ucode reader
 for status calls and sets a 32 MiB virtual memory ceiling before exec. The
 reader preflights the effective firewall file and saved delta together at
-256 KiB. A missing, nonregular, oversized, unreadable or changed input
-yields the conservative no-WAN reply with independent procfs diagnostics.
-The metadata recheck is best effort for root-managed files. The memory
-ceiling also applies if a file grows between checks. It is not a bound on
-wall-clock storage or libuci lock waits.
+256 KiB. Refused preflight, failed libuci load, detected input changes or
+a JSON reply over 64 KiB yield the conservative no-WAN reply with independent
+procfs diagnostics. libuci can silently ignore a saved delta that it cannot
+open. The metadata recheck is best effort for root-managed files and uses
+second-resolution timestamps. The memory ceiling still applies if a file
+grows between checks. Address-space exhaustion can end the RPC without a
+structured reply. The ceiling does not bound storage or libuci lock waits.
 
 The shipped modules live under `root/usr/libexec/`. Older feed builds keep
 the shell status method at this stage. The package explicitly depends on
