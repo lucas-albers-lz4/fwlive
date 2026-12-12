@@ -35,8 +35,9 @@ The worker keeps text-mode `nft list ruleset` and the stock UCI CLI as its
 inputs. It uses two fixed command strings, reads in chunks, and caps each dump
 at 4 MiB and 128 KiB per line. An oversized nft input returns
 `ruleset_too_large` with only UCI data. An oversized UCI input discards partial
-UCI records and reports truncation. A failed nft dump also discards partial nft
-records. Total JSON output is capped at 64 KiB independently of the number
+UCI records and reports truncation. Both failed commands discard partial
+records. The shell can retain records from a failed UCI command, so this is an
+intentional prototype difference. Total JSON output is capped at 64 KiB independently of the number
 of rule labels.
 
 ## Register on a disposable guest
@@ -44,7 +45,9 @@ of rule labels.
 The native script registers `fwlive_ucode_prototype.rules` alongside the
 shipped `fwlive` object. It defers via a separate rpcd exec object so a slow
 nft subprocess does not occupy the rpcd event loop. It allows two calls in
-flight. Both prototype objects lack web ACL grants, and the fixed worker
+flight through the native object. A direct privileged call to the separate
+exec object bypasses that guard. Both prototype objects lack web ACL grants,
+and the fixed worker
 receives no arguments, input, or session credentials. Keep this experiment
 confined to a disposable guest.
 

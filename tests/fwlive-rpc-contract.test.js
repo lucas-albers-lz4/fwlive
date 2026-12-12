@@ -29,7 +29,7 @@ function invoke(env, ...action) {
 	return { body: JSON.parse(stdout), bytes: Buffer.byteLength(stdout) };
 }
 
-function rules(t, { uci = '', nft = '', nftStatus = 0 } = {}) {
+function rules(t, { uci = '', uciStatus = 0, nft = '', nftStatus = 0 } = {}) {
 	const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-rpc-contract-'));
 	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
 	const uciFile = path.join(work, 'firewall.show');
@@ -38,7 +38,8 @@ function rules(t, { uci = '', nft = '', nftStatus = 0 } = {}) {
 	fs.writeFileSync(nftFile, nft);
 	fs.writeFileSync(path.join(work, 'uci'), `#!/bin/sh
 [ "$#" -eq 3 ] && [ "$1" = -q ] && [ "$2" = show ] && [ "$3" = firewall ] || exit 1
-exec cat "$FWLIVE_RPC_TEST_UCI_SHOW"
+cat "$FWLIVE_RPC_TEST_UCI_SHOW"
+exit "$FWLIVE_RPC_TEST_UCI_STATUS"
 `, { mode: 0o755 });
 	fs.writeFileSync(path.join(work, 'nft'), `#!/bin/sh
 [ "$#" -eq 2 ] && [ "$1" = list ] && [ "$2" = ruleset ] || exit 1
@@ -51,6 +52,7 @@ exit "$FWLIVE_RPC_TEST_NFT_STATUS"
 		LC_ALL: 'C',
 		PATH: `${work}${path.delimiter}${process.env.PATH}`,
 		FWLIVE_RPC_TEST_UCI_SHOW: uciFile,
+		FWLIVE_RPC_TEST_UCI_STATUS: String(uciStatus),
 		FWLIVE_RPC_TEST_NFT_RULESET: nftFile,
 		FWLIVE_RPC_TEST_NFT_STATUS: String(nftStatus)
 	}, 'call', 'rules');
@@ -206,5 +208,18 @@ test('worker rejects an oversized nft line and keeps other sources', { skip: !ru
 	assert.deepEqual(rules(t, { uci, nft }).body, expectedRules(
 		{ allowed: 'allowed' }, { allowed: 'ACCEPT' }, { allowed: true },
 		{ backend: 'unknown', error: 'ruleset_too_large' }
+	));
+});
+
+test('worker discards UCI output from a failed command', { skip: !rulesWorker }, t => {
+	const uci = "firewall.@rule[0].name='half-read'\nfirewall.@rule[0].target='DROP'\n";
+	const nft = nftTable('log prefix "nft-only"');
+	assert.deepEqual(rules(t, { uci, uciStatus: 1, nft }).body, expectedRules({ 'nft-only': 'nft only' }));
+});
+
+test('worker bounds total nft input as well as individual lines', { skip: !rulesWorker }, t => {
+	const nft = nftTable('log prefix "partial-dump"', ('a'.repeat(1023) + '\n').repeat(4096));
+	assert.deepEqual(rules(t, { nft }).body, expectedRules(
+		{}, {}, {}, { backend: 'unknown', error: 'ruleset_too_large' }
 	));
 });
