@@ -29,7 +29,7 @@ dump (4,785 bytes on the first guest run). It did not compare content or
 parse rules. A repeat failed when comparing to a count taken 30 s earlier.
 The live dump length varied between calls, so sample again at recovery.
 
-## Repeating the experiment
+## Original static build
 
 Use a fresh disposable guest. Restarting rpcd interrupts unrelated clients.
 The test used the stock OpenWrt 25.12.5 x86/64 ext4 EFI image, revision
@@ -71,17 +71,68 @@ The guest had rpcd 2026.06.04~28faf640-r1, ucode and ucode-mod-fs
    the probe is absent and the system and session objects remain available.
    Discard the guest.
 
-## Cost and open questions
+## Cost of the initial static build
 
 Three batches of 25 successful calls took 40–50 ms for stock nft, 60–80 ms
 for the direct ucode script and 100–120 ms through ubus and the reader. These
 paths include different amounts of work. The static host reader was 830,224
 bytes. This does not predict an OpenWrt package size.
 
-This establishes feasibility for a temporary plugin on one guest. Before
-packaging, test the actual rules and resolve handlers, enforce their input,
-reply and admission limits, and measure target-built size, memory, CPU and
-latency on supported kernels and low-memory devices. The lab scripts have
-no production error mapping. A client timeout alone did not cancel
-the worker immediately. Retain a deadline and bounded admission independent
-of caller lifetime. Keep #1500 open.
+## SDK repeat with the guest harness
+
+The [reproduction steps](guest/README.md) use the OpenWrt 25.12.5 SDK
+toolchains and a fresh guest of the same version. Each fixed-path
+`reader-ok` was built with `-Os -s`. ELF inspection found only libc.so
+and libgcc_s.so.1 as direct shared library dependencies. A deployment also
+needs PID namespace support, ucode, its fs module and the target commands.
+The harness uses flock for admission. No new packages were installed on
+the x86 guest.
+
+| SDK target | Stripped reader bytes | Validation |
+| --- | ---: | --- |
+| x86-64 | 14,512 | Built and exercised on QEMU |
+| armsr-armv8 | 67,704 | Compiled only |
+| mpc85xx-p2020 | 66,860 | Compiled only |
+
+These are individual file sizes. They exclude the scripts, fixtures,
+other reader variants and package overhead.
+
+The x86 guest accepted exactly 4 MiB of reader output. One additional
+byte returned status 126 with empty stdout. This is the direct reader
+limit, independent of the RPC reply budget. Both stalled calls returned
+no response at 3.51 s, with empty stdout and a busy result for a third
+request. The recorded processes and namespaces were gone by 3.59 s.
+
+On restart, the check began at 0.05 s and observed cleanup by 0.15 s.
+A healthy request succeeded at 0.16 s. Both interrupted clients timed out
+at 6.01 s. With the stock rpcd timeout, the stalled call failed at 30.03 s,
+cleanup was verified by 30.07 s and a healthy request succeeded at 30.08 s.
+The separate one-second client timeout left the worker alive at 1.01 s.
+The tree was gone by 3.56 s. The harness verified removal of the test
+object and return of system and session after both a passing run and an
+injected test failure.
+
+### Direct and supervised execution
+
+The guest ran five alternating batches of 100 calls to the same successful
+ucode script and fixed arguments. These measurements exclude ubus and
+admission locks. BusyBox time reports elapsed and CPU time to 0.01 s.
+
+| Path | Median wall time per batch | Wall range | User + system CPU range |
+| --- | ---: | ---: | ---: |
+| Direct | 260 ms | 250–260 ms | 260–280 ms |
+| With reader | 280 ms | 270–350 ms | 270–290 ms |
+
+The median difference was 0.2 ms per call on this VM. During the four
+fault cases, individual procfs RSS samples were 668–680 KiB for the
+reader, 968–1,000 KiB for ucode and 2,752–2,760 KiB for nft. These include
+shared pages and do not measure peak memory with a full output buffer.
+
+## Packaging decision
+
+Keep #1500 open. The guest results justify testing this topology with the
+actual rules and resolve handlers. Before packaging, enforce their input,
+reply and admission limits, define failure replies and measure resource use
+on low-memory devices and supported kernels. A client timeout alone did
+not cancel the worker immediately. Retain a deadline and bounded admission
+independent of caller lifetime.
