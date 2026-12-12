@@ -86,3 +86,12 @@ test('the classifier uses the supplied action vocabulary and decision tree', () 
 	assert.deepEqual(classify(['SRC=1 DST=2', 'EXPERIMENT', 'nft DROP', 'dnsmasq: EXPERIMENT'], spec),
 		[false, true, false, false]);
 });
+
+test('prototype rule-hint lexer agrees with the generated shell lexer', () => {
+	const source = fs.readFileSync(path.join(__dirname, '../experiments/ucode-rpcd/classifier.uc'), 'utf8');
+	const token = source.match(/^const RULE_TOKEN = '([^']+)';$/m)?.[1];
+	const keys = source.match(/^const RULE_KV = '([^']+)';$/m)?.[1];
+	assert.ok(token && keys, 'prototype lexer atoms must be discoverable');
+	assert.ok(emitAwkProgram().includes(`^${token}(:|[[:space:]]+)${keys}`),
+		'lexer atoms drifted from the generator that reads core.parseRuleHint');
+});
