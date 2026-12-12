@@ -140,14 +140,15 @@ firewall. The image SHA-256 was
 `c8ee59ce7b0f635a6b50c1b7307b07ee7785214a6faf2af42280dd4ef4310290`.
 [OpenWrt image checksums](https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/sha256sums)
 
-A lab-only file lock on a temporary UCI override held the installed
-status worker past stock rpcd's 30-second deadline. With a 40-second
-client deadline, ubus returned `No response` after 30.02 seconds. The
-direct ucode worker had exited and the unrelated `session.list` call
-remained responsive. Status returned normally after lock release and
-removal of the override. The firewall and rpcd configuration hashes
-matched their pre-test values. This covers a blocked direct worker and
-the ubus client outcome.
+A lab-only file lock on a temporary UCI override blocked the installed
+status worker. With a 40-second client deadline, ubus returned
+`No response` after 30.02 seconds. The first run confirmed later recovery.
+An independent repeat observed the worker waiting on the same inode as
+the exclusive lock holder. It verified that the worker PID was gone
+immediately after the client result while the exclusive lock was still
+held. The unrelated `session.list` call remained responsive. After lock
+release and override removal, the first status reply matched the baseline
+byte for byte. The firewall and rpcd configuration hashes also matched.
 
 ### Review follow-up
 
