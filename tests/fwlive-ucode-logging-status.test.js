@@ -11,7 +11,7 @@ const [ucode = 'ucode', ...flags] = process.argv.slice(2);
 const uci = process.env.FWLIVE_NATIVE_UCI;
 assert.ok(path.isAbsolute(uci ?? ''), 'set FWLIVE_NATIVE_UCI to the absolute path of a native UCI CLI');
 const driver = path.join(__dirname, 'fixtures/fwlive-ucode-logging-status-driver.uc');
-const plugin = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec/rpcd/fwlive');
+const plugin = path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh');
 
 const procFixtures = {
 	ipv4Log: ['FWLIVE_NF_LOG_IPV4_PATH', 'nf_log_ipv4\n'],
@@ -78,7 +78,8 @@ uci() {
 		-t "$FWLIVE_STATUS_TEST_SAVEDIR" "$@"
 }
 . "$0"
-`, plugin, 'call', 'logging_status'], { encoding: 'utf8', env });
+build_logging_status_json
+`, plugin], { encoding: 'utf8', env });
 		assert.deepEqual(JSON.parse(output), expected, 'v0.1.61 shell');
 	}
 	const output = execFileSync(ucode, [...flags, driver], {

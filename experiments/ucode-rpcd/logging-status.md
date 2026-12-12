@@ -1,6 +1,6 @@
 # Native logging status prototype
 
-`logging-status-worker.uc` reads firewall zones using a fresh native UCI
+`fwlive-logging-status-worker.uc` reads firewall zones using a fresh native UCI
 cursor, then prints the ten fields in the existing `logging_status` reply.
 It runs without subprocesses. It loads the effective firewall package
 including saved UCI deltas and reads only the network logger, address, legacy
@@ -32,7 +32,7 @@ module. Compare parsed replies under a stable firewall configuration.
 
 ```sh
 ubus -t 5 call fwlive logging_status '{}'
-LC_ALL=C ucode ./logging-status-worker.uc
+LC_ALL=C ucode ./fwlive-logging-status-worker.uc
 ```
 
 The two replies matched on the guest's existing configuration, including
@@ -75,3 +75,20 @@ framing or freshness failure. This prototype does not implement that CLI
 fallback. Large configuration latency and memory should be measured before
 an rpcd integration, which must declare the ucode module dependencies. WAN
 logging writes, rollback and reload remain on the shipped shell path.
+
+
+## Package candidate
+
+The 25.12 executable RPC entry point replaces itself with the ucode reader
+for status calls and sets a 32 MiB virtual memory ceiling before exec. The
+reader preflights the effective firewall file and saved delta together at
+256 KiB. A missing, nonregular, oversized, unreadable or changed input
+yields the conservative no-WAN reply with independent procfs diagnostics.
+The metadata recheck is best effort for root-managed files. The memory
+ceiling also applies if a file grows between checks. It is not a bound on
+wall-clock storage or libuci lock waits.
+
+The shipped modules live under `root/usr/libexec/`. Older feed builds keep
+the shell status method at this stage. The package explicitly depends on
+`ucode-mod-uci`. The `0.1.61-r2` test build keeps the application version
+at 0.1.61 and uses the package revision for upgrade and downgrade tests.

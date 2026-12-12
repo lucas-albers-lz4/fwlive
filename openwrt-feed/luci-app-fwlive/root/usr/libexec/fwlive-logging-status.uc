@@ -1,6 +1,5 @@
-'use strict';
-
 // SPDX-License-Identifier: Apache-2.0
+'use strict';
 
 import { readfile, stat } from 'fs';
 
@@ -14,6 +13,14 @@ const PROC_PATHS = {
 	cpuinfo: '/proc/cpuinfo'
 };
 
+const FIREWALL_INPUTS = {
+	base: '/etc/config/firewall',
+	overlay: '/var/run/uci/firewall',
+	delta: '/tmp/.uci/firewall'
+};
+
+const UCI_INPUT_BYTES = 256 * 1024;
+const BOUNDED_ZONE_FALLBACK = 8;
 const BACKEND_BYTES = 256;
 const TABLE_BYTES = 65536;
 const MEMINFO_BYTES = 16384;
@@ -74,26 +81,79 @@ function legacyValue(value) {
 	return type(value) == 'string' ? rtrim(value, '\n') : '';
 }
 
+// libuci prefers the runtime override and applies the saved firewall delta.
+function fileStamp(info) {
+	return [info.dev?.major, info.dev?.minor, info.inode, info.size, info.mtime, info.ctime];
+}
+
+export function firewallInputStamp(paths, limit) {
+	paths ??= FIREWALL_INPUTS;
+	limit ??= UCI_INPUT_BYTES;
+
+	const overlay = stat(paths.overlay);
+	const base = overlay ?? stat(paths.base);
+	const delta = stat(paths.delta);
+	if (!base || base.type != 'file' || (delta && delta.type != 'file') ||
+	    base.size + (delta?.size ?? 0) > limit)
+		return null;
+
+	// Best-effort change detection for root-managed files. A matching stamp
+	// does not prove that a same-size in-place edit could not race the load.
+	return sprintf('%J', [!!overlay, fileStamp(base), delta ? fileStamp(delta) : null]);
+};
+
+function shellShowCanFrame(section) {
+	if (!match(section['.type'], /^[A-Za-z0-9_]+$/))
+		return false;
+
+	for (let option in keys(section)) {
+		if (substr(option, 0, 1) == '.')
+			continue;
+
+		const value = section[option];
+		const parts = type(value) == 'array' ? value : [value];
+		for (let part in parts) {
+			if (index(part, '\n') >= 0)
+				return false;
+			if ((option == 'name' || option == 'network') && match(part, /[|\t\r]/))
+				return false;
+		}
+	}
+	return true;
+}
+
 function wanSelection(config) {
 	let zone = null;
 	let section = null;
 	let ordinal = 0;
+	let shellCanFrame = true;
 	const candidates = [];
 
-	config?.foreach('firewall', 'zone', (current) => {
+	config?.foreach('firewall', null, (current) => {
+		if (shellCanFrame && !shellShowCanFrame(current))
+			shellCanFrame = false;
+		if (current['.type'] != 'zone')
+			return;
+
 		// libuci's @zone[N] indexes all zones, including named sections.
 		const id = current['.anonymous'] ? '@zone[' + ordinal + ']' : current['.name'];
 		ordinal++;
+		if (zone != null)
+			return;
+
 		const name = legacyValue(current.name) || id;
 		const network = legacyValue(current.network) || name;
 		push(candidates, name);
-		if (name != 'wan' && !match(' ' + network + ' ', / wan6? /))
-			return true;
-
-		zone = id;
-		section = current;
-		return false;
+		if (name == 'wan' || match(' ' + network + ' ', / wan6? /)) {
+			zone = id;
+			section = current;
+		}
 	});
+
+	// The unchanged writer refuses an unframed scan above eight zones.
+	// Do not offer a WAN zone that the writer would refuse on that path.
+	if (!shellCanFrame && ordinal > BOUNDED_ZONE_FALLBACK)
+		return { zone: null, section: null, candidates: [] };
 
 	return { zone, section, candidates };
 }
