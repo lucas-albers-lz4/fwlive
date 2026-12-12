@@ -68,8 +68,19 @@ out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --stop 2>&1)"
 [[ "$out" == *"No x86 QEMU pid file"* ]] || fail "x86 --stop without pidfile: $out"
 [[ "$out" == *"--force"* ]] || fail "x86 --stop must mention --force"
 
-out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --force --stop 2>&1)"
-[[ "$out" == *"No x86 QEMU"* ]] || fail "x86 --force --stop must take the stop path: $out"
+# Model a host with no matching guest for the argument-order check. The
+# production fallback would otherwise stop real lab guests by name.
+mkdir "$TMP/no-guest"
+cat >"$TMP/no-guest/pgrep" <<'EOF'
+#!/bin/sh
+: >"$FWLIVE_TEST_PGREP_MARKER"
+exit 1
+EOF
+chmod +x "$TMP/no-guest/pgrep"
+out="$(PATH="$TMP/no-guest:$PATH" FWLIVE_TEST_PGREP_MARKER="$TMP/pgrep-called" \
+	OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --force --stop 2>&1)"
+[[ "$out" == *"No x86 QEMU instance was running."* ]] || fail "x86 --force --stop must take the stop path: $out"
+[[ -f "$TMP/pgrep-called" ]] || fail "x86 --force --stop did not check for a guest"
 
 set +e
 out="$(OWRT_QEMU_PIDFILE="$TMP/missing.pid" "$X86" --stop --force extra 2>&1)"
