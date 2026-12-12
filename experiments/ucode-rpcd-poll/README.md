@@ -204,7 +204,7 @@ Each login receives only the test endpoint plus its selected existing
 roles. The script checks the grants returned by the normal HTTP login.
 It verifies both WAN write permissions without invoking a mutation.
 Only the account with both fwlive read and stock System Log read received
-a count between 1 and 50. Neither role, either alone and an app writer
+a count of 1 to 50 typed logd rows before classification. Neither role, either alone and an app writer
 without System Log all received an explicit application denial. The test
 ACL grants only `fw1502.count`. No package ACL is modified.
 

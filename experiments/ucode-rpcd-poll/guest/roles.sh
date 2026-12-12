@@ -27,20 +27,26 @@ owned=''
 cleanup() {
 	result=$?
 	trap - EXIT
-	uci revert rpcd
-	cp -p "$work/original" /etc/config/rpcd
-	for file in $owned; do rm "$file"; done
-	/etc/init.d/rpcd restart
+	trap '' HUP INT TERM
+	failed=0
+	uci revert rpcd || failed=1
+	cp -p "$work/original" /etc/config/rpcd || failed=1
+	for file in $owned; do rm "$file" || failed=1; done
+	/etc/init.d/rpcd restart || failed=1
 	sleep 2
-	after=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
-	[ "$before" = "$after" ]
-	changes=$(uci changes rpcd)
-	[ -z "$changes" ]
-	objects=$(ubus list)
-	echo "$objects" | grep -qx session
-	echo "$objects" | grep -qx fwlive
-	if echo "$objects" | grep -qx fw1502; then exit 1; fi
-	if [ -f "$work/request" ]; then rm "$work/request"; fi
+	after=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json) || failed=1
+	[ "$before" = "$after" ] || failed=1
+	changes=$(uci changes rpcd) || failed=1
+	[ -z "$changes" ] || failed=1
+	objects=$(ubus list) || failed=1
+	echo "$objects" | grep -qx session || failed=1
+	echo "$objects" | grep -qx fwlive || failed=1
+	if echo "$objects" | grep -qx fw1502; then failed=1; fi
+	if [ -f "$work/request" ]; then rm "$work/request" || failed=1; fi
+	if [ "$failed" != 0 ]; then
+		echo "Cleanup failed. Original rpcd config retained at $work/original. Discard the guest." >&2
+		exit 1
+	fi
 	rm "$work/original"
 	rmdir "$work"
 	echo 'PASS restored rpcd, firewall and package ACL hashes'
@@ -49,8 +55,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 install_file() {
-	(set -C; cat > "$1")
+	(set -C; : > "$1")
 	owned="$owned $1"
+	cat > "$1"
 }
 install_file "$module" <poll-contract.uc
 install_file "$plugin" <count.uc
