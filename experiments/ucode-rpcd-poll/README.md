@@ -185,3 +185,38 @@ The complete lab pipeline still used more CPU and memory. RSS is the
 reported high-water mark, not a sum of simultaneous process footprints.
 This measures CLI processes and pipes with file input. Installed rpcd,
 live logd, forwarding under load and low-power hardware remain unmeasured.
+
+## Installed count probe on 25.12.5
+
+Use a disposable, isolated, single-user Q35 x86/64 OpenWrt 25.12.5 guest with
+stock LuCI, rpcd-mod-ucode and the 0.1.61-r2 package installed. This test
+temporarily changes rpcd logins and restarts rpcd twice. Use a fresh guest
+with no active users. Discard the overlay if cleanup is interrupted.
+
+From this directory, with `guest` set to the guest SSH alias, run
+
+```sh
+tar cf - poll-contract.uc -C guest count.uc verify.uc roles.sh |
+	ssh "$guest" 'mkdir -m 700 /tmp/fw1502 && cd /tmp/fw1502 && tar xf - && sh roles.sh --disposable-qemu'
+```
+
+Each login receives only the test endpoint plus its selected existing
+roles. The script checks the grants returned by the normal HTTP login.
+It verifies both WAN write permissions without invoking a mutation.
+Only the account with both fwlive read and stock System Log read received
+a count of 1 to 50 typed logd rows before classification. Neither role, either alone and an app writer
+without System Log all received an explicit application denial. The test
+ACL grants only `fw1502.count`. No package ACL is modified.
+
+The native method derives both checks from the same uhttpd session.
+A synchronous call back into rpcd stalled in an initial run. Deferring
+the two checks in order let the daemon answer its own session requests.
+Only two affirmative answers lead to a fixed-size logd request. The
+method validates the typed rows and returns their count, never their contents.
+The HTTP client uses a five-second timeout. Cleanup verified the original
+rpcd, firewall and app ACL hashes and removal of the temporary object.
+
+This verifies an installed probe, not a packaged poll replacement. It relies
+on the guest's local ubus trust boundary. It does not cover legacy file/CGI
+sources, classifier output, concurrent requests, cancellation or an encoded
+transport byte limit before ubus decodes data.
