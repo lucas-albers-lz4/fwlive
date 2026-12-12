@@ -204,6 +204,18 @@ else
 	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
 fi
 
+echo "== fwlive native ucode logging status ==" >&2
+if [[ -n "${FWLIVE_NATIVE_UCI:-}" ]]; then
+	ucode_status_args=("${UCODE_BIN:-ucode}")
+	if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
+		ucode_status_args+=(-L "$UCODE_MODULE_DIR")
+	fi
+	"$NODE" tests/fwlive-logging-status-package-input.test.js "${ucode_status_args[@]}"
+	"$NODE" tests/fwlive-ucode-logging-status.test.js "${ucode_status_args[@]}"
+else
+	echo "SKIP: native ucode logging status (set FWLIVE_NATIVE_UCI)" >&2
+fi
+
 echo "== fwlive rpcd security ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 "$NODE" tests/fwlive-rpcd-security.test.js
 
