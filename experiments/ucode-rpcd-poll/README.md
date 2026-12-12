@@ -291,6 +291,25 @@ a separate idle-guest run matched. rpcd RSS was 2,308 KiB before sampling,
 2,416 KiB at calls 100 and 500, and peak RSS was 2,504 KiB. Both runs
 verified cleanup. These observations do not cover forwarding load.
 
+### Installed recovery replay
+
+On a separate idle disposable guest, add `--recovery` to the roles command.
+Only this mode installs the alternate dispatcher wrapper. It sets a 500-row
+request window, supplies a deterministic clock, and injects a read error
+and a malformed row after successful logd reads. HTTP callers cannot
+select these settings. Run this on a fresh guest with room for at least
+500 short log entries. The harness seeds 510 unrelated rows before the
+mixed pair and requires exact row counts on every successful sample.
+
+On OpenWrt 25.12.5 with the 0.1.61-r2 candidate, two runs passed the five
+login roles and cleanup checks. The first 500-row read was timed as 900 ms.
+The next two polls returned only the expected error. The next success
+still reported hot shedding at 250 rows. Healthy polls then read 277 and
+500 rows. The successful payloads matched the shell filter on adjacent
+reads plus the expected adaptive fields. This demonstrates state retention
+through installed HTTP calls with scripted feedback. Natural overload and
+a real logd service outage remain separate tests.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from
@@ -356,6 +375,28 @@ All 80 calls passed without shedding. All six transfers had zero ping loss.
 The native unpaced result was 1.2% below the control. Repeat with alternating
 order before attributing throughput, retransmit or jitter differences to
 polling. The fixed window cannot demonstrate recovery from a larger cap.
+
+### Repeated unpaced transfers
+
+The first row repeats the unpaced measurements above. Four more runs
+used the same image and topology after a reboot. Each started with the
+control. Odd runs measured shell then native, even runs native then shell.
+The host was shared, including a second disposable guest for some runs.
+
+| Run | Control Gbps | Shell Gbps | Native Gbps | Shell median fetch ms | Native median fetch ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 15.293 | 15.257 | 15.108 | 100 | 20 |
+| 2 | 9.157 | 8.572 | 9.928 | 135 | 20 |
+| 3 | 8.263 | 9.771 | 14.416 | 110 | 20 |
+| 4 | 14.534 | 14.552 | 14.817 | 100 | 20 |
+| 5 | 14.729 | 14.324 | 14.498 | 100 | 20 |
+
+All 200 unpaced HTTP samples passed without shedding and all 15 transfers
+had zero ping loss. The native client had lower median fetch time in
+each run. The controls varied from 8.263 to 15.293 Gbps, and the native
+throughput difference changed sign. These runs cannot establish a small
+forwarding regression or gain. Use an isolated host and repeated controls
+for a throughput decision.
 
 ### Selection cost without summaries
 

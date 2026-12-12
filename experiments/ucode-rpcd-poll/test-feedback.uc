@@ -3,6 +3,7 @@
 
 import { createDispatcher } from './dispatch.uc';
 import { renderSample } from './render.uc';
+import { createDispatcher as createRecovery } from './recovery.uc';
 
 // Drive the real dispatcher and renderer with synthetic timing and logd.
 // The larger window is a test-only setting, never a request argument.
@@ -92,3 +93,26 @@ print('PASS dispatch feedback, failure isolation and recovery\n');
 	assert(results[2].shed?.level == 'hot', 'late completion preserved shedding');
 }
 print('PASS overlapping requests retain the current feedback state\n');
+
+// The opt-in guest fixture must leave count calls alone and apply its
+// faults only after real deferred reads. Use immediate completions here.
+{
+	const limits = [];
+	const replay = createRecovery((object, method, args, done) => {
+		if (object == 'session')
+			return done(0, { access: true });
+		push(limits, args.lines);
+		return done(0, { log: [{ msg: 'idle' }] });
+	}, (reply, full, plan) => renderSample(reply, full, () => () => false, plan));
+	const request = { args: { ubus_rpc_session: '0123456789abcdef0123456789abcdef' } };
+	for (let lines in [500, 0, 0, 250, 277, 500]) {
+		assert(replay(request, false).count === 1 && pop(limits) == 50, 'control read');
+		const sample = replay(request, true);
+		assert(pop(limits) == (lines || 250), 'planned logd window');
+		if (lines)
+			assert(sample.effective_limit === lines, 'recovered limit');
+		else
+			assert(sample.error == 'poll_read_failed', 'fault rejected');
+	}
+}
+print('PASS disposable recovery fixture and count isolation\n');

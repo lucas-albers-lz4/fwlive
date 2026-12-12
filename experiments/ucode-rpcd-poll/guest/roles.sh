@@ -4,7 +4,7 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 case "${2:-}" in
-	''|--parallel) measure='' ;;
+	''|--parallel|--recovery) measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -76,7 +76,12 @@ created=1
 for file in poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
 	install_file "$modules/$file" <"$file"
 done
-install_file "$plugin" <count.uc
+if [ "${2:-}" = --recovery ]; then
+	install_file "$modules/recovery.uc" <recovery.uc
+	install_file "$plugin" <recovery-count.uc
+else
+	install_file "$plugin" <count.uc
+fi
 install_file "$acl" <<'JSON'
 {"fw1502":{"description":"Disposable poll probe","read":{"ubus":{"fw1502":["count","sample"]}}}}
 JSON
@@ -142,6 +147,11 @@ for role in neither app logs both writer; do
 	[ "${#sid}" = 32 ]
 	expected=null
 	if [ "$role" = both ]; then
+		if [ "${2:-}" = --recovery ]; then
+			# Fill the window with small, non-selected rows before the pair.
+			awk 'BEGIN { for (i=1; i<=510; i++) print "idle", i }' | logger -t fw1502
+			sleep 1
+		fi
 		pairs=1
 		if [ -n "$measure" ]; then pairs=25; fi
 		while [ "$pairs" -gt 0 ]; do
@@ -154,6 +164,20 @@ for role in neither app logs both writer; do
 	fi
 	for method in count sample; do
 		prepare_request "$sid" fw1502 "$method" '{}'
+		if [ "${2:-}" = --recovery ] && [ "$role" = both ] && [ "$method" = sample ]; then
+			for step in 500 failed malformed hot 277 500; do
+				response=$(fetch)
+				case "$step" in
+					failed|malformed) expected=null ;;
+					*)
+						lines=$step
+						if [ "$step" = hot ]; then lines=250; fi
+						expected=$(ubus call log read "{\"lines\":$lines,\"stream\":false}" | /usr/libexec/fwlive-log-filter.sh) ;;
+				esac
+				printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both recovery "$step"
+			done
+			continue
+		fi
 		calls=1
 		if [ "$role" = both ] && [ "$measure" = "$method" ]; then
 			calls=100

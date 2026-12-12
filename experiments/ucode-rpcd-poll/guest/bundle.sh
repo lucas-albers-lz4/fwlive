@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
-trap 'rm -f "$work/spec.json"; rmdir "$work"' EXIT
+trap 'rm -f "$work/spec.json" "$work/recovery-count.uc"; rmdir "$work"' EXIT
 node -e 'process.stdout.write(JSON.stringify(require("../../core/fwlive-log").CLASSIFY_SPEC))' > "$work/spec.json"
-tar cf - poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc test-feedback.uc -C ../ucode-rpcd classifier.uc -C ../ucode-rpcd-poll/guest count.uc verify.uc roles.sh -C "$work" spec.json
+sed 's/fw1502[.]dispatch/fw1502.recovery/' guest/count.uc > "$work/recovery-count.uc"
+tar cf - poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc recovery.uc test-feedback.uc -C ../ucode-rpcd classifier.uc -C ../ucode-rpcd-poll/guest count.uc verify.uc roles.sh -C "$work" spec.json recovery-count.uc

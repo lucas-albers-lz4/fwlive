@@ -5,7 +5,7 @@ import { stdin } from 'fs';
 
 const role = ARGV[0];
 const input = json(stdin.read(262144));
-const sample = ARGV[1] == 'sample' || ARGV[1] == 'parallel';
+const sample = ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
 const result = sample ? input[0].result : input.result;
 assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
 const data = result[1];
@@ -62,6 +62,21 @@ if (ARGV[1] == 'login') {
 	assert(elapsed >= 0, 'invalid fetch duration');
 	printf('sample received=%d selected=%d forwarding=%d hot=%d fetch_ms=%d\n',
 	       data.messages_received, length(data.log), forwarded, hot ? 1 : 0, elapsed * 10);
+} else if (ARGV[1] == 'recovery' && role == 'both') {
+	const step = ARGV[2];
+	if (step == 'failed' || step == 'malformed') {
+		assert(same(data, { error: 'poll_read_failed' }), 'expected rejected sample');
+	} else {
+		const limit = step == 'hot' ? 250 : int(step);
+		assert(input[1].messages_received == limit && length(input[1].log), 'incomplete recovery fixture');
+		input[1].adaptive = 1;
+		input[1].effective_limit = limit;
+		input[1].truncated = limit < 500 ? 1 : 0;
+		if (step == 'hot')
+			input[1].shed = { level: 'hot', limit };
+		assert(same(data, input[1]), 'unexpected recovery sample');
+	}
+	printf('PASS recovery %s\n', step);
 } else if (sample && role == 'both') {
 	if (ARGV[1] == 'parallel' && same(data, { error: 'poll_busy' })) {
 		print('busy\n');
