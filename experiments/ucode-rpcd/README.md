@@ -19,6 +19,21 @@ drive both versions through their public methods and compare the reply,
 committed mask, pending delta, and baseline marker after each transition.
 Keep the real-UCI and failure injection evidence separate.
 
+## Test the remaining read paths
+
+- [Direct logd poll contract](../ucode-rpcd-poll/README.md) exercises typed
+  limits, both grant decisions for the same session, and the generated
+  classifier against native logd-shaped rows.
+- [Reverse DNS contract](resolve.md) compares reply shape, lookup order, byte
+  bounds and admission limits with the shell against shared resolver fixtures.
+
+The installed v0.1.61 APK passed the four-session HTTP ACL smoke, the
+same-version APK reinstall check, and the uninstall checks for restoring the
+saved mask and preserving a later operator change. That evidence applies to the
+shell baseline. The poll and DNS workers are reusable logic with injected
+dependencies. They still need request binding, native transport, adaptive
+handling and package tests before activation.
+
 ## Run the rules contract on a host
 
 Run the shell contract and the worker against the same UCI and nft fixtures.
