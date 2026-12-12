@@ -1,0 +1,10 @@
+#!/bin/sh
+# Lab-only rpcd exec adapter. Its worker and method are fixed; stdin is ignored.
+case "$1" in
+	list) printf '%s\n' '{"rules":{}}' ;;
+	call)
+		[ "${2:-}" = rules ] || exit 1
+		exec /usr/libexec/fwlive-ucode-prototype-rules </dev/null
+		;;
+	*) exit 1 ;;
+esac
