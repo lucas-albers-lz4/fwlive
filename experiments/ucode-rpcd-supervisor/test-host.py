@@ -26,8 +26,13 @@ int main(int argc, char **argv) {
  if (!strcmp(mode,"early-eof")) { close(1); sleep(20); return 0; }
  pid_t p=fork(); if (p<0) return 8;
  if (!p) { sleep(20); return 0; }
- FILE *f=fopen(getenv("TEST_PIDFILE"),"w"); if (!f) return 9;
- fprintf(f,"%ld %ld\n",(long)getpid(),(long)p); fclose(f);
+ const char *pidfile=getenv("TEST_PIDFILE");
+ char *tmp=malloc(strlen(pidfile)+5); if (!tmp) return 9;
+ sprintf(tmp,"%s.tmp",pidfile);
+ FILE *f=fopen(tmp,"w"); if (!f) return 9;
+ if (fprintf(f,"%ld %ld\n",(long)getpid(),(long)p)<0 || fclose(f)) return 9;
+ if (rename(tmp,pidfile)) return 9;
+ free(tmp);
  sleep(20); return 0;
 }
 '''

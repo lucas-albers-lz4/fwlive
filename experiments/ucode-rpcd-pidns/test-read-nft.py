@@ -153,7 +153,10 @@ import subprocess
 import sys
 from pathlib import Path
 p = subprocess.Popen([sys.argv[1]], stdout=subprocess.DEVNULL)
-Path(sys.argv[2]).write_text(str(p.pid))
+pidfile = Path(sys.argv[2])
+tmpfile = pidfile.with_suffix(".tmp")
+tmpfile.write_text(str(p.pid))
+tmpfile.replace(pidfile)
 p.wait()
 """, cancel_exe, pidfile],
         env=environment("hang", ready),
