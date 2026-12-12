@@ -36,7 +36,7 @@ def alive(pid):
     try:
         fields = pathlib.Path(f'/proc/{pid}/stat').read_text().split()
         return fields[2] != 'Z'
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 def wait_for(test, description, timeout=4):
