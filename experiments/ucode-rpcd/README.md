@@ -33,7 +33,7 @@ The installed v0.1.61 APK passed the four-session HTTP ACL smoke, the
 same-version APK reinstall check, and the uninstall checks for restoring the
 saved mask and preserving a later operator change. That evidence applies to the
 shell baseline. The poll and DNS workers are reusable logic with injected
-dependencies. They still need request binding, native transport, adaptive
+dependencies. DNS also has an optional native PTR lab CLI. Both need rpcd binding, adaptive
 handling and package tests before activation.
 
 ## First packaged slice
