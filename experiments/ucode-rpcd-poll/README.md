@@ -30,12 +30,28 @@ experiments/ucode-rpcd-poll/test-contract.sh
 Use `UCODE_BIN` and `UCODE_MODULE_DIR` if the host interpreter and modules are
 outside their default paths.
 
-The authorization callback is a test seam. It does not try to infer the
-caller from `request.info.acl`. The isolated guest probe saw root/root both
-for direct root ubus and for a delegated HTTP login. Establish a trusted
-session binding with real uhttpd/rpcd before wiring the seam to a method.
-Stock LuCI log access, the actual logd transport and timeout, the adaptive
-cap and reply metadata, and old file/CGI paths are outside this test.
+The authorization callback still needs the installed handler and log transport.
+The experiment leaves adaptive sampling, timeout supervision and legacy file
+and CGI paths for later stages.
+
+## HTTP session binding on the guest
+
+A temporary native method on the 25.12.5 guest declared
+`args: { ubus_rpc_session: '' }`. Two independent delegated accounts each
+received their own authenticated HTTP envelope session inside the handler.
+The probe compared sessions without printing them. Both calls reported
+`root/root` in `request.info.acl`. The reader could not invoke a write-only
+method, and an anonymous request could not invoke the reader method.
+
+uhttpd rejected `ubus_rpc_session` supplied in the HTTP call body, including
+the same session, another live session, an invalid session and null. Direct
+root ubus calls reached the handler with null when omitted or the supplied
+string when declared. An explicit null failed argument validation.
+
+For the installed poll method, use the session argument from the trusted
+uhttpd ingress and recheck both grants against it. The argument alone and the
+ubus peer metadata cannot establish that the caller came through uhttpd.
+Keep the local ubus access boundary in the installed test.
 
 ## Guest evidence
 
