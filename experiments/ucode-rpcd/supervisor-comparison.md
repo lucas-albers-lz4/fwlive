@@ -13,11 +13,12 @@ nonzero exit and enforce an admission limit across all requests.
 | A stalled output reader | Host test reaches deadline | Host test reaches deadline |
 | Slow substitute worker | Host timeout and owner-death tests pass. Earlier guest prototype cleaned its group in the tested timeout and rpcd restart. | Host tests verify the whole namespace exits, including a descendant that changes session. Guest direct rpcd restart removes the test namespace. |
 | Intermediate ucode process remains alive | The direct-owner proof cannot establish cancellation through the intermediary. | Guest restart leaves the namespace alive at one second. The reader removes it by its own deadline. |
-| Hard kill of supervisor | Killing the request owner notifies the guardian. Killing the guardian itself can leave descendants alive, and a process can leave the group. | Host test kills the supervisor. The namespace init dies and the test observes no remaining namespace members. |
+| Hard kill of supervisor | Killing the request owner notifies the guardian. Killing the guardian itself can leave descendants alive, and a process can leave the group. A setsid fixture did survive the group timeout. | Host test kills the supervisor. The namespace init dies and the test observes no remaining namespace members. |
 | Cost and dependencies | Native binary and an extra guardian process. stderr is outside the stdout cap. | Native binary and the kernel's PID namespace feature. Suppresses command stderr. No extra userspace namespace utility on the tested guest. |
 
 The guest lifecycle faults used controlled substitute processes, not a
-stall inside nft. The current process-group publication and backpressure
+stall inside nft. Host owner-death checks use fixture deadlines longer than
+the cancellation observation window. The current process-group publication and backpressure
 checks are host evidence. The kernel may still delay exit or reaping for a
 task blocked in uninterruptible I/O.
 

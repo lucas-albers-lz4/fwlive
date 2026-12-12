@@ -119,7 +119,8 @@ static int publish(int signal_fd, int64_t deadline, const unsigned char *bytes, 
 		{ .fd = signal_fd, .events = POLLIN },
 	};
 	int flags = fcntl(STDOUT_FILENO, F_GETFL);
-	if (flags < 0 || fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) < 0)
+	if (flags < 0 || signal(SIGPIPE, SIG_IGN) == SIG_ERR ||
+	    fcntl(STDOUT_FILENO, F_SETFL, flags | O_NONBLOCK) < 0)
 		return 125;
 	int result = 0;
 	while (size) {

@@ -87,15 +87,15 @@ def wait_for_tree(supervisor, marker):
     return wait_for(locate)
 
 
-def command(work):
+def command(work, deadline, name):
     fixture_source = work / "fixture.c"
     fixture_source.write_text(FIXTURE)
     cc = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
-    exe = work / "read-nft"
+    exe = work / name
     target = work / "fixture"
     subprocess.run([*cc, fixture_source, "-o", target], check=True)
     subprocess.run([
-        *cc, f'-DNFT_PATH="{target}"', "-DMAX_BYTES=131072", "-DDEADLINE_MS=1200",
+        *cc, f'-DNFT_PATH="{target}"', "-DMAX_BYTES=131072", f"-DDEADLINE_MS={deadline}",
         HERE / "read-nft.c", "-o", exe,
     ], check=True)
     return exe
@@ -107,7 +107,8 @@ def environment(mode, ready):
 
 
 def verify(work):
-    exe = command(work)
+    exe = command(work, 1200, "read-nft")
+    cancel_exe = command(work, 10000, "read-nft-cancel")
     ready = work / "ready"
     for mode, status, stdout in [
         ("ok", 0, b"fixture ruleset\n"),
@@ -123,7 +124,8 @@ def verify(work):
         assert proc.returncode == 124
         wait_for(lambda: not members(identity))
 
-    with subprocess.Popen([exe], env=environment("hang", ready), stdout=subprocess.PIPE) as proc:
+    # A long deadline decouples the cancellation checks from timer expiry.
+    with subprocess.Popen([cancel_exe], env=environment("hang", ready), stdout=subprocess.PIPE) as proc:
         identity = wait_for_tree(proc.pid, ready)
         proc.kill()
         assert proc.communicate(timeout=3)[0] == b""
@@ -135,10 +137,12 @@ def verify(work):
     source, sink = os.pipe()
     with os.fdopen(source, "rb") as source, os.fdopen(sink, "wb") as sink:
         fcntl.fcntl(source.fileno(), fcntl.F_SETPIPE_SZ, 4096)
+        original_flags = fcntl.fcntl(sink.fileno(), fcntl.F_GETFL)
         with subprocess.Popen([exe], env=environment("medium", ready), stdout=sink) as proc:
-            sink.close()
             assert proc.wait(timeout=3) == 124
-            assert len(source.read()) == 4096
+            assert fcntl.fcntl(sink.fileno(), fcntl.F_GETFL) == original_flags
+        sink.close()
+        assert len(source.read()) == 4096
 
     # Simulate an owning process (e.g. the ucode entry point) disappearing.
     identity = None
@@ -151,7 +155,7 @@ from pathlib import Path
 p = subprocess.Popen([sys.argv[1]], stdout=subprocess.DEVNULL)
 Path(sys.argv[2]).write_text(str(p.pid))
 p.wait()
-""", exe, pidfile],
+""", cancel_exe, pidfile],
         env=environment("hang", ready),
     ) as launcher:
         reader = wait_for(lambda: int(pidfile.read_text()) if pidfile.is_file() else 0)
