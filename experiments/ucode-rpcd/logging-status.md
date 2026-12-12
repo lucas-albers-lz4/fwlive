@@ -111,8 +111,9 @@ An authenticated `logging_status` request returned a ten-field status
 object, and removing the worker temporarily produced ubus status 5 without
 a success object. The worker was restored after the check.
 
-The guest passed clean installation, r1-to-r2 upgrade with staged UCI,
-same-version reinstall, r2-to-r1 downgrade, and removal. The lifecycle
+The guest passed installation from package absence with an existing legacy
+marker, r1-to-r2 upgrade with staged UCI, same-version reinstall,
+r2-to-r1 downgrade, and removal. The lifecycle
 check verified v2 marker restoration and preservation of a later operator
 change to the log mask. The downgrade preserved a separate v2 marker
 and mask. The guest was restored to r1 with matching firewall, rpcd, ACL
