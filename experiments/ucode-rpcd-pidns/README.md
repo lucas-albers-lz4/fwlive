@@ -31,7 +31,23 @@ the namespace's leader and a child that called setsid, then check that the
 namespace has no remaining processes after cleanup. The test compiles a
 separate fixture build with reduced limits and an owned executable path.
 
-## OpenWrt 25.12.5 observation
+## Run ucode inside the namespace
+
+The second host test runs ucode as PID 1. It uses `fs.popen` to start a
+fixture whose descendant
+starts a separate session. Run it with native ucode and its fs module.
+
+```sh
+UCODE_BIN=/absolute/path/to/ucode UCODE_MODULE_DIR='/path/to/modules/*.so' \
+  unshare --map-root-user --pid --fork --mount-proc sh -c \
+  'python3 experiments/ucode-rpcd-pidns/test-ucode-init.py & wait "$!"'
+```
+
+The test verifies fixed arguments and normal output, then observes the ucode
+PID 1 and its process tree disappear after timeout and launcher death. This
+host fixture does not establish installed rpcd cancellation or real nft behavior.
+
+## Original OpenWrt 25.12.5 observation
 
 A host-built static x86/64 lab binary successfully created its namespace on
 the existing disposable 25.12.5 x86/64 guest without installing any packages.
@@ -46,7 +62,5 @@ fixture processes remained at that check and were gone by the reader's own
 deadline. The lab plugin and processes were removed and the shipped
 `fwlive` object verified afterward.
 
-This establishes the observable lifetime of both fixture layouts on that
-guest. An actual stalled nft dump, proof of explicit cancellation through a
-ucode intermediary, supported kernel configurations, and installed size and
-resource use are still needed before advancing this approach.
+The [follow-up guest experiment](ucode-lifetime.md) puts the ucode worker
+inside the namespace and measures cancellation with real nft and DNS children.
