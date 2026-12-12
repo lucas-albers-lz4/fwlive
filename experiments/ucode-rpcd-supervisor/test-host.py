@@ -74,7 +74,10 @@ with tempfile.TemporaryDirectory(prefix='fwlive-nft-supervisor-') as tmp:
         if mode == 'owner-death':
             os.kill(proc.pid, signal.SIGKILL)
         proc.wait(timeout=4)
-        wait_for(lambda: not alive(leader) and not alive(child), f'{mode}: descendants survived')
+        wait_for(
+            lambda leader=leader, child=child: not alive(leader) and not alive(child),
+            f'{mode}: descendants survived',
+        )
         if mode == 'timeout':
             assert proc.returncode == 1
         print(f'PASS {mode}: direct worker and descendant stopped')
