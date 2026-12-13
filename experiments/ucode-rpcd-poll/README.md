@@ -693,7 +693,8 @@ same launcher with parent-signal setup omitted left the owner,
 collector and source alive after the two-second check even though
 rpcd had exited. Both runs used the same packaged interface and
 checked for restoration of the original executable, role configuration
-and method signatures.
+and method signatures. The lifecycle fixture removes the adaptive state
+and lock it created after its tracked workers exit.
 
 The host test checks the argument and parent guards, fixed byte
 publication, and termination of a blocked publisher when its parent

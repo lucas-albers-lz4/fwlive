@@ -14,6 +14,10 @@ collector_script=/tmp/fw1502/guarded-reply.uc
 [ -x "$owner_script" ]
 [ -r "$collector_script" ]
 [ "$(awk '$5 == "/usr/libexec/rpcd/fwlive" { n++ } END { print n+0 }' /proc/self/mountinfo)" = 1 ]
+adaptive_state=/var/run/fwlive-state.json
+for path in "$adaptive_state" "$adaptive_state.lock"; do
+	[ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
+done
 rpcd_exe=$(readlink -f "$(command -v rpcd)")
 logd_exe=$(readlink -f "$(command -v logd)")
 shell_exe=$(readlink -f /bin/sh)
@@ -31,6 +35,8 @@ log_pid=''
 log_start=''
 watchdog=''
 client=''
+owner_start=''
+owns_adaptive=0
 
 # /proc stat's comm can contain spaces; remove both leading fields first.
 proc_fields() {
@@ -67,6 +73,17 @@ cleanup() {
 	resume_logd || restored=1
 	if [ -n "$watchdog" ]; then wait "$watchdog" || restored=1; fi
 	if [ -n "$client" ]; then wait "$client" || :; fi
+	if [ -n "$owner_start" ]; then
+		wait_start=$(ticks)
+		while same_pid "$owner" "$owner_start" || same_pid "$collector" "$collector_start" ||
+			same_pid "$leaf" "$leaf_start"; do
+			if [ "$(( $(ticks) - wait_start ))" -ge 600 ]; then
+				restored=1
+				break
+			fi
+			sleep 1
+		done
+	fi
 	if [ "$restore_rpcd" -eq 1 ]; then
 		uci revert rpcd || restored=1
 		cp -p "$work/original" /etc/config/rpcd || restored=1
@@ -86,8 +103,11 @@ cleanup() {
 		[ "$have_signatures" = 1 ] || restored=1
 	fi
 	[ "$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)" = "$before" ] || restored=1
+	if [ "$restored" -eq 0 ] && [ "$owns_adaptive" -eq 1 ]; then
+		rm -f "$adaptive_state" "$adaptive_state.lock" || restored=1
+	fi
 	if [ "$restored" -eq 0 ]; then
-		echo 'PASS restored rpcd config, ACL and firewall hashes while retaining the lab overlay'
+		echo 'PASS restored rpcd config, ACL, firewall hashes and adaptive fixture state'
 	else
 		result=1
 	fi
@@ -148,6 +168,7 @@ sample() {
 	' "$2"
 }
 sid=$(login)
+owns_adaptive=1
 sample "$sid" "FWLIVE_OWNER_BEFORE_${section}"
 
 daemon=$(pidof rpcd)
