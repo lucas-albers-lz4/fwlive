@@ -18,6 +18,9 @@ UCODE_MODULE_DIR=/absolute/path/to/modules \
 experiments/wan-contract/test-direct.sh
 ```
 
+The native logging-status lane in `scripts/fwlive-test.sh` runs the same
+fixture under dash and BusyBox sh using its `FWLIVE_NATIVE_UCI` CLI.
+
 The harness creates a fresh private directory under `/tmp` and deletes it
 on exit. Use only this generated fixture. Some libuci builds retain the
 default delta search path even with an explicit savedir. The harness

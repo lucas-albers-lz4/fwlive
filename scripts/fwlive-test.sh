@@ -228,6 +228,8 @@ if [[ -n "${FWLIVE_NATIVE_UCI:-}" ]]; then
 	fi
 	"$NODE" tests/fwlive-logging-status-package-input.test.js "${ucode_status_args[@]}"
 	"$NODE" tests/fwlive-ucode-logging-status.test.js "${ucode_status_args[@]}"
+	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" dash experiments/wan-contract/test-direct.sh
+	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-direct.sh
 else
 	echo "SKIP: native ucode logging status (set FWLIVE_NATIVE_UCI)" >&2
 fi
