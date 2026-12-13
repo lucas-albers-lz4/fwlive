@@ -104,6 +104,34 @@ verify published '.effective_limit == 500 and .truncated == 0 and (has("shed") |
 [[ ! -e "$dir/state.new" ]]
 echo 'PASS independent poll workers, atomic feedback, overlap, contention, disabled mode and hot recovery'
 
+printf null > "$dir/state"
+# A byte cap alone cannot finish a read whose producer never sends EOF.
+# The host supervisor owns the deadline. Keep the FIFO open even after
+# sending valid JSON, so an early reply would publish a bogus fast sample.
+timeout --foreground -k 1 3 "${worker[@]}" "$dir/held" --shared "$dir" 100 \
+	< "$dir/request" > "$dir/stalled" 2> "$dir/stalled.status" &
+supervisor=$!
+exec 7>"$dir/held"
+cat "$dir/empty" >&7
+# Planning must not pin the feedback lock. A peer can still publish while
+# this worker waits for EOF. Give the peer no copy of the FIFO writer.
+poll "$dir/empty" 901 7>&-
+verify published '.effective_limit == 500 and .truncated == 0'
+jq -e '.duration_ms == 901 and .bucket == "hot" and .limit == 250' "$dir/state" >/dev/null
+cp "$dir/state" "$dir/before-timeout"
+jobs -pr > "$dir/active"
+grep -Fxq "$supervisor" "$dir/active"
+rc=0
+wait "$supervisor" || rc=$?
+exec 7>&-
+[[ $rc == 124 && ! -s "$dir/stalled" && ! -s "$dir/stalled.status" ]]
+cmp "$dir/before-timeout" "$dir/state"
+[[ ! -e "$dir/state.new" ]]
+poll "$dir/empty" 100
+verify published '.effective_limit == 250 and .shed.level == "hot"'
+jq -e '.duration_ms == 100' "$dir/state" >/dev/null
+echo 'PASS stalled log deadline, concurrent publication and recovery'
+
 # A real monotonic sample. Start the delay only after the worker opens the
 # FIFO. Do not assume any upper bound on scheduler latency or the next poll.
 printf null > "$dir/state"

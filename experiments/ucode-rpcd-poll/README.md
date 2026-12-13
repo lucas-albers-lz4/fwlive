@@ -96,6 +96,14 @@ reads, malformed batches, oversized replies, an unavailable clock and a
 contended lock leave the hot state intact. Subsequent successful workers
 recover through 250, 277 and 500 rows.
 
+A second FIFO case supplies a complete small log object but withholds EOF.
+GNU timeout gives that one host worker three seconds to finish. A peer
+must publish a hot decision before the timeout. The interrupted worker
+must leave no reply, feedback message or temporary file, and the next
+worker must use the peer’s cap and publish its own healthy result.
+This exercises external cancellation of a direct host process. The
+installed transport still needs its own deadline and recovery tests.
+
 Measured mode shares the dispatcher’s `clock(true)` conversion. Two
 nonzero centisecond samples produce an elapsed time in 10 ms increments.
 Equal samples count as zero milliseconds. Missing or backwards readings
@@ -107,7 +115,7 @@ The test uses no upper latency threshold. The enclosing harness timeout
 guards the test process only.
 
 This fixture assumes a trusted private directory. It does not test live
-logd latency, request deadlines, crash durability, restart policy, sharing
+logd latency, installed request deadlines, crash durability, restart policy, sharing
 with DNS or compatibility with the installed state file.
 The fixture accepts a valid
 1,024-byte snapshot. The tests verify that an extra byte, malformed JSON or
