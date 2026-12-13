@@ -77,6 +77,10 @@ echo "== fwlive shellcheck (libexec/rpcd) ==" >&2
 bash "$ROOT/scripts/fwlive-shellcheck.sh"
 bash "$ROOT/tests/fwlive-shellcheck-tabs.test.sh"
 
+for gate in shellcheck parse-quota queue behavior; do
+	bash "$ROOT/tests/coderabbit-pr-watch-$gate.test.sh"
+done
+
 echo "== fwlive invariant rules, shipped JS (ast-grep) ==" >&2
 bash "$ROOT/scripts/fwlive-ast-grep.sh"
 bash "$ROOT/tests/fwlive-ast-grep-rules.test.sh"

@@ -188,6 +188,13 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
   post-trigger bot comments scoped to `triggered_at`.
 - **State / lock:** `~/.cache/fwlive/coderabbit-pr-watch.state` and
   `coderabbit-pr-watch.lock` (single instance).
-- **Gate:** `bash tests/coderabbit-pr-watch-shellcheck.test.sh`
+- **Retries** require a fresh affirmative probe and the shared cooldown. After
+  Ready or three successful manual requests on a head, the watcher keeps
+  checking for completion but leaves further action to the operator. A new
+  commit starts a fresh queue entry.
+- **Operation** requires Bash, gh, flock and GNU coreutils. `--once` runs one
+  pass without sleeping through cooldown. Unreadable or exhausted queues
+  return a failure. Continuous mode retries after the polling interval.
+- **Tests** run offline via `scripts/fwlive-test.sh` with jq and ShellCheck.
 
 Restart the background watcher after changing the script.
