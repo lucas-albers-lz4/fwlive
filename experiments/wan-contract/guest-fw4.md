@@ -25,10 +25,11 @@ sh guest-fw4.sh --disposable-qemu
 The writer commits into a private copy. The harness waits for its
 unlocked reload callback and checks that a separate descriptor can
 acquire the lock. It mounts the resulting file over the guest firewall
-file, runs `fw4 check` and `fw4 reload`, inspects the running nftables
+file, runs `fw4 check` and `/etc/init.d/firewall reload`, inspects the running nftables
 chain, then removes the mount before acknowledging the callback.
 A failed check aborts the worker. The exit trap attempts to unmount
-and reload the original configuration.
+and reload the original configuration. The worker receives the service
+outcome through a file published by rename after unmount.
 
 On 25.12.5 r33051-f5dae5ece4 the log rule count went from one to zero
 on Disable, back to one on Enable and to zero on restore. The full
@@ -39,7 +40,47 @@ Changing the expected Disable count to one forced a failure after
 reload. The original file hash, absence of the mount and restored
 logging rule were checked before repeating the successful run.
 
-This exercises real reloads from the private writer's output. The
-harness runs the reload outside ucode. It does not install the writer,
-exercise rpcd, measure packet delivery or prove rollback on a real
-reload error.
+## Rejected reloads and recovery
+
+On the same disposable image, opt in to the additional fault cases.
+
+```sh
+sh guest-fw4.sh --disposable-qemu --recovery
+```
+
+This temporarily moves `/var/run/fw4.state` into the private fixture
+while the mounted configuration passes `fw4 check`. The service must
+exit 1 and report that the firewall does not appear to be loaded. The
+harness puts the state file back before resuming the waiting writer.
+No other process should manage the firewall during this test.
+
+| Request | Private configuration after rejection | Running WAN log rule |
+| --- | --- | --- |
+| Disable | Reverted to mask 1 | Present |
+| Enable | Reverted to an absent option, saved marker retained | Absent |
+| Restore | Off value committed, marker retained | Present until retry |
+
+A fresh restore then reported no UCI change, reloaded successfully and
+retired the marker. The test checks generations, both staging areas,
+the complete CLI view and the running rule count. A separate interruption
+test sent TERM just after moving the state file. The state file returned,
+the bind mount was gone, the original file checksum and WAN rule passed,
+and the recovery sequence ran successfully again.
+
+### A zero service status can hide rejection
+
+The final diagnostic uses a separate copy of the original on-mask
+configuration with a deliberately invalid nftables include. The guest
+is still running the off-mask rules. On 25.12.5, `fw4 check` failed and
+the service emitted a syntax error naming the include, yet returned 0.
+The running chain stayed off. The diagnostic records the observed exit
+code, checks that the rule stayed absent, then reloads the unmodified
+original. It does not send a fabricated failure to the writer.
+
+The shipped shell helper relies on the service status. This result limits
+what a successful return can establish. Before packaging a new writer,
+test how it handles a rejected ruleset when the service returns success.
+The explicit failure cases above cover nonzero status only.
+
+The harness runs the service outside ucode. It does not install the writer,
+exercise rpcd or measure packet delivery.

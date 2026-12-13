@@ -245,6 +245,10 @@ latency, run independent clients or exercise package-manager dispatch.
 
 ## Direct writer on an OpenWrt guest (#1505)
 
+For the separate test that changes the **running guest firewall**, see
+[fw4 reload and failure recovery](guest-fw4.md). The procedure below
+uses a stub reload.
+
 Use only a disposable x86/64 Q35 guest running OpenWrt 25.12.5 with
 luci-app-fwlive 0.1.61-r1 installed. The test checks the installed shell
 helper digest before sourcing it. Require a clean default UCI staging
