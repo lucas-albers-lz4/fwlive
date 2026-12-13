@@ -716,6 +716,44 @@ the direct modern poll chain on the exercised x86/64 guest. Legacy
 source supervision, arbitrary descendant trees, remote logd
 cancellation and device resource measurements remain separate checks.
 
+### Installed poll admission comparison (#1502)
+
+The modern poll owner checks both stock session grants before trying
+either of two nonblocking file locks. A full pool returns `poll_busy`
+before poll planning, log reads or adaptive feedback. The inherited
+descriptor holds the slot for the owner and its worker processes. The
+guest fixtures keep both slot inodes stable until tracked work finishes.
+
+Run `python3 experiments/ucode-rpcd-poll/guest/test-admission.py` on a
+Linux host with `flock` to check fallback to the second slot, release on
+completion, the busy reply and rejection of a symlink slot.
+
+For the installed comparison, stage the guarded poll bundle and APK as
+above. Stage the existing [rules and resolver workers](../ucode-rpcd-pidns/shared-admission/README.md#run-the-checks)
+under the private `/tmp/fw1504` directory with root ownership and mode
+`0700`. Give the peers read and execute permissions as appropriate and
+keep group and other write permissions clear. Leave the temporary peer
+object and its slot files for the comparison runner to create. With the
+resolver installed from the verified offline feed, run this from
+`/tmp/fw1502` on the disposable guest.
+
+```sh
+sh admission-compare.sh --disposable-qemu /path/to/guard
+```
+
+Both runs hold two authorized polls while logd is paused. With dedicated
+slots, the rules reader and the loopback PTR resolver retain access to
+their own pool. With shared slots, both peer methods return their existing
+busy replies. Both layouts require a third poll to return `poll_busy`,
+an app-only request to remain denied, and the adaptive state to stay
+unchanged. The reverse check holds both peer slots using real rules
+workers blocked on the firewall UCI lock. An authorized poll still
+works with dedicated slots and returns busy with shared slots. After
+stock rpcd stop, the fixture checks both poll chains
+and both slots before resuming the same logd. Fresh authorization and
+peer recovery follow. This compares the resource policies in the lab.
+The production response and pool size still need a package decision.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from
