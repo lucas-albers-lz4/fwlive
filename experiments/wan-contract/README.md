@@ -53,6 +53,28 @@ both dash and BusyBox ash reproduced the original failure on repository
 snapshot `8687f6f` (helper revision `4bdefe1`, #1489). The old helper
 reported success and changed LAN to 4 while WAN stayed at 3.
 
+## Package removal hook
+
+```sh
+FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --prerm
+```
+
+These six cases run the Makefile’s removal hook in a subshell. The harness
+substitutes the already loaded adapter for the installed helper import so
+that UCI stays private and reloads remain stubbed. Unlike the action-only
+package tests, the restore function reads and commits a real UCI fixture.
+
+Each case first verifies both upgrade guards leave the enabled firewall,
+saved marker, generation and pending edits intact. Successful opkg and APK
+removal must restore the original UCI export and reload exactly once.
+A foreign delta, a new operator mask or a busy lock must leave the marker
+and configuration intact and log a failure while allowing removal to finish.
+The lock test disables retries. After a failed reload the marker must survive
+so a second invocation can finish restoration.
+
+These tests exercise the hook arguments only. Package-manager dispatch,
+real reloads and version transitions still need disposable guests.
+
 ## Future adapters
 
 `FWLIVE_WAN_CONTRACT_ADAPTER` may name a shell adapter implementing

@@ -174,6 +174,8 @@ bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	dash experiments/wan-contract/native.sh --disable-reorder
 	busybox sh experiments/wan-contract/native.sh --disable-reorder
+	dash experiments/wan-contract/native.sh --prerm
+	busybox sh experiments/wan-contract/native.sh --prerm
 	dash tests/fwlive-logging-native-budget.test.sh
 	dash tests/fwlive-logging-native-budget.test.sh empty
 	dash tests/fwlive-logging-native-budget.test.sh quoted
