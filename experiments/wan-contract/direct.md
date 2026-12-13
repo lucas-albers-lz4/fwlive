@@ -92,9 +92,10 @@ Disable, the older client reports success with no marker retained.
 
 ## Controlled lock retry
 
-The lifecycle suite also runs ten lock cases per shell with a retry
-callback. Each acquisition can retry once on the same open file
-description after a one-second sleep. This includes taking the lock
+The lifecycle suite also runs fourteen lock cases per shell. A caller can
+request zero through five retries per acquisition on the same file
+description, with one second between attempts. A callback without an
+explicit budget requests one retry. This includes taking the lock
 again after reload. Selection starts under the acquired lock. Setup
 errors and transaction errors never trigger another attempt.
 
@@ -106,10 +107,19 @@ an intervening generation change and replacement of the lock inode.
 A monotonic lower bound checks that the sleep ran. These tests do not
 bound scheduler delay or measure throughput.
 
-This host fs module reports lock failures as localized strings. The
-experiment retries any failed lock syscall once when opted in. The
-shell retries only contention and normally allows five seconds. Matching
-its error classification and full retry budget remains a packaging gate.
+Four cases use the shell's full five-retry budget. They hold through
+timeout, release before the final Enable attempt, supersede rollback and
+hand off restore cleanup. The host and 25.12.5 x86/64 guest both reported
+`Resource temporarily unavailable` on lock contention. The fs module
+provides error text only. The fixture stops on any other message, so
+localization or other libc wording can cause an early refusal. This
+remains a portability gate before packaging.
+
+On a disposable OpenWrt 25.12.5 x86/64 Q35 guest, the same four modes
+of `test-lock-retry.uc` with argument `5` ran against the private named
+fixture. Timeout left mask 2 with zero reloads. Handoff committed 3,
+a newer generation prevented rollback of 3, and restore cleanup left 2.
+The guest used ucode 2026.01.16~85922056-r2 and stub reloads.
 
 ## Limits
 
@@ -120,6 +130,5 @@ operations and assumes one writer owns the scratch directory. It does
 not simulate all interleavings or an interrupted process.
 
 General WAN selection, anonymous zones, unset masks and deletion still
-need coverage before this can run the full `native.sh` contract. Lock
-retries, real reloads, interrupted writes, package transitions and timing
+need coverage before this can run the full `native.sh` contract. Real reloads, interrupted writes, package transitions and timing
 on an installed device remain unverified for this writer.
