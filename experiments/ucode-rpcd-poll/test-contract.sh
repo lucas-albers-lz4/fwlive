@@ -17,6 +17,11 @@ trap 'rm -rf "$work"' EXIT
 
 sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
 bash "$here/test-filter.sh" "$work" "${ucode[@]}"
+if [[ "$(uname -s)" == Linux && -x /bin/busybox ]]; then
+	python3 "$here/test-reply-budget.py" "${ucode[@]}"
+else
+	printf '%s\n' 'SKIP: reply budget test requires Linux and /bin/busybox' >&2
+fi
 
 "${ucode[@]}" -S "$here/test-dispatch.uc"
 "${ucode[@]}" -S "$here/test-feedback.uc"

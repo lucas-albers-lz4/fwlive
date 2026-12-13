@@ -587,6 +587,74 @@ A preflight run also rejected and preserved an existing adaptive state
 file. The fixture bundle SHA-256 was
 `0798957fdcdc6140ee092b0c50cec8afbe86210c538c3b2dc313d055305dbfc4`.
 
+### Bound the log reply before shell buffering (#1502)
+
+The disposable overlay replaces the direct logd read in the installed
+executable with a ucode collector. Run
+`sh reply-overlay.sh --disposable-qemu` from the extracted guest bundle
+on an isolated, idle 25.12.5 Q35 guest with fwlive installed. The
+harness temporarily configures a 1 MiB log ring, compares paired reads on
+the same captured window, and runs the five stock HTTP roles through the
+installed owner.
+
+The collector gives its immediate child an inherited, unlinked
+temporary file and a BusyBox ash file-size limit of 4 MiB plus one
+512-byte block. The extra block distinguishes overflow from a valid
+4 MiB reply. `system()` supervises the fixed source command with a
+configured 5.5-second timeout and returns its exit status. The collector only publishes a
+size-checked successful reply. The installed modern caller accepts
+status 0. The host contract also exercises status 3 when explicitly
+permitted for the legacy file worker. A separately supervised BusyBox
+`cat` publishes the spool with a configured one-second timeout. A caller discards
+its capture if publication fails, including after a partial pipe write.
+
+Host tests check exact-cap and one-byte-over replies, ignored file-write
+errors, signal exits, status 3, stdout closure before exit, stalled direct sources,
+and a blocked output consumer. The 25.12.5 overlay matched the stock
+JSON byte for byte on these windows.
+
+| Rows | Serialized bytes |
+| ---: | ---: |
+| 50 | 6,666 |
+| 500 | 66,516 |
+| 2,000 | 264,217 |
+
+The authorized poll matched both the compact filter result and the full
+HTTP reply from the same adaptive seed. When logd stopped, the same
+authorized session received `log_read_failed`, feedback stayed intact,
+and the filter invocation count did not change. The other four roles,
+cleanup and guest poweroff passed. The bundle SHA-256 was
+`e69301e589c66368134ca375cef91c2cb5387702441d1eb9beca7fde700081c2`.
+
+Separate disposable 23.05.5 and 24.10.8 guests ran the same collector
+on the installed legacy handler. The source overlay replaced each
+direct `system()` capture with `captureReply()`, kept the original
+timeouts and source revalidation, and called `publishReply()` after
+revalidation. Only the configured-file worker admitted status 3.
+Both guests passed the stock app and System Log role checks and live
+fallback. On 24.10.8 a 645,042-byte regular file produced a
+555,575-byte status-3 reply. The original and collector results matched
+byte for byte, including the HTTP file identity, size, truncation and
+649 received rows. Both guests restored the original executable and
+configuration hashes and six signatures before poweroff.
+
+The spool bounds the serialized bytes after the stock CLI formats the
+reply. The kernel file-size limit is per local producer, and the
+unlinked file is released with its descriptors. Upstream frame
+allocation, concurrent memory cost, whole-request deadline and
+cancellation across owner loss remain separate package checks.
+An inert host producer survived forced exit of its collector. The
+fixture terminated that owned process afterward. Package activation
+needs a supervisor that handles owner loss, along with target-specific
+timeout and resource checks.
+
+A native libubus callback could check the data blob before JSON
+formatting. The receive path already materializes the transport frame,
+and logd builds the non-streaming reply on the server. A later native
+reader would still need both a serialized-output limit and an outer
+worker deadline. [Pinned libubus receive path](https://github.com/openwrt/ubus/blob/24864e7840b3a02a9ef76284a373f6b2f00b8a9b/libubus-io.c#L224-L307) ·
+[Pinned logd reply path](https://github.com/openwrt/ubox/blob/6f78fa496bf36c55864a41e353df7d13f04b1077/log/logd.c#L85-L162)
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

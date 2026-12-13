@@ -5,10 +5,12 @@ set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 shared=0
 installed_filter=0
+installed_reply_budget=0
 case "${2:-}" in
 	--deadline|--shared) shared=1; measure='' ;;
 	''|--parallel|--recovery|--logd-outage) measure='' ;;
 	--installed-filter) installed_filter=1; measure='' ;;
+	--installed-reply-budget) installed_filter=1; installed_reply_budget=1; measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -372,6 +374,15 @@ EOF
 			printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both installed-poll
 			sha256sum "$work/adaptive-seed" "$work/log-window"
 			echo 'PASS matched adaptive seed, captured log window, compact filter and full HTTP reply'
+			if [ "$installed_reply_budget" = 1 ]; then
+				restore_log=1
+				/etc/init.d/log stop
+				fetch | ucode -S verify.uc both installed-read-failed
+				cmp -s "$adaptive_state" "$work/adaptive-after"
+				[ "$(cat "$work/filter.calls")" = invoked ]
+				start_log
+				echo 'PASS installed poll source failure preserved feedback and did not invoke the filter'
+			fi
 		else
 			fetch | ucode -S verify.uc "$role" installed-poll
 		fi

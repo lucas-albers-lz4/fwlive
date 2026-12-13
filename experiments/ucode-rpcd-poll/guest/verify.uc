@@ -49,6 +49,14 @@ if (ARGV[1] == 'installed-feedback') {
 	exit(0);
 }
 
+if (ARGV[1] == 'installed-read-failed') {
+	const result = input.result;
+	assert(result?.[0] === 0 && result[1]?.error === 'log_read_failed' &&
+	       result[1].messages_received === 0 && same(result[1].log, []),
+	       'source failure must carry an empty installed poll reply');
+	exit(0);
+}
+
 if (ARGV[1] == 'installed-poll') {
 	if (role == 'both') {
 		const reply = input[0], baseline = input[1];
