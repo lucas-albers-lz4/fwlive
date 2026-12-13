@@ -20,10 +20,11 @@ function info(dir, name) {
 	return entry;
 }
 
-// Opt-in one-second host experiment. fs.error() returns localized text,
-// so only a failed flock call is retried, without guessing its errno.
-// Never reopen the path or retry a setup failure or the transaction.
-export function withLock(dir, fn, onRetry) {
+// Host fixture only. Retry contention on the same descriptor, never a
+// setup error or the transaction itself. Unrecognized fs errors stop.
+export function withLock(dir, fn, onRetry, retries) {
+	retries = retries ?? (onRetry != null ? 1 : 0);
+	assert(type(retries) == 'int' && retries >= 0 && retries <= 5, 'invalid lock retry budget');
 	const entry = info(dir, 'lock');
 	assert(entry, 'expected existing fixture lock');
 	const lock = open(dir + '/lock', 'r+');
@@ -31,8 +32,11 @@ export function withLock(dir, fn, onRetry) {
 	let result;
 	try {
 		let acquired = lock.lock('xn');
-		if (!acquired && onRetry != null) {
-			onRetry();
+		for (let attempt = 1; !acquired && attempt <= retries; attempt++) {
+			if (lock.error() !== 'Resource temporarily unavailable')
+				break;
+			if (onRetry != null)
+				onRetry(attempt);
 			sleep(1000);
 			acquired = lock.lock('xn');
 		}

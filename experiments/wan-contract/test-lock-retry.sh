@@ -6,14 +6,14 @@ set -eu
 lock_case() (
 	action=$1
 	mode=$2
-	scenario="lock-$action-$mode"
+	scenario="lock-$action-$mode${3:+-$3}"
 	reset_fixture 2
 	if [ "$action" != enable ]; then
 		run true enable
 		rm -f "$dir/reloads"
 	fi
 	cp "$dir/config/firewall" "$dir/before"
-	reply=$(uc -S -- "$here/test-lock-retry.uc" "$dir" "$action" "$mode") || fail 'retry worker failed'
+	reply=$(uc -S -- "$here/test-lock-retry.uc" "$dir" "$@") || fail 'retry worker failed'
 	case "$mode" in
 		timeout|replace)
 			error=lock_failed
@@ -62,3 +62,8 @@ lock_case enable rollback
 lock_case enable superseded
 lock_case restore cleanup
 lock_case enable replace
+# Full five-retry shell budget on initial acquisition and both late paths.
+lock_case enable timeout 5
+lock_case enable handoff 5
+lock_case enable superseded 5
+lock_case restore cleanup 5

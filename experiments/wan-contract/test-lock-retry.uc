@@ -10,6 +10,9 @@ import { transactFixture } from './lifecycle.uc';
 
 const dir = ARGV[0], action = ARGV[1], mode = ARGV[2];
 checkFixture(dir);
+const budget = ARGV[3] == '5' ? 5 : null;
+assert(length(ARGV) == 3 || (length(ARGV) == 4 && budget === 5), 'invalid test budget');
+const expected = budget ?? 1;
 assert(index(['handoff', 'timeout', 'replace', 'rollback', 'cleanup', 'superseded', 'rollback-timeout', 'cleanup-timeout'], mode) >= 0, 'unknown mode');
 const failed = mode == 'rollback-timeout' || mode == 'rollback' || mode == 'superseded';
 const late = failed || mode == 'cleanup' || mode == 'cleanup-timeout';
@@ -28,11 +31,14 @@ function hold() {
 	snapshot = sprintf('%J', state());
 }
 
-function retry() {
-	assert(++retries == 1, 'retry budget exceeded');
+function retry(attempt) {
+	assert(++retries === attempt && attempt <= expected, 'retry budget exceeded');
 	assert(reloads == (late ? 1 : 0), 'wrong retry phase');
 	assert(sprintf('%J', state()) === snapshot, 'state changed before lock');
-	started = clock(true);
+	if (attempt == 1)
+		started = clock(true);
+	if (attempt < expected)
+		return;
 	if (mode == 'superseded')
 		assert(bumpGeneration(dir) === 2, 'advance peer intent');
 	if (index(['timeout', 'rollback-timeout', 'cleanup-timeout'], mode) >= 0)
@@ -54,9 +60,9 @@ function reload() {
 
 if (!late)
 	hold();
-const result = transactFixture(dir, action, reload, retry);
-assert(peer.close() && retries == 1, 'missing retry');
+const result = transactFixture(dir, action, reload, retry, budget);
+assert(peer.close() && retries == expected, 'missing retry');
 const ended = clock(true);
 const elapsed = (ended[0] - started[0]) * 1000 + (ended[1] - started[1]) / 1000000;
-assert(elapsed >= 950, 'missing retry delay');
+assert(elapsed >= 950 * expected, 'missing retry delay');
 printf('%J\n', { result, reloads });

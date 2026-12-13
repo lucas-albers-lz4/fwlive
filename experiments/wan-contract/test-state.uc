@@ -21,7 +21,10 @@ function put(name, data) {
 }
 
 reject(() => withLock(dir, () => die('test exception')));
+for (let invalid in [-1, 6, '1', true, 1.5])
+	reject(() => withLock(dir, () => true, null, invalid));
 const result = withLock(dir, () => {
+	assert(withLock(dir, () => true, () => die('zero budget retried'), 0).error == 'lock_failed', 'zero budget');
 	assert(withLock(dir, () => die('reentered lock')).error == 'lock_failed', 'lock contention');
 	assert(readGeneration(dir) === 0 && bumpGeneration(dir) === 1 && readGeneration(dir) === 1, 'generation');
 	put('generation.new', 'left behind');
