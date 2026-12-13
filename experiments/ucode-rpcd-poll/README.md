@@ -473,6 +473,35 @@ This passed on the 25.12.5 guest with the 0.1.61-r2 candidate, including
 all five roles and the cleanup checks. It covers service absence at
 dispatch. The separate replay injects a failure after dispatch.
 
+### Delayed log reads on the disposable guest (#1503)
+
+Run `sh roles.sh --disposable-qemu --deadline` in the extracted guest
+bundle. Use a fresh isolated guest. This test pauses the guest's single
+logd process for several seconds. The ubus object stays registered.
+The exit trap attempts to resume the original process before cleanup.
+A background guard ignores HUP, INT and TERM and attempts a resume after
+15 seconds if still armed. Both paths check the PID, process name and
+start time. Discard the guest if the run is interrupted.
+
+After an authorized HTTP sample, the helper seeds a hot 25-row cap in
+the private shared state. Three consecutive requests must return only
+`poll_read_failed` while logd is paused. Each HTTP fetch must take
+900–3,000 ms around the one-second deferred read timeout, below the
+five-second client timeout. An immediate failure, a busy reply, partial
+data or a client timeout fails the check. The harness checks the saved
+state after each failure and again after resuming logd and draining
+queued reads. The next sample on the same login must use the hot cap,
+match the installed shell filter and publish measured feedback without
+a daemon restart.
+
+An initial run on Q35 KVM (2 vCPUs, 512 MiB, OpenWrt 25.12.5
+r33051-f5dae5ece4, fwlive 0.1.61-r1) measured 1,010, 1,010 and 1,020 ms.
+The recovery read and render completed in the same 10 ms clock tick.
+This checks a stalled read with responsive session checks. It does not
+establish a deadline across all RPC stages or prove cancellation on
+HTTP disconnect. Host tests separately inject a late success callback
+after each timeout and check the error shape and timing boundaries.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

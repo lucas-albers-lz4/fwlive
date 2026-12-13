@@ -165,3 +165,35 @@ print('PASS disposable recovery fixture and count isolation\n');
 	assert(snapshots == 4 && reads == 4, 'slot recovery and one snapshot per full sample');
 }
 print('PASS shared dispatcher grant order, count isolation, failures and fresh plans\n');
+
+// Model a deferred timeout followed by a belated success. No callback from
+// an expired read can release the slot twice or overwrite the hot snapshot.
+{
+	let finish, replies = [], attempts = 0;
+	const shared = createDispatcher((object, method, args, done) => {
+		if (object == 'session')
+			return done(0, { access: true });
+		finish = done;
+		return { pending: true };
+	}, (reply, full, plan) => renderSample(reply, full, () => () => true, plan),
+	() => 100, 50, {
+		snapshot: () => ({ limit: 25, bucket: 'hot' }),
+		complete: () => attempts++
+	});
+	const request = {
+		args: { ubus_rpc_session: '0123456789abcdef0123456789abcdef' },
+		reply: (result) => push(replies, result)
+	};
+	for (let i = 0; i < 3; i++) {
+		assert(shared(request, true)?.pending, 'timeout must free admission');
+		finish(7, null);
+		finish(0, { log: [] });
+		assert(length(replies) == i + 1 && replies[i].error == 'poll_read_failed' &&
+		       !attempts, 'late completion must not reply or publish');
+	}
+	assert(shared(request, true)?.pending, 'recovery admission');
+	finish(0, { log: [] });
+	assert(length(replies) == 4 && replies[3].shed?.limit == 25 && attempts == 1,
+	       'only recovery can publish');
+}
+print('PASS late log callbacks after timeout and shared feedback recovery\n');

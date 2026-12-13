@@ -3,8 +3,10 @@
 # Run only inside a throwaway, isolated, single-user OpenWrt QEMU guest.
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
+shared=0
 case "${2:-}" in
-	''|--shared|--parallel|--recovery|--logd-outage) measure='' ;;
+	--deadline|--shared) shared=1; measure='' ;;
+	''|--parallel|--recovery|--logd-outage) measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -34,6 +36,23 @@ before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/l
 owned=''
 created=0
 restore_log=0
+paused_log=''
+# The disposable guest has one logd. Check the process start time as well
+# as its name and PID before sending either signal.
+logd_state() {
+	[ "$(pidof logd)" = "$log_pid" ] || return 1
+	awk -v start="$log_start" '$2 == "(logd)" && $22 == start { print $3 }' "/proc/$log_pid/stat"
+}
+resume_logd() {
+	[ -n "$paused_log" ] || return 0
+	case "$(logd_state)" in
+		T) kill -CONT "$log_pid" || return 1 ;;
+		R|S) ;; # Signal interrupted the harness before STOP or after CONT.
+		*) return 1 ;;
+	esac
+	rm "$work/paused" || return 1
+	paused_log=''
+}
 start_log() {
 	/etc/init.d/log start || return 1
 	for _ in 1 2 3 4 5; do
@@ -50,6 +69,7 @@ cleanup() {
 	trap - EXIT
 	trap '' HUP INT TERM
 	failed=0
+	resume_logd || failed=1
 	if [ "$restore_log" = 1 ]; then start_log || failed=1; fi
 	uci revert rpcd || failed=1
 	cp -p "$work/original" /etc/config/rpcd || failed=1
@@ -92,7 +112,7 @@ done
 if [ "${2:-}" = --recovery ]; then
 	install_file "$modules/recovery.uc" <recovery.uc
 	install_file "$plugin" <recovery-count.uc
-elif [ "${2:-}" = --shared ]; then
+elif [ "$shared" = 1 ]; then
 	printf null >"$work/state"
 	: >"$work/lock"
 	install_file "$modules/shared-feedback.uc" <shared-feedback.uc
@@ -192,6 +212,62 @@ logd_outage() {
 	[ "$(pidof rpcd)" = "$daemon" ]
 	echo 'PASS three logd failures and same-session recovery without rpcd restart'
 }
+logd_deadline() {
+	daemon=$(pidof rpcd)
+	ucode -S probe.uc "$work" seed
+	previous=$(cat "$work/state")
+	ubus -t 1 call log read '{"lines":1,"stream":false}' >/dev/null
+	log_pid=$(pidof logd)
+	case "$log_pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+	log_start=$(awk '{print $22}' "/proc/$log_pid/stat")
+	case "$(logd_state)" in R|S) ;; *) return 1 ;; esac
+
+	# Keep the object registered but prevent replies to deferred log reads.
+	# Cleanup resumes logd first on failure. The backup ignores SSH hangup
+	# and terminal signals. Only the parent removes the armed marker.
+	: >"$work/paused"
+	paused_log=1
+	(
+		trap - EXIT
+		trap '' HUP INT TERM
+		left=15
+		while [ "$left" -gt 0 ]; do
+			sleep 1
+			[ -f "$work/paused" ] || exit 0
+			left=$((left - 1))
+		done
+		if [ "$(logd_state)" = T ] && [ -f "$work/paused" ]; then
+			kill -CONT "$log_pid"
+		fi
+	) </dev/null >/dev/null 2>&1 &
+	guard=$!
+	kill -STOP "$log_pid"
+	[ "$(logd_state)" = T ]
+	ubus list log | grep -qx log
+	for _ in 1 2 3; do
+		read -r start _ </proc/uptime
+		response=$(fetch)
+		read -r end _ </proc/uptime
+		printf '%s' "$response" | ucode -S verify.uc both deadline "$start" "$end"
+		[ "$(logd_state)" = T ]
+		[ "$(cat "$work/state")" = "$previous" ]
+	done
+	resume_logd
+	wait "$guard"
+	# Let the queued reads drain before checking for stale feedback.
+	ubus -t 2 call log read '{"lines":1,"stream":false}' >/dev/null
+	awk 'BEGIN { for (i=1; i<=30; i++) print "idle", i }' | logger -t fw1502
+	logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+	sleep 1
+	[ "$(cat "$work/state")" = "$previous" ]
+	expected=$(ubus call log read '{"lines":25,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
+	response=$(fetch)
+	printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both shared
+	ucode -S probe.uc "$work" published
+	[ "$(pidof rpcd)" = "$daemon" ]
+	case "$(logd_state)" in R|S) ;; *) return 1 ;; esac
+	echo 'PASS three delayed log reads and same-session recovery with retained hot feedback'
+}
 for role in neither app logs both writer; do
 	echo "Checking $role"
 	login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-$role\",\"password\":\"$password\"}")
@@ -216,7 +292,7 @@ for role in neither app logs both writer; do
 		expected=$(ubus call log read '{"lines":50,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
 	fi
 	for method in count sample; do
-		if [ "${2:-}" = --shared ]; then previous=$(cat "$work/state"); fi
+		if [ "$shared" = 1 ]; then previous=$(cat "$work/state"); fi
 		prepare_request "$sid" fw1502 "$method" '{}'
 		if [ "${2:-}" = --recovery ] && [ "$role" = both ] && [ "$method" = sample ]; then
 			for step in 500 failed malformed hot 277 500; do
@@ -248,7 +324,7 @@ for role in neither app logs both writer; do
 				printf '%s' "$response" | ucode -S verify.uc "$role" count
 			fi
 			i=$((i + 1))
-			if [ "${2:-}" = --shared ] && { [ "$method" = count ] || [ "$role" != both ]; }; then
+			if [ "$shared" = 1 ] && { [ "$method" = count ] || [ "$role" != both ]; }; then
 				[ "$(cat "$work/state")" = "$previous" ]
 			fi
 			if [ "$calls" -gt 1 ]; then
@@ -256,6 +332,10 @@ for role in neither app logs both writer; do
 			fi
 		done
 	done
+	if [ "$role" = both ] && [ "${2:-}" = --deadline ]; then
+		prepare_request "$sid" fw1502 sample '{}'
+		logd_deadline
+	fi
 	if [ "$role" = both ] && [ "${2:-}" = --logd-outage ]; then
 		prepare_request "$sid" fw1502 sample '{}'
 		logd_outage
