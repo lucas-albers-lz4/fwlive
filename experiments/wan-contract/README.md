@@ -120,7 +120,9 @@ packages and LuCI feeds.
 
 ## Installed opkg transitions (#1505)
 
-Use a separate disposable x86/64 Q35 VM for each release. The test
+Use a separate disposable x86/64 Q35 VM for each release. Stage all
+dependencies and local IPKs first, then disconnect external networking
+and run from the guest console to prevent fetching from remote feeds. The test
 restarts rpcd, invokes real firewall reloads and replaces and removes
 packages. Discard the overlay after testing, including on failure.
 
