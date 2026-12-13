@@ -110,6 +110,9 @@ FWLIVE_TEST_UCI_NATIVE=/path/to/uci UCODE_BIN=/path/to/ucode \
   UCODE_MODULE_DIR=/path/to/modules python3 experiments/ucode-rpcd/test-rules-uci.py -v
 ```
 
+The Linux test runner also runs this pair when both `FWLIVE_TEST_UCI_NATIVE`
+and `UCODE_BIN` are configured.
+
 The test uses private configuration, override and delta directories and
 refuses an ambient firewall delta. It captures real `uci -q show firewall`
 output, then replays those bytes and the exit status to both implementations
