@@ -121,3 +121,47 @@ print('PASS overlapping requests retain the current feedback state\n');
 	}
 }
 print('PASS disposable recovery fixture and count isolation\n');
+
+// The installed shared-state path must wait for both grants and read a
+// fresh snapshot per sample. A count, denial or failed read cannot publish.
+{
+	let ticks = 100, cap = 25, reads = 0, snapshots = 0, writes = 0;
+	let deny = 'log', bad = false, unavailable = false, skip = false;
+	const request = { args: { ubus_rpc_session: '0123456789abcdef0123456789abcdef' } };
+	const shared = createDispatcher((object, method, args, done) => {
+		if (object == 'session')
+			return done(0, { access: args.object != deny });
+		reads++;
+		ticks += 3;
+		return done(0, { log: bad ? [null] : [] });
+	}, (reply, full, plan) => renderSample(reply, full, () => () => true, plan),
+	() => skip ? 0 : ticks, 50, {
+		snapshot: () => {
+			snapshots++;
+			if (unavailable)
+				die('invalid fixture');
+			return { limit: cap, bucket: 'hot' };
+		},
+		complete: (plan, elapsed, tryOnce) => {
+			if (elapsed === 30 && tryOnce === true && plan.lines === cap)
+				writes++;
+			die('publication failed');
+		}
+	});
+	assert(shared(request, true).error == 'poll_access_denied' && !reads && !snapshots, 'denial before state');
+	deny = null;
+	assert(shared(request, false).count === 0 && !snapshots && !writes, 'count ignores state');
+	unavailable = true;
+	assert(shared(request, true).error == 'poll_unavailable' && reads == 1, 'invalid snapshot before log');
+	unavailable = false;
+	bad = true;
+	assert(shared(request, true).error == 'poll_read_failed' && !writes, 'no malformed feedback');
+	bad = false;
+	skip = true;
+	assert(shared(request, true).effective_limit == 25 && !writes, 'no invalid clock feedback');
+	skip = false;
+	cap = 17;
+	assert(shared(request, true).effective_limit == 17 && writes == 1, 'preserve sample on publication failure');
+	assert(snapshots == 4 && reads == 4, 'slot recovery and one snapshot per full sample');
+}
+print('PASS shared dispatcher grant order, count isolation, failures and fresh plans\n');

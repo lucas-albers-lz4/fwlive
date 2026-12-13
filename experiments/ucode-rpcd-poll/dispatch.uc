@@ -20,7 +20,7 @@ const MAX_ACTIVE = 2;
 
 // Both operations share admission capacity. A callback owns its stage once,
 // including when defer completes inline before returning its pending handle.
-export function createDispatcher(defer, render, ticks, window) {
+export function createDispatcher(defer, render, ticks, window, feedback) {
 	ticks = ticks ?? centiseconds;
 	window = window ?? WINDOW;
 	// Only full samples share load feedback. The count control stays fixed.
@@ -61,7 +61,14 @@ export function createDispatcher(defer, render, ticks, window) {
 							const result = render(reply, full, plan);
 							if (plan && type(result?.messages_received) == 'int' && !('error' in result)) {
 								const elapsed = elapsedMilliseconds(started, ticks());
-								state = recordPoll(state, plan, elapsed);
+								if (feedback) {
+									// Publication is best effort. Never retry a lock in rpcd.
+									if (elapsed !== null) {
+										try { feedback.complete(plan, elapsed, true); } catch (e) {}
+									}
+								} else {
+									state = recordPoll(state, plan, elapsed);
+								}
 							}
 							if (type(result) == 'object')
 								return finish(result);
@@ -79,7 +86,7 @@ export function createDispatcher(defer, render, ticks, window) {
 			let handle;
 			try {
 				if (reading && full) {
-					plan = planPoll(state, [window]);
+					plan = planPoll(feedback ? feedback.snapshot() : state, [window]);
 					plan.requested = window;
 					started = ticks();
 				}

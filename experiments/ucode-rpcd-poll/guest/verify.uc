@@ -5,7 +5,7 @@ import { stdin } from 'fs';
 
 const role = ARGV[0];
 const input = json(stdin.read(262144));
-const sample = ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
+const sample = ARGV[1] == 'shared' || ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
 const result = sample ? input[0].result : input.result;
 assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
 const data = result[1];
@@ -89,8 +89,15 @@ if (ARGV[1] == 'login') {
 	assert(type(data.log) == 'array' && length(data.log) > 0 &&
 	       length(data.log) < data.messages_received && data.messages_received <= 50, 'bad filtered window');
 	input[1].adaptive = 1;
-	input[1].effective_limit = 50;
-	input[1].truncated = 0;
+	if (ARGV[1] == 'shared') {
+		assert(data.messages_received === 25, 'incomplete shared window');
+		input[1].effective_limit = 25;
+		input[1].truncated = 1;
+		input[1].shed = { level: 'hot', limit: 25 };
+	} else {
+		input[1].effective_limit = 50;
+		input[1].truncated = 0;
+	}
 	assert(type(data.summary) == 'object' && same(data, input[1]), 'sample differs from installed shell');
 	if (ARGV[1] == 'parallel')
 		print('match\n');
