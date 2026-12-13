@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-import { createDispatcher } from './dispatch.uc';
+import { createDispatcher, elapsedMilliseconds } from './dispatch.uc';
 import { renderSample } from './render.uc';
 import { createDispatcher as createRecovery } from './recovery.uc';
+
+assert(elapsedMilliseconds(99, 101) === 20, 'crossing a second');
+assert(elapsedMilliseconds(7, 7) === 0, 'equal nonzero ticks are valid');
+for (let pair in [[null, 42], [42, null], [0, 42], [42, 0], [42, 41]])
+	assert(elapsedMilliseconds(pair[0], pair[1]) === null, 'missing or backwards clock');
 
 // Drive the real dispatcher and renderer with synthetic timing and logd.
 // The larger window is a test-only setting, never a request argument.

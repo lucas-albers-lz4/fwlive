@@ -4,10 +4,16 @@
 import { poll_grants } from './poll-contract.uc';
 import { planPoll, recordPoll } from './adaptive.uc';
 
-function centiseconds() {
+export function centiseconds() {
 	const now = clock(true);
 	return now ? now[0] * 100 + int(now[1] / 10000000) : 0;
-}
+};
+
+export function elapsedMilliseconds(start, end) {
+	if (type(start) != 'int' || type(end) != 'int' || start <= 0 || end < start)
+		return null;
+	return (end - start) * 10;
+};
 
 export const WINDOW = 50;
 const MAX_ACTIVE = 2;
@@ -54,9 +60,8 @@ export function createDispatcher(defer, render, ticks, window) {
 						try {
 							const result = render(reply, full, plan);
 							if (plan && type(result?.messages_received) == 'int' && !('error' in result)) {
-								const end = ticks();
-								if (started > 0 && end >= started)
-									state = recordPoll(state, plan, (end - started) * 10);
+								const elapsed = elapsedMilliseconds(started, ticks());
+								state = recordPoll(state, plan, elapsed);
 							}
 							if (type(result) == 'object')
 								return finish(result);

@@ -66,6 +66,11 @@ ucode processes. The fixture creates a private directory, a stable lock
 file and an initial state file containing exactly `null`. Only the host
 harness supplies these optional arguments after the fixture path.
 
+- `--shared DIR measured` measures a real monotonic interval in each
+  worker. Timing starts just before opening the log fixture and ends after
+  validation, selection, summary generation and the serialized size check.
+  It excludes process startup, request decoding, synthetic authorization,
+  state loading, planning, fixture close, feedback publication and stdout.
 - `--shared DIR MS` uses the directory for state and injects an elapsed
   time in milliseconds. Use `none` for a missing clock. Feedback status
   goes to stderr, separate from the serialized sample.
@@ -91,9 +96,19 @@ reads, malformed batches, oversized replies, an unavailable clock and a
 contended lock leave the hot state intact. Subsequent successful workers
 recover through 250, 277 and 500 rows.
 
-This fixture assumes a trusted private directory and injected timing.
-It does not test crash durability, real clock sampling, restart policy,
-sharing with DNS or compatibility with the installed state file.
+Measured mode shares the dispatcher’s `clock(true)` conversion. Two
+nonzero centisecond samples produce an elapsed time in 10 ms increments.
+Equal samples count as zero milliseconds. Missing or backwards readings
+skip feedback. The test holds a FIFO open for a second after the worker
+starts its log read. It checks that the recorded duration includes the
+delay, a missing fixture, malformed batch and oversized reply all leave
+the hot snapshot unchanged, and a new worker uses the 250-row hot cap.
+The test uses no upper latency threshold. The enclosing harness timeout
+guards the test process only.
+
+This fixture assumes a trusted private directory. It does not test live
+logd latency, request deadlines, crash durability, restart policy, sharing
+with DNS or compatibility with the installed state file.
 The fixture accepts a valid
 1,024-byte snapshot. The tests verify that an extra byte, malformed JSON or
 a zero limit stops the worker without a reply or a change to the state file.
