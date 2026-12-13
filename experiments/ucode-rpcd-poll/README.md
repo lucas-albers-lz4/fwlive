@@ -626,6 +626,18 @@ and the filter invocation count did not change. The other four roles,
 cleanup and guest poweroff passed. The bundle SHA-256 was
 `e69301e589c66368134ca375cef91c2cb5387702441d1eb9beca7fde700081c2`.
 
+Separate disposable 23.05.5 and 24.10.8 guests ran the same collector
+on the installed legacy handler. The source overlay replaced each
+direct `system()` capture with `captureReply()`, kept the original
+timeouts and source revalidation, and called `publishReply()` after
+revalidation. Only the configured-file worker admitted status 3.
+Both guests passed the stock app and System Log role checks and live
+fallback. On 24.10.8 a 645,042-byte regular file produced a
+555,575-byte status-3 reply. The original and collector results matched
+byte for byte, including the HTTP file identity, size, truncation and
+649 received rows. Both guests restored the original executable and
+configuration hashes and six signatures before poweroff.
+
 The spool bounds the serialized bytes after the stock CLI formats the
 reply. The kernel file-size limit is per local producer, and the
 unlinked file is released with its descriptors. Upstream frame
