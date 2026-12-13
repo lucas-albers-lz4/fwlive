@@ -39,6 +39,9 @@ let room = 65536 - length(sprintf('%J', initial));
 assert(room > 0 && room + length(packet) < 1024, 'enough room to exercise both sides');
 last.msg += substr(sprintf('%01024d', 0), 0, room);
 assert(length(sprintf('%J', renderSample({log:rows}, true, classify))) == 65536, 'exact budget');
+const plan = { lines: 50, requested: 50, shed: 0 };
+assert(renderSample({log:rows}, true, classify, plan).error == 'poll_reply_too_large',
+       'adaptive metadata is inside the budget');
 last.msg += 'x';
 assert(renderSample({log:rows}, true, classify).error == 'poll_reply_too_large', 'budget plus one');
 while (length(rows) < 51)

@@ -64,8 +64,9 @@ boundaries, integer rounding, rejected samples and out-of-order completions.
 
 The native policy runs in memory with adaptive mode enabled. Start with
 null state, keep each plan with its request, and pass the latest shared
-state to `recordPoll` on completion. A failed poll supplies null instead
-of an elapsed time. No installed handler uses this policy yet.
+state to `recordPoll` on completion. Skip recording on failure or supply
+null instead of an elapsed time. The disposable guest dispatcher uses the
+same policy for full samples only.
 
 The original comparison uses the shipped adaptive planner and reply merge in both
 lanes. It replaces the log source and clock with deterministic fixtures
@@ -76,8 +77,8 @@ including shed flags and the return to the requested cap. A separate
 ucode-lane test verifies that rejecting a mixed malformed batch does not
 clear hot shedding.
 
-Native adaptive state and timing, real logd fault injection and testing
-under forwarding load remain open before packaging.
+Persistent state, real logd fault injection and repeated forwarding
+measurements under saturation remain open before packaging.
 
 Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
 
@@ -93,7 +94,7 @@ jshn installation. For a separate module directory, pass a quoted search
 pattern such as `UCODE_MODULE_DIR='/path/to/modules/*.so'` to ucode.
 
 The disposable guest probe below exercises a temporary native handler.
-The packaged handler, adaptive sampling and legacy file and CGI paths
+The packaged handler and legacy file and CGI paths
 remain separate work.
 
 ## Role contract and installed verification still required
@@ -230,7 +231,7 @@ and stock System Log read received data. Neither, either alone, and an
 app writer without System Log read all received explicit denials.
 
 The count method returns only the total and selected row counts. The sample
-method returns ordered, projected firewall rows, received count and a
+method returns adaptive metadata, ordered firewall rows, received count and a
 summary for a nonempty selection. It validates the whole batch first. If
 the ucode JSON payload exceeds 65,536 bytes, the caller gets an error
 without partial rows. This budget excludes the JSON-RPC envelope and
@@ -238,8 +239,9 @@ does not bound the incoming ubus buffer before decoding. Host tests cover
 the exact byte limit and one byte over.
 
 The harness emits a firewall event and an unrelated message. It compares
-the complete parsed sample with the installed shell filter on an adjacent
-logd read. Use an idle guest because a changing log window can cause a
+the parsed sample with the installed shell filter on an adjacent logd
+read plus the expected healthy metadata (adaptive enabled, effective
+limit 50, no truncation or shedding). Use an idle guest because a changing log window can cause a
 mismatch. No log messages are printed by the harness. After each run it
 checks rpcd, firewall and application ACL hashes and removal of the
 temporary object.
@@ -265,6 +267,136 @@ matches and four busy replies. The next serial request succeeded each time.
 This temporary fixed-window probe relies on the local ubus trust boundary.
 It does not replace the shipped method. Legacy sources, adaptive limits,
 transport bounds and cancellation still require work.
+
+### Adaptive dispatcher on OpenWrt 25.12.5
+
+The sample timer starts after both permission checks and ends after
+rendering and checking the JSON budget, including adaptive fields.
+The dispatcher keeps state in memory until restart. Errors, missing or
+backward clock readings and count requests leave the last decision intact.
+The HTTP window stays at 50, below the 250-row hot cap. This exercises
+timing and metadata but cannot demonstrate a reduction from 500 rows.
+
+Run `ucode -S test-feedback.uc` in the extracted guest bundle or run the
+host contract suite. This separate replay uses synthetic logd responses,
+a 500-row window and a controlled clock. Both host and guest reproduced
+the 500 → 250 → 277 → 500 recovery sequence. A delayed completion at the
+old window preserved the current hot decision. Neither window size nor
+clock is configurable by the HTTP caller.
+
+On a disposable Q35 guest (2 vCPUs, 512 MiB, fwlive 0.1.61-r1), all
+five roles passed. The eight-client burst returned four matches and four
+busy replies, followed by a successful serial sample. All 500 samples in
+a separate idle-guest run matched. rpcd RSS was 2,308 KiB before sampling,
+2,416 KiB at calls 100 and 500, and peak RSS was 2,504 KiB. Both runs
+verified cleanup. These observations do not cover forwarding load.
+
+### Installed recovery replay
+
+On a separate idle disposable guest, add `--recovery` to the roles command.
+Only this mode installs the alternate dispatcher wrapper. It sets a 500-row
+request window, supplies a deterministic clock, and injects a read error
+and a malformed row after successful logd reads. HTTP callers cannot
+select these settings. Run this on a fresh guest with room for at least
+500 short log entries. The harness seeds 510 unrelated rows before the
+mixed pair and requires exact row counts on every successful sample.
+
+On OpenWrt 25.12.5 with the 0.1.61-r2 candidate, two runs passed the five
+login roles and cleanup checks. The first 500-row read was timed as 900 ms.
+The next two polls returned only the expected error. The next success
+still reported hot shedding at 250 rows. Healthy polls then read 277 and
+500 rows. The successful payloads matched the shell filter on adjacent
+reads plus the expected adaptive fields. This demonstrates state retention
+through installed HTTP calls with scripted feedback. Natural overload and
+a real logd service outage remain separate tests.
+
+### Routed forwarding smoke
+
+Use the disposable setup above with the two TAPs from
+`scripts/qemu-forwarding-slo-net.sh qemu-args`. Configure the guest with
+`scripts/qemu-forwarding-slo-guest.sh configure` and console level 4.
+Keep the default 25 log entries per second per direction.
+
+1. Run `scripts/qemu-forwarding-slo-traffic.sh --label no-viewer --duration 10 --bitrate 100M`
+   as root on the host for the control.
+2. Run `sh roles.sh --disposable-qemu --forwarding` in the guest bundle.
+   Wait for `READY forwarding` after the idle shell comparison.
+3. Repeat the host traffic command with `--label active-viewer` during the
+   20 sample calls. Here the viewer is an authenticated guest HTTP client
+   with a one-second pause between calls. No browser runs.
+4. Require a valid traffic result, matching direction from the guest
+   helper's `check-logs`, observed forwarding rows and successful cleanup.
+   After all pairs, clean up the guest helper and shut down the VM before
+   tearing down the host topology.
+
+The moving window check validates counts, adaptive metadata and summary
+presence. The printed forwarding count includes rows with the lab prefix.
+Rows can repeat across windows. Exact shell comparisons run before traffic
+because adjacent reads under load may see different records.
+
+Three pairs on the 25.12.5 Q35 guest above gave the following results.
+All six traffic samples had zero ping loss. All 60 HTTP calls across the
+three observation periods returned 50 rows before selection, with no hot
+flag. Each period included setup time and idle time around the transfer.
+
+| Pair | Control Mbps | Polling Mbps | Control retransmits | Polling retransmits |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 99.937 | 100.019 | 57 | 66 |
+| 2 | 99.912 | 100.027 | 56 | 53 |
+| 3 | 100.023 | 99.983 | 56 | 55 |
+
+This is a paced smoke test. It cannot establish maximum throughput,
+long-run stability or adaptive recovery under saturation.
+
+### Native and shipped HTTP timing under load
+
+Repeat the routed smoke with `--bitrate 10G`, then omit the bitrate for a
+single unpaced TCP stream. Use separate guest runs of `--forwarding` for
+the native sample and `--forwarding-shell` for the installed fwlive poll
+method. Both seed 25 message pairs, use the same role and 50-row window,
+and verify each reply. The idle comparison still runs before forwarding.
+
+Each row below represents one 10-second transfer on the 2-vCPU 512 MiB
+guest. The rows follow execution order. Fetch times include starting the
+guest HTTP client and reading its output, measured at 10 ms resolution
+using /proc/uptime. Median and maximum cover all 20 calls in each run,
+including calls before and after the transfer.
+
+| Pacing | Polling | Gbps | TCP retransmits | Ping stddev ms | Median / max fetch ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 10 Gbps | None | 9.998 | 95 | 0.960 | — |
+| 10 Gbps | Native | 9.996 | 248 | 2.206 | 20 / 30 |
+| 10 Gbps | Shell | 10.000 | 161 | 1.158 | 100 / 140 |
+| Unpaced | None | 15.293 | 102 | 0.928 | — |
+| Unpaced | Shell | 15.257 | 220 | 0.522 | 100 / 130 |
+| Unpaced | Native | 15.108 | 48 | 1.197 | 20 / 30 |
+
+All 80 calls passed without shedding. All six transfers had zero ping loss.
+The native unpaced result was 1.2% below the control. Repeat with alternating
+order before attributing throughput, retransmit or jitter differences to
+polling. The fixed window cannot demonstrate recovery from a larger cap.
+
+### Repeated unpaced transfers
+
+The first row repeats the unpaced measurements above. Four more runs
+used the same image and topology after a reboot. Each started with the
+control. Odd runs measured shell then native, even runs native then shell.
+The host was shared, including a second disposable guest for some runs.
+
+| Run | Control Gbps | Shell Gbps | Native Gbps | Shell median fetch ms | Native median fetch ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 15.293 | 15.257 | 15.108 | 100 | 20 |
+| 2 | 9.157 | 8.572 | 9.928 | 135 | 20 |
+| 3 | 8.263 | 9.771 | 14.416 | 110 | 20 |
+| 4 | 14.534 | 14.552 | 14.817 | 100 | 20 |
+| 5 | 14.729 | 14.324 | 14.498 | 100 | 20 |
+
+All 200 unpaced HTTP samples passed without shedding and all 15 transfers
+had zero ping loss. The native client had lower median fetch time in
+each run. The controls varied from 8.263 to 15.293 Gbps, and the native
+throughput difference changed sign. These runs cannot establish a small
+forwarding regression or gain. Use an isolated host and repeated controls
+for a throughput decision.
 
 ### Selection cost without summaries
 

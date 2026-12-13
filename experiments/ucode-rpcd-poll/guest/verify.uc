@@ -5,7 +5,7 @@ import { stdin } from 'fs';
 
 const role = ARGV[0];
 const input = json(stdin.read(262144));
-const sample = ARGV[1] == 'sample' || ARGV[1] == 'parallel';
+const sample = ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
 const result = sample ? input[0].result : input.result;
 assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
 const data = result[1];
@@ -44,6 +44,39 @@ if (ARGV[1] == 'login') {
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])
 		assert(allows('fwlive', method) == (role == 'writer'), 'WAN scope');
+} else if (ARGV[1] == 'forwarding' && role == 'both') {
+	assert(!('error' in data) && type(data.log) == 'array' && type(data.messages_received) == 'int' &&
+	       length(data.log) <= data.messages_received && data.messages_received <= 50, 'invalid moving window');
+	assert(data.adaptive === 1 && data.effective_limit === 50, 'unexpected adaptive plan');
+	const hot = 'shed' in data;
+	if (hot)
+		assert(data.shed?.level == 'hot' && data.shed.limit === 50, 'invalid shed');
+	assert(data.truncated === (hot ? 1 : 0), 'unexpected truncation');
+	assert(!length(data.log) || type(data.summary) == 'object', 'missing summary');
+	let forwarded = 0;
+	for (let row in data.log)
+		if (index(row.msg, 'fwlive-slo IN=') >= 0)
+			forwarded++;
+	assert(match(ARGV[2], /^[0-9]+[.][0-9]{2}$/) && match(ARGV[3], /^[0-9]+[.][0-9]{2}$/), 'invalid uptime');
+	const elapsed = int(replace(ARGV[3], '.', ''), 10) - int(replace(ARGV[2], '.', ''), 10);
+	assert(elapsed >= 0, 'invalid fetch duration');
+	printf('sample received=%d selected=%d forwarding=%d hot=%d fetch_ms=%d\n',
+	       data.messages_received, length(data.log), forwarded, hot ? 1 : 0, elapsed * 10);
+} else if (ARGV[1] == 'recovery' && role == 'both') {
+	const step = ARGV[2];
+	if (step == 'failed' || step == 'malformed') {
+		assert(same(data, { error: 'poll_read_failed' }), 'expected rejected sample');
+	} else {
+		const limit = step == 'hot' ? 250 : int(step);
+		assert(input[1].messages_received == limit && length(input[1].log), 'incomplete recovery fixture');
+		input[1].adaptive = 1;
+		input[1].effective_limit = limit;
+		input[1].truncated = limit < 500 ? 1 : 0;
+		if (step == 'hot')
+			input[1].shed = { level: 'hot', limit };
+		assert(same(data, input[1]), 'unexpected recovery sample');
+	}
+	printf('PASS recovery %s\n', step);
 } else if (sample && role == 'both') {
 	if (ARGV[1] == 'parallel' && same(data, { error: 'poll_busy' })) {
 		print('busy\n');
@@ -51,6 +84,9 @@ if (ARGV[1] == 'login') {
 	}
 	assert(type(data.log) == 'array' && length(data.log) > 0 &&
 	       length(data.log) < data.messages_received && data.messages_received <= 50, 'bad filtered window');
+	input[1].adaptive = 1;
+	input[1].effective_limit = 50;
+	input[1].truncated = 0;
 	assert(type(data.summary) == 'object' && same(data, input[1]), 'sample differs from installed shell');
 	if (ARGV[1] == 'parallel')
 		print('match\n');
