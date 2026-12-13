@@ -1,11 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
+# The sourced adapter calls the fixture functions indirectly.
+# shellcheck disable=SC2329
 # Isolated real-libuci transaction contract. Source override permits candidate adapters.
 set -eu
 : "${FWLIVE_TEST_UCI_NATIVE:?set to an absolute native uci executable}"
 case "$FWLIVE_TEST_UCI_NATIVE" in /*) ;; *) exit 2 ;; esac
 [ -x "$FWLIVE_TEST_UCI_NATIVE" ] || exit 2
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 umask 077
@@ -18,7 +20,9 @@ native() {
 	"$FWLIVE_TEST_UCI_NATIVE" -c "$WORK/config" -C "$WORK/overrides" -t "$WORK/delta" "$@"
 }
 uci() { native "$@"; }
+# shellcheck disable=SC1090
 . "${FWLIVE_WAN_CONTRACT_ADAPTER:-$ROOT/openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh}"
+# shellcheck disable=SC2034 # Consumed by the adapter.
 compute_nf_log_state() { NF_LOG_IPV4_READY=true; NF_LOG_IPV6_READY=true; }
 reload_firewall() { printf '.\n' >> "$WORK/reloads"; }
 logger() { :; }
@@ -46,14 +50,54 @@ assert_pending_unchanged() {
 	cmp -s "$WORK/config/firewall" "$WORK/committed" || fail 'committed firewall changed'
 	[ ! -e "$WORK/reloads" ] || fail 'unexpected reload'
 }
+setup_enabled() {
+	result=$(enable_wan_logging)
+	case "$result" in *'"ok":true,"changed":true'*) ;; *) fail "setup: $result" ;; esac
+	assert_clean_delta 'setup left staged state'
+	cp "$FWLIVE_WAN_LOG_BASELINE_FILE" "$WORK/marker"
+	rm -f "$WORK/reloads"
+}
+
+# Standalone acceptance test for #1490. A second administrator commits
+# the reorder between selection and acquisition of the fwlive-only lock.
+if [ "${1:-}" = --disable-reorder ]; then
+	scenario=disable-reorder
+	reset_fixture
+	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" 		"$WORK/config/firewall" >"$WORK/anonymous"
+	mv "$WORK/anonymous" "$WORK/config/firewall"
+	setup_enabled
+	[ "$(native get 'firewall.@zone[0].log')" = 3 ] || fail 'unexpected WAN baseline'
+	cp "$FWLIVE_WAN_LOG_GENERATION_FILE" "$WORK/generation"
+	flock() {
+		if [ "$*" = '-n 9' ] && [ ! -e "$WORK/reordered" ]; then
+			native reorder 'firewall.@zone[1]=0' || return 1
+			native commit firewall || return 1
+			cp "$WORK/config/firewall" "$WORK/reordered" || return 1
+		fi
+		command flock "$@"
+	}
+	result=$(disable_wan_logging)
+	[ -f "$WORK/reordered" ] || fail 'lock hook did not run'
+	[ "$(native get 'firewall.@zone[0].name')" = lan ] || fail 'LAN did not move'
+	[ "$(native get 'firewall.@zone[1].name')" = wan ] || fail 'WAN did not move'
+	lan=$(native get 'firewall.@zone[0].log')
+	wan=$(native get 'firewall.@zone[1].log')
+	[ "$lan" = 5 ] && [ "$wan" = 3 ] || fail "expected LAN=5 WAN=3, got LAN=$lan WAN=$wan, reply=$result"
+	case "$result" in *'"error":"wan_zone_identity_changed"'*) ;; *) fail "unexpected reply: $result" ;; esac
+	cmp -s "$WORK/reordered" "$WORK/config/firewall" || fail 'committed firewall changed'
+	cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'marker changed'
+	cmp -s "$WORK/generation" "$FWLIVE_WAN_LOG_GENERATION_FILE" || fail 'generation changed'
+	assert_clean_delta 'staged state changed'
+	[ ! -e "$WORK/reloads" ] || fail 'unexpected reload'
+	echo "PASS $scenario"
+	exit 0
+fi
+[ "$#" -eq 0 ] || exit 2
+
 for scenario in enable-pending disable-pending uninstall-pending; do
 	reset_fixture
 	if [ "$scenario" != enable-pending ]; then
-		result=$(enable_wan_logging)
-		case "$result" in *'"ok":true,"changed":true'*) ;; *) fail "setup: $result" ;; esac
-		[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'setup marker missing'
-		cp "$FWLIVE_WAN_LOG_BASELINE_FILE" "$WORK/marker"
-		rm -f "$WORK/reloads"
+		setup_enabled
 	fi
 	native set firewall.local.input=REJECT
 	pending=$(native -q changes firewall)
@@ -88,30 +132,79 @@ case "$result" in *'"ok":true,"changed":true'*) ;; *) fail "disable: $result" ;;
 [ "$(native get firewall.local.input)" = REJECT ] || fail 'operator edit lost'
 assert_clean_delta 'unexpected staged state'
 echo "PASS $scenario"
-scenario=enable-concurrent-stage
-reset_fixture
-# Inject a different option immediately after the writer stages its log bit.
-uci() {
-	case "$*" in
-		'set firewall.'*'.log='*)
-			native "$@" || return $?
-			native set firewall.local.input=REJECT
-			return $?
-			;;
+# Inject a foreign option immediately after the writer stages its log bit.
+for scenario in enable-concurrent-stage disable-concurrent-stage uninstall-concurrent-stage; do
+	reset_fixture
+	expected=2
+	if [ "$scenario" != enable-concurrent-stage ]; then
+		setup_enabled
+		expected=3
+	fi
+	cp "$WORK/config/firewall" "$WORK/committed"
+	uci() {
+		case "$*" in
+			'set firewall.'*'.log='*)
+				native "$@" || return $?
+				native set firewall.local.input=REJECT
+				return $?
+				;;
+		esac
+		native "$@"
+	}
+	case "$scenario" in
+		enable-concurrent-stage) result=$(enable_wan_logging) ;;
+		disable-concurrent-stage) result=$(disable_wan_logging) ;;
+		uninstall-concurrent-stage) if restore_wan_log_baseline >"$WORK/restore-reply"; then fail 'restore accepted concurrent edit'; fi ;;
 	esac
-	native "$@"
-}
+	uci() { native "$@"; }
+	if [ "$scenario" != uninstall-concurrent-stage ]; then
+		case "$result" in *'"error":"firewall_changes_pending"'*) ;; *) fail "unexpected reply: $result" ;; esac
+	fi
+	[ "$(native get firewall.wide.log)" = "$expected" ] || fail 'owned staged log not removed'
+	[ "$(native get firewall.local.input)" = REJECT ] || fail 'concurrent staged edit lost'
+	pending=$(native -q changes firewall)
+	case "$pending" in *'firewall.local.input='*) ;; *) fail 'foreign delta absent' ;; esac
+	case "$pending" in *'.log='*) fail 'owned delta remains' ;; esac
+	cmp -s "$WORK/config/firewall" "$WORK/committed" || fail 'committed firewall changed'
+	[ ! -e "$WORK/reloads" ] || fail 'reload ran on refused commit'
+	[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'recovery marker lost'
+	if [ "$scenario" != enable-concurrent-stage ]; then
+		cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'recovery marker changed'
+	fi
+	echo "PASS $scenario"
+done
+
+scenario=repeat-enable-restore
+reset_fixture
+setup_enabled
 result=$(enable_wan_logging)
-case "$result" in *'"error":"firewall_changes_pending"'*) ;; *) fail "unexpected reply: $result" ;; esac
-[ "$(native get firewall.wide.log)" = 2 ] || fail 'owned staged log not removed'
-[ "$(native get firewall.local.input)" = REJECT ] || fail 'concurrent staged edit lost'
-pending=$(native -q changes firewall)
-case "$pending" in *'firewall.local.input='*) ;; *) fail 'foreign delta absent' ;; esac
-case "$pending" in *'.log='*) fail 'owned delta remains' ;; esac
-[ ! -e "$WORK/reloads" ] || fail 'reload ran on refused commit'
-[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'recovery marker lost'
+case "$result" in *'"ok":true,"changed":false'*) ;; *) fail "second Enable: $result" ;; esac
+cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'second Enable changed marker'
+[ ! -e "$WORK/reloads" ] || fail 'second Enable reloaded'
+restore_wan_log_baseline || fail 'restore failed'
+[ "$(native get firewall.wide.log)" = 2 ] || fail 'wrong original mask'
+[ ! -e "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'restored marker remained'
+restore_wan_log_baseline || fail 'second restore failed'
+[ "$(wc -l <"$WORK/reloads")" -eq 1 ] || fail 'expected one reload'
+assert_clean_delta 'restore left staged state'
 echo "PASS $scenario"
-uci() { native "$@"; }
+
+scenario=uninstall-reload-retry
+reset_fixture
+setup_enabled
+reload_firewall() { printf '.\n' >> "$WORK/reloads"; return 1; }
+if restore_wan_log_baseline; then fail 'reload failure ignored'; fi
+cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'retry marker changed'
+[ "$(native get firewall.wide.log)" = 2 ] || fail 'baseline not committed before reload'
+assert_clean_delta 'failed reload left staged state'
+cp "$WORK/config/firewall" "$WORK/committed"
+reload_firewall() { printf '.\n' >> "$WORK/reloads"; }
+restore_wan_log_baseline || fail 'retry failed'
+cmp -s "$WORK/config/firewall" "$WORK/committed" || fail 'retry changed committed state'
+[ ! -e "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'retry marker remained'
+[ "$(wc -l <"$WORK/reloads")" -eq 2 ] || fail 'expected one failed reload and one retry'
+assert_clean_delta 'retry left staged state'
+echo "PASS $scenario"
 
 scenario=enable-lock-contention
 reset_fixture
@@ -159,3 +252,30 @@ assert_clean_delta 'disable rollback left staged changes'
 cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'recovery marker changed'
 [ -s "$WORK/reloads" ] || fail 'reload was not attempted'
 echo "PASS $scenario"
+
+# An operator commits a new mask between the forward commit and a failed
+# reload. Compensation must not overwrite that newer committed value.
+for scenario in enable-raced-reload disable-raced-reload; do
+	reset_fixture
+	reload_firewall() { printf '.\n' >> "$WORK/reloads"; }
+	if [ "$scenario" = disable-raced-reload ]; then setup_enabled; fi
+	reload_firewall() {
+		printf '.\n' >> "$WORK/reloads"
+		native set firewall.wide.log=6 || fail 'operator mask setup failed'
+		native commit firewall || fail 'operator commit failed'
+		return 1
+	}
+	case "$scenario" in
+		enable-raced-reload) result=$(enable_wan_logging) ;;
+		disable-raced-reload) result=$(disable_wan_logging) ;;
+	esac
+	case "$result" in *'"error":"firewall_reload_failed"'*) ;; *) fail "unexpected reply: $result" ;; esac
+	[ "$(native get firewall.wide.log)" = 6 ] || fail 'operator mask overwritten'
+	[ "$(wc -l <"$WORK/reloads")" -eq 1 ] || fail 'unexpected compensation reload'
+	assert_clean_delta 'raced rollback left staged changes'
+	[ -f "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'marker lost after raced reload'
+	if [ "$scenario" = disable-raced-reload ]; then
+		cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'marker changed'
+	fi
+	echo "PASS $scenario"
+done
