@@ -46,10 +46,26 @@ function mask(ctx) {
 	    length(wan.network) != 1 || wan.network[0] !== 'wan' ||
 	    lan?.['.type'] !== 'zone' || lan['.anonymous'] !== false || lan['.index'] !== 1 ||
 	    lan.name !== 'lan' || type(lan.network) != 'array' || length(lan.network) != 1 ||
-	    lan.network[0] !== 'lan' || type(wan.log) != 'string' || !match(wan.log, /^[2-7]$/))
+	    lan.network[0] !== 'lan')
 		return null;
-	return int(wan.log, 10);
+	// Only an absent key denotes unset. Reject empty strings and lists.
+	if (!exists(wan, 'log'))
+		return '';
+	return type(wan.log) == 'string' && match(wan.log, /^[0-9]{1,10}$/) ? wan.log : null;
 }
+
+export function decimal(raw) {
+	return raw === '' ? 0 : int(raw, 10);
+};
+
+export function toggleTarget(previous, enable) {
+	const value = decimal(previous);
+	if (!!(value & 1) === enable)
+		return previous;
+	if (enable)
+		return '' + (value | 1);
+	return value == 1 ? '' : '' + (value & ~1);
+};
 
 function configBytes(dir) {
 	const raw = readfile(dir + '/config/firewall', 4097);
@@ -77,29 +93,27 @@ export function inspectFixture(dir) {
 	return { previous, original, writer };
 };
 
-// afterStage is a synchronous test callback. It receives no cursor or path.
-export function toggleFixture(dir, enable, afterStage, expectedMask) {
-	assert(type(enable) == 'bool', 'expected boolean toggle');
-	const view = inspectFixture(dir);
-	if (view.error)
-		return view;
+function stage(dir, view, target, afterStage) {
 	const previous = view.previous, original = view.original, writer = view.writer;
-	if (expectedMask != null && expectedMask !== previous)
-		return { error: 'wan_zone_identity_changed' };
-	const target = enable ? (previous | 1) : (previous & ~1);
-	if (target == previous)
+	assert(type(target) == 'string' && (target === '' || match(target, /^[0-9]{1,10}$/)) &&
+	       (decimal(target) & ~1) == (decimal(previous) & ~1), 'invalid mask transition');
+	if (target === previous)
 		return { changed: false };
 
-	assert(writer.set('firewall', 'wide', 'log', '' + target) && writer.save('firewall'), 'stage failed');
+	const remove = target === '';
+	const ok = remove ? writer.delete('firewall', 'wide', 'log') : writer.set('firewall', 'wide', 'log', target);
+	assert(ok && writer.save('firewall'), 'stage failed');
 	if (afterStage)
 		afterStage();
 
 	// Check the actual saved delta, not the writer's cached view. Never
 	// revert or commit an ambiguous delta, even in the private savedir.
 	const staged = load(dir, '/writer');
-	const expected = { firewall: [['set', 'wide', 'log', '' + target]] };
+	const delta = remove ? ['remove', 'wide', 'log'] : ['set', 'wide', 'log', target];
+	const expected = { firewall: [delta] };
+	const bytes = remove ? '-firewall.wide.log\n' : sprintf("firewall.wide.log='%s'\n", target);
 	if (sprintf('%J', staged.changes('firewall')) !== sprintf('%J', expected) ||
-	    readfile(dir + '/writer/firewall', 128) !== sprintf("firewall.wide.log='%d'\n", target))
+	    readfile(dir + '/writer/firewall', 128) !== bytes)
 		return { error: 'unexpected_writer_delta' };
 
 	const fresh = load(dir, '/delta');
@@ -120,4 +134,23 @@ export function toggleFixture(dir, enable, afterStage, expectedMask) {
 	if (pending(dir, verified) || mask(verified) !== target || lstat(dir + '/writer/firewall')?.size)
 		return { error: 'commit_unverified' };
 	return { changed: true };
+}
+
+// afterStage is a synchronous test callback. It receives no cursor or path.
+export function toggleFixture(dir, enable, afterStage) {
+	assert(type(enable) == 'bool', 'expected boolean toggle');
+	const view = inspectFixture(dir);
+	if (view.error)
+		return view;
+	return stage(dir, view, toggleTarget(view.previous, enable), afterStage);
+};
+
+// Restore and rollback need the exact old spelling, including absence.
+export function writeFixture(dir, expected, target) {
+	const view = inspectFixture(dir);
+	if (view.error)
+		return view;
+	if (view.previous !== expected)
+		return { error: 'wan_zone_identity_changed' };
+	return stage(dir, view, target, null);
 };

@@ -59,6 +59,7 @@ overlap() (
 			mv "$dir/other" "$dir/baseline"
 			older_reply='.error == "restore_raced"' ;;
 		pending) native set firewall.local.input=REJECT ;;
+		spelling) native set firewall.wide.log=003; native commit firewall ;;
 		mask) native set firewall.wide.log=6; native commit firewall ;;
 		identity) native set firewall.wide.device=eth8; native commit firewall ;;
 		busy) ;; # Hold fd 7 until after the rollback attempt.
@@ -89,6 +90,6 @@ overlap() (
 	echo "PASS direct overlap $scenario"
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
-	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask identity busy; do
+	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask spelling identity busy; do
 	overlap "$event"
 done
