@@ -502,6 +502,41 @@ establish a deadline across all RPC stages or prove cancellation on
 HTTP disconnect. Host tests separately inject a late success callback
 after each timeout and check the error shape and timing boundaries.
 
+### Deadline across deferred poll stages
+
+The live disposable probe uses the ucode `uloop` module to arm one
+two-second timer before the first grant check. The request shares that
+timer across both grant checks and the log read. The one-second deadline
+for each ubus call still applies. A timeout returns only
+`{ "error": "poll_timeout" }` and keeps the admission slot occupied until
+the outstanding local ubus callback completes or times out. A late
+callback releases that slot once. It cannot launch the next stage, render
+rows or record successful feedback. The synthetic recovery replay still
+uses its own injected timing.
+
+The dispatcher also checks the remaining budget before launching a stage,
+on callback entry and after rendering before publishing feedback. The
+timer cannot interrupt synchronous work in the event loop. This change
+bounds the asynchronous request path in the lab. Cancellation on HTTP
+disconnect, pre-decode ingress limits, synchronous filesystem work and
+the packaged handler are separate checks.
+
+The host dispatch fixtures simulate expiry at each transport stage,
+failed timer setup, a callback arriving at the deadline, and rendering
+that runs past it. They verify that a timed-out reply leaves the slot
+occupied until the deferred call drains and that neither a late grant
+nor a duplicate callback can advance the request.
+
+On the disposable 25.12.5 guest, the existing delayed-log HTTP fixture
+returned three `poll_read_failed` replies in 1,010, 1,000 and 1,010 ms
+with the new timer present. It preserved the hot feedback and recovered
+on the same session. The rpcd, firewall and packaged ACL hashes matched
+after cleanup. A separate native uloop probe with synthetic delayed
+callbacks recorded two timeout replies at 2,002 ms and verified slot
+retention and reuse, with no late render or duplicate response. The
+synthetic probe exercises the timer and dispatcher together. The HTTP
+fixture exercises the existing one-second ubus read deadline.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

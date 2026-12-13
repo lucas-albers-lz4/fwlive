@@ -26,7 +26,7 @@ function request(sid) {
 	};
 }
 
-function harness(start, render) {
+function harness(start, render, armDeadline, feedback) {
 	const calls = [];
 	const rendered = [];
 	const dispatch = createDispatcher(
@@ -38,7 +38,8 @@ function harness(start, render) {
 		(reply, full) => {
 			push(rendered, { reply, full });
 			return render ? render(reply, full) : { value: reply.value, full };
-		}
+		},
+		null, null, feedback, armDeadline
 	);
 	return { dispatch, calls, rendered };
 }
@@ -303,4 +304,101 @@ for (let throws in [false, true]) {
 	check_recovered(h);
 }
 
-print('PASS poll dispatch ordering, scopes, capacity, failures and slot recovery\n');
+// An admitted request keeps one timer across all three transport stages.
+// Expiry ends the reply, but releases capacity only when its transport drains.
+for (let stage in [0, 1, 2]) {
+	const timers = [];
+	const h = harness(null, null, (delay, expire) => {
+		assert(delay === 2000, 'one request timeout');
+		const timer = { expire, remaining: () => 1500, cancel: () => true };
+		push(timers, timer);
+		return timer;
+	});
+	const r = request(first);
+	pending(h.dispatch(r, true), r);
+	for (let i = 0; i < stage; i++)
+		h.calls[i].callback(0, allow);
+	assert(length(timers) == 1, 'transport stages do not reset the deadline');
+	const other = request(second);
+	pending(h.dispatch(other, false), other);
+	timers[0].expire();
+	timers[0].expire();
+	equal(r.replies, [{ error: 'poll_timeout' }], 'one timeout reply');
+	error(h.dispatch(request(first), false), 'poll_busy');
+
+	h.calls[stage].callback(0, allow);
+	assert(length(h.calls) == stage + 2 && !length(h.rendered),
+	       'draining the timed-out transport does not launch or render');
+	const fresh = request(first);
+	pending(h.dispatch(fresh, false), fresh);
+	h.calls[stage].callback(0, allow);
+	error(h.dispatch(request(second), false), 'poll_busy');
+	const grant = h.calls[stage + 2];
+	grant.callback(0, allow);
+	h.calls[stage + 3].callback(0, allow);
+	h.calls[stage + 4].callback(0, { value: 'recovered' });
+	equal(fresh.replies, [{ value: 'recovered', full: false }], 'next request succeeds');
+}
+
+{
+	let budget = 1, cancelled = 0, published = 0;
+	const h = harness(null, () => {
+		budget = 0;
+		return { messages_received: 1 };
+	}, () => ({ remaining: () => budget, cancel: () => cancelled++ }),
+	{ snapshot: () => null, complete: () => published++ });
+	const r = request(first);
+	pending(h.dispatch(r, true), r);
+	h.calls[0].callback(0, allow);
+	h.calls[1].callback(0, allow);
+	h.calls[2].callback(0, {});
+	equal(r.replies, [{ error: 'poll_timeout' }], 'expired during render');
+	assert(length(h.rendered) == 1 && !published && cancelled == 1,
+	       'late render neither replies with data nor writes feedback');
+}
+
+{
+	let remaining = 1;
+	const h = harness(null, null, () => ({ remaining: () => remaining, cancel: () => true }));
+	const r = request(first);
+	pending(h.dispatch(r, true), r);
+	remaining = 0;
+	h.calls[0].callback(0, allow);
+	equal(r.replies, [{ error: 'poll_timeout' }], 'callback arrives before the expired timer runs');
+	assert(length(h.calls) == 1, 'a grant received at the deadline cannot launch another check');
+	remaining = 1;
+	check_recovered(h);
+}
+
+for (let throws in [false, true]) {
+	const h = harness(null, null, () => {
+		if (throws)
+			die('timer unavailable');
+		return null;
+	});
+	for (let i = 0; i < 3; i++)
+		error(h.dispatch(request(first), false), 'poll_unavailable');
+	assert(!length(h.calls), 'timer failure starts no grants and releases admission');
+}
+
+for (let throws in [false, true]) {
+	let expire;
+	const h = harness(() => {
+		expire();
+		if (throws)
+			die('launch failed after expiry');
+		return null;
+	}, null, (delay, callback) => {
+		expire = callback;
+		return { remaining: () => delay, cancel: () => true };
+	});
+	for (let i = 0; i < 3; i++) {
+		const r = request(first);
+		error(h.dispatch(r, true), 'poll_timeout');
+		h.calls[i].callback(0, allow);
+		assert(!length(r.replies), 'synchronous timeout is returned once');
+	}
+	assert(length(h.calls) == 3, 'failed launches after expiry do not leak slots');
+}
+
+print('PASS poll dispatch ordering, scopes, capacity, deadlines and slot recovery\n');
