@@ -30,7 +30,12 @@ config zone 'wide'
 	option name 'wan'
 	list network 'wan'
 	option device 'eth9'
-	option log '$1'
+CONFIG
+	# Empty input omits the option. An explicit zero is a distinct value.
+	if [ -n "$1" ]; then
+		printf "\toption log '%s'\n" "$1" >>"$dir/config/firewall"
+	fi
+	cat >>"$dir/config/firewall" <<CONFIG
 config zone 'local'
 	option name 'lan'
 	list network 'lan'
@@ -59,7 +64,12 @@ run() {
 	[ ! -s "$dir/writer/firewall" ] || fail 'owned stage remains'
 }
 check() {
-	[ "$(native get firewall.wide.log)" = "$1" ] || fail "expected WAN mask $1"
+	if [ -z "$1" ]; then
+		native show firewall.wide >"$dir/zone" || fail 'missing WAN zone'
+		if grep -q '^firewall[.]wide[.]log=' "$dir/zone"; then fail 'expected absent log'; fi
+	else
+		[ "$(native get firewall.wide.log)" = "$1" ] || fail "expected WAN mask $1"
+	fi
 	[ "$(native get firewall.local.log)" = 4 ] || fail 'LAN mask changed'
 	[ ! -s "$dir/delta/firewall" ] || fail 'unexpected pending changes'
 	if [ "$2" = absent ]; then
@@ -219,12 +229,83 @@ check 2 absent 0
 marker absent
 echo "PASS lifecycle $scenario"
 
-scenario=unsupported
-reset_fixture 8
-run unsupported_fixture enable
-check 8 absent 0
+# Each raw off value must survive both directions of marker exchange.
+# Expected targets are literals to avoid shell octal and word-size effects.
+for raw in '' 0 08 0000000010 9999999998; do
+	case "$raw" in
+		''|0) on=1 ;;
+		08) on=9 ;;
+		0000000010) on=11 ;;
+		9999999998) on=9999999999 ;;
+	esac
+	scenario="direct-to-shell-${raw:-unset}"
+	reset_fixture "$raw"
+	run true enable
+	check "$on" 1 1
+	marker "$raw"
+	shell_action restore
+	check "$raw" 2 2
+	marker absent
+	echo "PASS lifecycle $scenario"
+
+	scenario="shell-to-direct-${raw:-unset}"
+	reset_fixture "$raw"
+	shell_action enable >"$dir/shell-response"
+	check "$on" 1 1
+	marker "$raw"
+	run true restore
+	check "$raw" 2 2
+	marker absent
+	echo "PASS lifecycle $scenario"
+
+	scenario="rollback-enable-${raw:-unset}"
+	reset_fixture "$raw"
+	run false disable
+	check "$raw" 1 0
+	cmp "$dir/original" "$dir/config/firewall"
+	marker absent
+	run firewall_reload_failed enable fail
+	check "$raw" 3 1
+	marker "$raw"
+	echo "PASS lifecycle $scenario"
+done
+
+for raw in 1 0000000009; do
+	scenario="rollback-disable-$raw"
+	reset_fixture "$raw"
+	run firewall_reload_failed disable fail
+	check "$raw" 2 1
+	marker absent
+	run true disable
+	if [ "$raw" = 1 ]; then check '' 3 2; else check 8 3 2; fi
+	marker absent
+	echo "PASS lifecycle $scenario"
+done
+
+# A retry compares the numeric value but preserves the operator's spelling.
+scenario=restore-retry-decimal
+reset_fixture 0008
+run true enable
+run firewall_reload_failed restore fail
+check 0008 2 2
+marker 0008
+native set firewall.wide.log=8
+native commit firewall
+run false restore
+check 8 3 3
 marker absent
 echo "PASS lifecycle $scenario"
+
+for raw in 00000000008 -1 2x 1.0; do
+	scenario="unsupported-$raw"
+	reset_fixture "$raw"
+	run unsupported_fixture enable
+	run unsupported_fixture disable
+	check "$raw" absent 0
+	cmp "$dir/original" "$dir/config/firewall"
+	marker absent
+	echo "PASS lifecycle $scenario"
+done
 
 for state in baseline baseline.legacy; do
 	scenario="invalid-$state"
@@ -251,3 +332,7 @@ mkdir "$dir/state"
 uc -S -- "$here/test-state.uc" "$dir/state"
 # shellcheck source=experiments/wan-contract/test-overlap.sh
 . "$here/test-overlap.sh"
+# shellcheck source=experiments/wan-contract/test-anonymous.sh
+. "$here/test-anonymous.sh"
+# shellcheck source=experiments/wan-contract/test-layout.sh
+. "$here/test-layout.sh"
