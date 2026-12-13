@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Local rpcd object for the disposable shared admission experiment.
+set -eu
+case "${1:-}" in
+	list) printf '%s\n' '{"rules":{},"resolve":{"addresses":[]}}'; exit 0 ;;
+	call) ;;
+	*) exit 1 ;;
+esac
+case "${2:-}" in
+	rules) reader=./reader-rules ;;
+	resolve) reader=./reader-resolve ;;
+	*) exit 1 ;;
+esac
+
+# The guest harness creates this root-owned private directory before registering us.
+cd /tmp/fw1504
+umask 077
+exec 9>>slot-one
+if ! flock -n 9; then
+	exec 9>>slot-two
+	flock -n 9 || { printf '%s\n' '{"busy":true}'; exit 0; }
+fi
+# The same descriptor remains open across exec and throughout the reader lifetime.
+exec "$reader"
