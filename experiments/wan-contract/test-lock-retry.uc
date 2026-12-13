@@ -10,9 +10,9 @@ import { transactFixture } from './lifecycle.uc';
 
 const dir = ARGV[0], action = ARGV[1], mode = ARGV[2];
 checkFixture(dir);
-assert(index(['handoff', 'timeout', 'replace', 'rollback', 'cleanup', 'superseded'], mode) >= 0, 'unknown mode');
-const failed = mode == 'rollback' || mode == 'superseded';
-const late = failed || mode == 'cleanup';
+assert(index(['handoff', 'timeout', 'replace', 'rollback', 'cleanup', 'superseded', 'rollback-timeout', 'cleanup-timeout'], mode) >= 0, 'unknown mode');
+const failed = mode == 'rollback-timeout' || mode == 'rollback' || mode == 'superseded';
+const late = failed || mode == 'cleanup' || mode == 'cleanup-timeout';
 const path = dir + '/lock';
 const peer = open(path, 'r+');
 assert(peer, 'peer open');
@@ -35,7 +35,7 @@ function retry() {
 	started = clock(true);
 	if (mode == 'superseded')
 		assert(bumpGeneration(dir) === 2, 'advance peer intent');
-	if (mode == 'timeout')
+	if (index(['timeout', 'rollback-timeout', 'cleanup-timeout'], mode) >= 0)
 		return;
 	if (mode == 'replace') {
 		assert(rename(path, path + '.old'), 'move lock');

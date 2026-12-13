@@ -129,7 +129,7 @@ Disable, the older client reports success with no marker retained.
 
 ## Controlled lock retry
 
-The lifecycle suite also runs ten lock cases per shell with a retry
+The lifecycle suite also runs twelve additional lock cases per shell with a retry
 callback. Each acquisition can retry once on the same open file
 description after a one-second sleep. This includes taking the lock
 again after reload. Selection starts under the acquired lock. Setup
@@ -137,7 +137,10 @@ errors and transaction errors never trigger another attempt.
 
 A second open description holds the real lock. The callback verifies
 that the committed file, both savedirs, generation and marker are
-unchanged before releasing the peer or keeping it locked. The tests
+unchanged. Handoff releases the peer before the sleep. Timeout keeps
+it locked through the second attempt, including when rollback or marker
+cleanup needs to reacquire it. Both late timeouts preserve the marker
+for a subsequent successful restore. The tests
 cover timeout and handoff for each action, rollback and cleanup handoff,
 an intervening generation change and replacement of the lock inode.
 A monotonic lower bound checks that the sleep ran. These tests do not
