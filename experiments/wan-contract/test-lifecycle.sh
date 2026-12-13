@@ -331,3 +331,5 @@ uc -S -- "$here/test-state.uc" "$dir/state"
 . "$here/test-overlap.sh"
 # shellcheck source=experiments/wan-contract/test-anonymous.sh
 . "$here/test-anonymous.sh"
+# shellcheck source=experiments/wan-contract/test-layout.sh
+. "$here/test-layout.sh"

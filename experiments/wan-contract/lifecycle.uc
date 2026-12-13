@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Disposable two-zone fixture only. No rpcd method, system UCI or real reload.
+// Disposable host fixture only. No rpcd method, system UCI or real reload.
 import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
 import { withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 
@@ -12,8 +12,8 @@ function begin(dir, action) {
 	const view = inspectFixture(dir);
 	if (view.error)
 		return view;
-	const previous = view.previous, identity = view.identity, section = view.section;
-	let baseline = readBaseline(dir, section);
+	const previous = view.previous, identity = view.identity, binding = view.binding;
+	let baseline = readBaseline(dir, binding);
 	if (action == 'restore' && baseline === null)
 		return { error: 'restore_raced' };
 	const off = toggleTarget(previous, false);
@@ -30,7 +30,7 @@ function begin(dir, action) {
 	// Even a restore retry without a UCI write supersedes older intent.
 	const generation = bumpGeneration(dir);
 	if (action == 'enable' && baseline === null) {
-		saveBaseline(dir, off, section);
+		saveBaseline(dir, off, binding);
 		baseline = off;
 	}
 	if (changed) {
@@ -41,12 +41,12 @@ function begin(dir, action) {
 	if (!changed && (action == 'enable' || baseline === null))
 		return { changed: false };
 
-	return { changed, generation, previous, target, baseline, identity, section, reload: true };
+	return { changed, generation, previous, target, baseline, identity, binding, reload: true };
 }
 
 function stillOwned(dir, plan) {
 	// A shell restore can retire the marker without changing generation.
-	if (readGeneration(dir) !== plan.generation || readBaseline(dir, plan.section) !== plan.baseline)
+	if (readGeneration(dir) !== plan.generation || readBaseline(dir, plan.binding) !== plan.baseline)
 		return false;
 	const view = inspectFixture(dir);
 	return !view.error && view.identity === plan.identity && view.previous === plan.target;
@@ -86,7 +86,7 @@ function finish(dir, action, plan, succeeded) {
 				return { error: 'restore_raced' };
 			return { changed: plan.changed, retained: hasBaseline(dir) };
 		}
-		dropBaseline(dir, plan.baseline, plan.section);
+		dropBaseline(dir, plan.baseline, plan.binding);
 		return { changed: plan.changed };
 	});
 }

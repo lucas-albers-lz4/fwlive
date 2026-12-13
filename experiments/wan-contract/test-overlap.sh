@@ -8,6 +8,9 @@ overlap() (
 	reset_fixture 2
 	selector=wide
 	case "$scenario" in
+		earlier-match|restore-earlier-match)
+			native reorder firewall.local=0
+			native commit firewall ;;
 		anon-*|restore-anon-*)
 			sed 's/^config zone .*/config zone/' "$dir/original" >"$dir/config/firewall"
 			selector='@zone[0]' ;;
@@ -43,6 +46,13 @@ overlap() (
 	if [ "$scenario" != busy ]; then flock -u 7; fi
 	older_reply='.error == "firewall_reload_failed" and .rolledBack == false'
 	case "$scenario" in
+		earlier-match|restore-earlier-match)
+			# Change selection without touching the original WAN at all.
+			# Give the earlier zone the same mask as the committed target.
+			native set firewall.local.network=wan6
+			native set "firewall.local.log=$initial"
+			native commit firewall
+			if [ "$first" = restore ]; then older_reply='.error == "restore_raced"'; fi ;;
 		anon-reorder|restore-anon-reorder)
 			native reorder 'firewall.@zone[1]=0'
 			native commit firewall
@@ -105,6 +115,6 @@ overlap() (
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
 	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask spelling identity busy \
-	anon-reorder restore-anon-reorder anon-edit; do
+	anon-reorder restore-anon-reorder anon-edit earlier-match restore-earlier-match; do
 	overlap "$event"
 done
