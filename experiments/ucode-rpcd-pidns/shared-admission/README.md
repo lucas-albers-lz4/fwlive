@@ -64,24 +64,30 @@ session objects after removing the temporary plugin.
 ## Guest results
 
 Two runs on the stock 25.12.5 x86/64 image (`r33051-f5dae5ece4`) passed.
-The guest verified and installed the official resolver package from the
-signed local copy of the feed. Timing came from guest uptime sampled at
-10 ms resolution. Both recovered rules replies matched the direct baseline
-with 18 labels and 18 targets. Both resolver replies matched the known
-IPv4 and IPv6 PTR reply byte for byte. The firewall checksum stayed the
-same and rpcd kept the same PID from admission through both recoveries.
+The guest verified the staged bundle checksums before running the harness
+and installed the official resolver package from a signed local copy of
+the feed. The tested `run.sh` SHA-256 was
+`462195663dc5ab81a352f15f514969661d3804c4c53e47260fe787bf9703ffcd`.
+Setup checks rejected and preserved pre-existing marker and plugin files,
+including dangling symlinks, with the same rpcd PID. Timing came from guest
+uptime sampled at 10 ms resolution. Both recovered rules replies matched the
+direct baseline with 18 labels and 18 targets. Both resolver replies matched
+the known IPv4 and IPv6 PTR reply byte for byte. The firewall checksum stayed
+the same and rpcd kept the same PID from admission through both recoveries.
 
 | Observation | First run | Repeat |
 | --- | ---: | ---: |
-| Both methods returned busy with two active workers | 0.04 s | 0.06 s |
-| After the early resolver client timeout, both slots were still occupied and rules still returned busy | 1.01 s | 1.04 s |
-| Resolver tree and namespace gone, slot reusable while rules stayed blocked | 3.06 s | 3.05 s |
-| Rules tree and namespace gone, slot available | 5.04 s | 5.03 s |
+| Both methods returned busy with two active workers | 0.06 s | 0.04 s |
+| After the early resolver client timeout, both slots were still occupied and a rules retry returned busy | 1.03 s | 1.01 s |
+| Resolver tree and namespace gone, slot available | 3.05 s | 3.05 s |
+| Matching PTR reply while rules stayed blocked | 3.06 s | 3.05 s |
+| Rules client returned `No response` | 5.01 s | 5.01 s |
+| Rules tree and namespace gone, slot available | 5.04 s | 5.04 s |
 
-The third row is measured from the start of the resolver call. The other
-rows are measured from the start of the rules call. The interrupted
-resolver returned empty stdout and `Request timed out`. The blocked rules
-call returned empty stdout and `No response`.
+The resolver cleanup and PTR recovery rows are measured from the start of
+the resolver call. The other rows are measured from the start of the
+rules call. Cleanup times are sampled upper bounds. The interrupted
+resolver returned `Request timed out`. Both client errors had empty stdout.
 
 Production work still needs shared admission across the shipped methods,
 an appropriate storage and ownership model, a public failure contract,

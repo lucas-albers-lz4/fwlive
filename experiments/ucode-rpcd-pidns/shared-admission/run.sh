@@ -8,15 +8,23 @@ set -eu
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 [ "$PWD" = /tmp/fw1504 ]
 ucode -e 'const dir = require("fs").stat("."); assert(dir.uid == 0 && dir.mode == 448);'
-[ ! -e silent ] && [ ! -L silent ]
+if [ -e silent ] || [ -L silent ]; then
+	printf '%s\n' 'Refusing to replace the existing silent marker' >&2
+	exit 1
+fi
 
 plugin_dir=/usr/libexec/rpcd
 plugin=$plugin_dir/fw1500shared
-[ ! -e "$plugin" ] && [ ! -L "$plugin" ]
-if ubus list | grep -qx fw1500shared; then exit 1; fi
+if [ -e "$plugin" ] || [ -L "$plugin" ]; then
+	printf '%s\n' 'Refusing to replace the existing rpcd plugin' >&2
+	exit 1
+fi
+objects=$(ubus list)
+if printf '%s\n' "$objects" | grep -qx fw1500shared; then exit 1; fi
 umask 077
 created=0
 created_dir=0
+marker_created=0
 sink=''
 locked=0
 cleanup() {
@@ -24,15 +32,16 @@ cleanup() {
 	trap - EXIT
 	if [ "$locked" -eq 1 ]; then flock -u 8 || result=1; fi
 	if [ -n "$sink" ]; then kill "$sink" 2>/dev/null || :; wait "$sink" 2>/dev/null || :; fi
-	if [ -e silent ]; then rm silent; fi
+	if [ "$marker_created" -eq 1 ]; then rm silent || result=1; fi
 	if [ "$created" -eq 1 ]; then
 		[ "$(readlink "$plugin")" = "$PWD/fw1500shared" ] || exit 1
 		rm "$plugin"
 		/etc/init.d/rpcd restart
 		sleep 1
-		! ubus list | grep -qx fw1500shared || exit 1
-		ubus list session | grep -qx session || exit 1
-		ubus list system | grep -qx system || exit 1
+		objects=$(ubus list)
+		if printf '%s\n' "$objects" | grep -qx fw1500shared; then exit 1; fi
+		printf '%s\n' "$objects" | grep -qx session
+		printf '%s\n' "$objects" | grep -qx system
 		echo 'PASS temporary object removed and rpcd restored'
 	fi
 	if [ "$created_dir" -eq 1 ]; then rmdir "$plugin_dir" || exit 1; fi
@@ -55,7 +64,13 @@ resolve_call() { ubus -t "$1" call fw1500shared resolve "$2"; }
 assert_busy() { [ "$(printf '%s\n' "$1" | jsonfilter -e '@.busy')" = true ]; }
 ticks() { awk '{printf "%.0f\n", $1 * 100}' /proc/uptime; }
 elapsed() { echo $(( $(ticks) - start )); }
-slot_free() { ( exec 9>>"$1"; flock -n 9 ); }
+timed_rules_call() {
+	status=0
+	rule_call >rules-timeout.out 2>rules-timeout.err || status=$?
+	elapsed >rules-timeout.cs
+	return "$status"
+}
+slot_free() { ( exec 9<"$1"; flock -n 9 ); }
 reader_pid() {
 	for pid in $(pidof "$1" || :); do
 		if [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$PWD/$1" ]; then
@@ -91,13 +106,14 @@ ucode -S verify.uc local resolve-baseline.json
 sink=$!
 sleep 1
 kill -0 "$sink"
-: >silent
+( set -C; : >silent )
+marker_created=1
 checksum=$(sha256sum /etc/config/firewall)
 exec 8</etc/config/firewall
 flock -n -x 8
 locked=1
 start=$(ticks)
-rule_call 8<&- >rules-timeout.out 2>rules-timeout.err &
+timed_rules_call 8<&- &
 rules_client=$!
 until rules_reader=$(reader_pid reader-rules) && rules_init=$(namespace_init "$rules_reader"); do
 	[ "$(elapsed)" -lt 100 ]
@@ -126,7 +142,11 @@ if wait "$resolve_client"; then exit 1; fi
 [ ! -s resolve-timeout.out ]
 grep -q 'Request timed out' resolve-timeout.err
 [ "$(( $(ticks) - resolve_start ))" -lt 200 ]
-[ -e "/proc/$resolver" ] && [ -e "/proc/$resolver_init" ] && [ -e "/proc/$rules_uci" ]
+[ -e "/proc/$resolver" ]
+[ -e "/proc/$resolver_init" ]
+[ -e "/proc/$rules_uci" ]
+[ -f slot-one ]
+[ -f slot-two ]
 if slot_free slot-one; then exit 1; fi
 if slot_free slot-two; then exit 1; fi
 assert_busy "$(rule_call)"
@@ -138,19 +158,26 @@ until namespace_gone "$resolver" "$resolver_init" "$resolver_ns" && slot_free sl
 done
 resolver_finished=$(( $(ticks) - resolve_start ))
 [ "$resolver_finished" -ge 285 ]
-[ -e "/proc/$rules_reader" ] && [ -e "/proc/$rules_uci" ]
+[ -e "/proc/$rules_reader" ]
+[ -e "/proc/$rules_uci" ]
 if slot_free slot-one; then exit 1; fi
 rm silent
+marker_created=0
 resolve_call 2 "$known" >resolve-recovery.json
 cmp resolve-baseline.json resolve-recovery.json
-[ -e "/proc/$rules_reader" ] && [ -e "/proc/$rules_uci" ]
-printf 'resolver namespace gone and slot two reused after %s cs; rules still blocked\n' "$resolver_finished"
+[ -e "/proc/$rules_reader" ]
+[ -e "/proc/$rules_uci" ]
+resolver_recovered=$(( $(ticks) - resolve_start ))
+printf 'resolver namespace gone and slot two free at %s cs; PTR recovered at %s cs while rules still blocked\n' \
+	"$resolver_finished" "$resolver_recovered"
 
 if wait "$rules_client"; then exit 1; fi
 [ ! -s rules-timeout.out ]
 grep -q 'No response' rules-timeout.err
-finished=$(elapsed)
-[ "$finished" -ge 480 ] && [ "$finished" -lt 620 ]
+finished=$(cat rules-timeout.cs)
+[ "$finished" -ge 480 ]
+[ "$finished" -lt 620 ]
+printf 'rules client returned No response at %s cs\n' "$finished"
 namespace_gone "$rules_reader" "$rules_init" "$rules_ns"
 [ ! -e "/proc/$rules_uci" ]
 slot_free slot-one
