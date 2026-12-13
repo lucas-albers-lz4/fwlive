@@ -96,10 +96,54 @@ supply labels. The two source failures do not restore discarded UCI evidence.
 The paired host contract injects command output and exit status. It covers
 colliding UCI/nft labels, a later contradictory target, failure after the
 record cap, inclusive input boundaries, and the final reply cap on surviving
-nft labels. Before selecting this policy for an installed method, review
-these intentional shell differences and exercise a supervised worker under
-faults on a disposable router. The fixtures do not prove that a particular
-real UCI failure emits partial stdout or that a stalled child is reaped.
+nft labels.
+
+### Native UCI failure evidence and proposed reply (#1501)
+
+On Linux with Python 3, BusyBox and the native CLI from the
+[host build instructions](../../docs/developer/build-and-test.md), run
+from the repository root with absolute paths. Omit `UCODE_MODULE_DIR` if
+the interpreter already finds its matching fs module.
+
+```sh
+FWLIVE_TEST_UCI_NATIVE=/path/to/uci UCODE_BIN=/path/to/ucode \
+  UCODE_MODULE_DIR=/path/to/modules python3 experiments/ucode-rpcd/test-rules-uci.py -v
+```
+
+The test uses private configuration, override and delta directories and
+refuses an ambient firewall delta. It captures real `uci -q show firewall`
+output, then replays those bytes and the exit status to both implementations
+with a synthetic nft source. For a signaled child the replay uses
+`128 + signal`. It checks the entire JSON object and 64 KiB limit in each
+lane.
+
+- A complete pair of rules named `Allow_SSH` with contradictory targets
+  retains the label but has no target evidence. The same holds when a
+  second, named section omits its target. An unterminated quote in the
+  second section made this CLI fail with **empty** output.
+- A child-only file size limit equal to the first rule’s output reproduced
+  a different failure. The CLI emitted the first 92 bytes, then exited on
+  `SIGXFSZ` before the conflicting rule. The shell kept `ACCEPT` for both
+  the exact name and the folded alias, shadowing the independent nft label.
+  The worker returned only the nft label, or empty maps and `no_backend`
+  when nft also failed.
+- A real CLI line of exactly 128 KiB preserved the first rule. One extra
+  byte made the worker drop the UCI evidence and report truncation.
+
+**Proposed public contract.** Keep the worker outcomes in the table above.
+Use `truncated` for enforced resource limits. When UCI alone fails, publish
+the current nft labels and empty `targets` and `target_folds` objects.
+Preserve the nft error if both sources fail. This lets
+[the current view](../../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js)
+replace stale target evidence. Calling this `rules_unavailable` would
+trigger a whole-map retry. The tradeoff is that a UCI-only failure with
+successful nft output has no user-visible warning.
+
+This exercises a forced regular-file write failure. It does not establish
+how often a live pipe produces partial output or detect a valid prefix
+whose producer exits successfully. Review the intentional differences
+with the installed caller and repeat under supervisor faults before
+changing the packaged method.
 
 ## Register on a disposable guest
 
