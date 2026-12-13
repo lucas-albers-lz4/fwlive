@@ -64,6 +64,27 @@ for end in 99.98 100.1; do
 	fi
 done
 
+# The delayed logd check requires an explicit read error in its timing
+# window. An immediate rejection, late response or partial data must fail.
+deadline=( "${ucode[@]}" -S "$here/guest/verify.uc" both deadline 99.90 )
+read_error='{"result":[0,{"error":"poll_read_failed"}]}'
+for end in 100.80 102.90; do
+	"${deadline[@]}" "$end" <<< "$read_error" >/dev/null
+done
+for end in 100.79 102.91; do
+	if "${deadline[@]}" "$end" <<< "$read_error" >/dev/null 2>&1; then
+		echo "FAIL accepted out-of-window logd response $end" >&2
+		exit 1
+	fi
+done
+for wrong in '{"error":"poll_busy"}' '{"error":"poll_unavailable"}' '{"error":"poll_read_failed","log":[]}'; do
+	if "${deadline[@]}" 100.90 <<< "{\"result\":[0,$wrong]}" >/dev/null 2>&1; then
+		echo "FAIL accepted wrong logd deadline reply $wrong" >&2
+		exit 1
+	fi
+done
+echo 'PASS delayed logd error shape and timing window'
+
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" > "$work/reply"
 	"${ucode[@]}" -S "$here/test-reply.uc" "$(jq '.log | length' "$fixtures/$fixture")" < "$work/reply" | jq -S . > "$work/prototype"

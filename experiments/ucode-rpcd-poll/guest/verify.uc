@@ -33,6 +33,13 @@ function same(a, b) {
 	return a === b;
 }
 
+function fetchCentiseconds() {
+	assert(match(ARGV[2], /^[0-9]+[.][0-9]{2}$/) && match(ARGV[3], /^[0-9]+[.][0-9]{2}$/), 'invalid uptime');
+	const elapsed = int(replace(ARGV[3], '.', ''), 10) - int(replace(ARGV[2], '.', ''), 10);
+	assert(elapsed >= 0, 'invalid fetch duration');
+	return elapsed;
+}
+
 if (ARGV[1] == 'login') {
 	const grants = data.acls.ubus;
 	function allows(object, method) {
@@ -44,6 +51,11 @@ if (ARGV[1] == 'login') {
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])
 		assert(allows('fwlive', method) == (role == 'writer'), 'WAN scope');
+} else if (ARGV[1] == 'deadline' && role == 'both') {
+	assert(same(data, { error: 'poll_read_failed' }), 'expected explicit log read failure');
+	const elapsed = fetchCentiseconds();
+	assert(elapsed >= 90 && elapsed <= 300, 'outside the deferred read timeout window');
+	printf('delayed logd read: %s fetch_ms=%d\n', data.error, elapsed * 10);
 } else if (ARGV[1] == 'outage' && role == 'both') {
 	assert(same(data, { error: 'poll_unavailable' }),
 	       'expected a logd failure without partial data');
@@ -61,9 +73,7 @@ if (ARGV[1] == 'login') {
 	for (let row in data.log)
 		if (index(row.msg, 'fwlive-slo IN=') >= 0)
 			forwarded++;
-	assert(match(ARGV[2], /^[0-9]+[.][0-9]{2}$/) && match(ARGV[3], /^[0-9]+[.][0-9]{2}$/), 'invalid uptime');
-	const elapsed = int(replace(ARGV[3], '.', ''), 10) - int(replace(ARGV[2], '.', ''), 10);
-	assert(elapsed >= 0, 'invalid fetch duration');
+	const elapsed = fetchCentiseconds();
 	printf('sample received=%d selected=%d forwarding=%d hot=%d fetch_ms=%d\n',
 	       data.messages_received, length(data.log), forwarded, hot ? 1 : 0, elapsed * 10);
 } else if (ARGV[1] == 'recovery' && role == 'both') {
