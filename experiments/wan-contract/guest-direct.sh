@@ -63,6 +63,7 @@ verify() {
 	native show firewall >"$work/actual"
 	cmp "$work/$1" "$work/actual"
 	[ ! -s "$work/delta/firewall" ]
+	[ ! -s "$work/writer/firewall" ]
 	[ "$(cat "$work/generation")" = "$2" ]
 	[ "$(wc -l <"$work/reloads")" -eq "$3" ]
 	if [ "$1" = enabled ]; then
@@ -105,6 +106,7 @@ verify before 4 4
 echo 'PASS pending LAN edit preserved'
 
 direct enable fail
+[ ! -s "$work/delta/firewall" ]
 cmp "$work/expected" "$work/baseline"
 native show firewall >"$work/actual"
 cmp "$work/before" "$work/actual"
