@@ -3,6 +3,7 @@
 
 // Use a new, private /tmp/fw1505.XXXXXXXX directory with just a lock file.
 import { lstat, lsdir, open, readfile, symlink, unlink } from 'fs';
+import { acquire, contentionText } from './lock.uc';
 import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 
 const dir = ARGV[0];
@@ -19,6 +20,30 @@ function put(name, data) {
 	const file = open(dir + '/' + name, 'wx', 0600);
 	assert(file && file.write(data) === length(data) && file.close(), 'fixture write failed');
 }
+
+// A probe is only needed after a failed attempt with budget remaining.
+// Use synthetic messages to exercise different libc or locale wording.
+function noProbe() { die('unexpected probe'); }
+function noWait() { die('unexpected retry'); }
+const available = { lock: () => true };
+const denied = { lock: () => false, error: () => 'busy here' };
+assert(acquire(available, 5, noWait, noProbe));
+assert(!acquire(denied, 0, noWait, noProbe));
+for (let value in [null, '', 'other error'])
+	assert(!acquire(denied, 5, noWait, () => value));
+let attempts = 0, waits = 0, probes = 0;
+const changing = {
+	lock: () => { attempts++; return false; },
+	error: () => attempts == 1 ? 'ocupado' : 'invalid mode'
+};
+assert(!acquire(changing, 5, () => ++waits, () => { probes++; return 'ocupado'; }));
+assert(attempts == 2 && waits == 1 && probes == 1, 'retry after a different error');
+assert(contentionText(dir + '/missing') === null, 'unavailable probe');
+const sample = contentionText(dir);
+assert(type(sample) == 'string' && length(sample), 'missing contention sample');
+for (let i = 0; i < 32; i++)
+	assert(contentionText(dir) === sample, 'unstable contention probe');
+assert(length(lsdir(dir)) == 1, 'probe left a file');
 
 reject(() => withLock(dir, () => die('test exception')));
 for (let invalid in [-1, 6, '1', true, 1.5])
