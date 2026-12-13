@@ -118,6 +118,58 @@ packages and LuCI feeds.
 | `luci-app-fwlive-0.1.61-r1.apk` | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
 | `luci-app-fwlive-0.1.61-r2.apk` | `6d7cded16fb01281dcb60153cd4cef18060d88a0d5dbfae561b1188959ce6eb2` |
 
+## Installed opkg transitions (#1505)
+
+Use a separate disposable x86/64 Q35 VM for each release. The test
+restarts rpcd, invokes real firewall reloads and replaces and removes
+packages. Discard the overlay after testing, including on failure.
+
+Start with the corresponding 0.1.61 release installed, the second zone
+named `wan` with log mask 2, no saved WAN marker and no pending firewall
+edits. In a private guest directory `/tmp/fw1505`, put `guest-opkg.sh`,
+the release IPK as `release.ipk` and the local build as `candidate.ipk`.
+For 23.05.5 also provide the v0.1.60 IPK as `older.ipk`.
+Use trusted artifacts and verify their hashes before installation.
+The script checks the installed logging helper digest for each build,
+the expected package version and the legacy poll series.
+
+```sh
+cd /tmp/fw1505
+sh guest-opkg.sh --disposable-qemu
+```
+
+On **24.10.8**, opkg identifies the release and candidate as 0.1.61-r1
+and 0.1.61-r2. On **23.05.5**, both report 0.1.61. The harness uses 0.1.60
+as the older version on that guest and checks the 0.1.61 release to
+candidate replacement separately by comparing installed helper digests.
+
+On each guest, upgrade and forced downgrade must preserve the enabled
+firewall, saved marker, generation and an unrelated staged edit byte for
+byte. Repeat both transitions without pending changes. Remove each
+version with the other version’s marker and compare the restored UCI export.
+
+On **both releases**, forced reinstall removes the old package first.
+The old hook restores mask 2 and retires the marker. Test this separately
+with each package, then enable logging on the candidate and remove it.
+The final release installation must report logging off with the original
+firewall export and no staged changes. APK reinstall has different
+semantics and keeps logging enabled.
+
+Two runs passed per guest on 2026-12-13 with two vCPUs and 512 MiB of RAM
+under KVM. The releases were 24.10.8 r29233-443ec4032a and 23.05.5
+r24106-10cc5fcd00. Each candidate was built from `19a780f` with the matching
+x86-64 SDK and pinned base, packages and LuCI feeds. These checks cover
+the existing shell writer. They do not measure forwarding or exercise a
+direct libuci replacement.
+
+| OpenWrt | IPK | SHA-256 |
+| --- | --- | --- |
+| 24.10.8 | v0.1.61 release | `81c85c0ef39b036a6c644b48a0d2b7d0fdcdd037a6df613a4b8582b6b5dbe3d9` |
+| 24.10.8 | candidate | `ad612590657a282a78c2b164b22532b83096b3168975ca29b459eef532fec1fe` |
+| 23.05.5 | v0.1.60 release | `15c36037bd3f7050d9c2c8aee7bdc0df375ef38a7c085518f9de4a0d228e6354` |
+| 23.05.5 | v0.1.61 release | `e143ca3bc3b532e5386d122cbff82163b9c2f1712c4885dea3f679de56787f87` |
+| 23.05.5 | candidate | `23496ce266ea9e37d2b576c55d7dea663442e9a60a242ab1d1acf4b8e48264ac` |
+
 ## Package removal hook
 
 ```sh
@@ -137,9 +189,8 @@ and configuration intact and log a failure while allowing removal to finish.
 The lock test disables retries. After a failed reload the marker must survive
 so a second invocation can finish restoration.
 
-These tests exercise the hook arguments only. The installed APK checks
-above exercise real package dispatch and reloads.
-The opkg version transition still needs a separate guest.
+These tests exercise the hook arguments only. The installed APK and
+opkg checks above exercise real package dispatch and reloads.
 
 ## Overlapping clients during reload (#1505)
 
@@ -167,9 +218,8 @@ For a future direct writer, repeat the installed tests with that writer.
 Respect the isolated UCI and state paths. The race hooks currently intercept
 the shell writer's identity read, `uci set` and `flock -n 9` calls. An adapter using direct
 libuci will need equivalent hooks at those boundaries. The remaining #1505 checks
-include longer lock waits, sustained concurrent load, opkg transitions
-and lifecycle coverage for a future direct writer. The APK results above
-cover the current shell writer on OpenWrt 25.12.5.
+include longer lock waits, sustained concurrent load
+and lifecycle coverage for a future direct writer.
 
 ## Timed lock contention (#1505)
 
