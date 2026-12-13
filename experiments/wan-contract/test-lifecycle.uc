@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+
+import { open, lstat } from 'fs';
+import { transactFixture } from './lifecycle.uc';
+
+const dir = ARGV[0], action = ARGV[1], mode = ARGV[2];
+assert(length(ARGV) == 3 && index(['ok', 'fail', 'hold-ok', 'hold-fail'], mode) >= 0, 'unexpected arguments');
+
+function reload() {
+	const path = dir + '/reloads';
+	const info = lstat(path);
+	assert(!info || (info.type == 'file' && info.nlink == 1), 'invalid reload fixture');
+	const file = open(path, 'a', 0600);
+	assert(file && file.write('reload\n') === 7, 'cannot record reload');
+	file.close();
+	if (mode == 'hold-ok' || mode == 'hold-fail') {
+		for (let i = 0; i < 1000 && !lstat(dir + '/resume'); i++)
+			sleep(10);
+		assert(lstat(dir + '/resume')?.type == 'file', 'reload barrier expired');
+	}
+	return mode == 'ok' || mode == 'hold-ok';
+}
+
+printf('%J\n', transactFixture(dir, action, reload));

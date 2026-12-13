@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# shellcheck shell=sh
+# Sourced by test-lifecycle.sh. Hold one client at its unlocked reload.
+set -eu
+: "${dir:?run test-lifecycle.sh}"
+overlap() (
+	scenario=$1
+	reset_fixture 2
+	rm -f "$dir/resume" "$dir/older"
+	first=enable
+	mode=hold-fail
+	case "$scenario" in
+		disable-*|restore-*)
+			run true enable
+			first=${scenario%%-*}
+			: >"$dir/reloads"
+			;;
+	esac
+	case "$scenario" in
+		disable-enable|restore-*) mode=hold-ok ;;
+	esac
+	invoke "$first" "$mode" >"$dir/older" &
+	older=$!
+	trap ': >"$dir/resume"; wait "$older" || :' EXIT
+	attempt=0
+	while [ ! -s "$dir/reloads" ]; do
+		[ "$attempt" -lt 400 ] || fail 'no reload'
+		sleep 0.01
+		attempt=$((attempt + 1))
+	done
+	# The callback runs only after the initial mask is committed and
+	# the lock is free. A second writer must be able to take the same lock.
+	if [ "$first" = enable ]; then initial=3; else initial=2; fi
+	[ "$(native get firewall.wide.log)" = "$initial" ] || fail 'wrong initial commit'
+	exec 7>>"$dir/lock"
+	flock -n 7 || fail 'reload holds the lock'
+	if [ "$scenario" != busy ]; then flock -u 7; fi
+	older_reply='.error == "firewall_reload_failed" and .rolledBack == false'
+	case "$scenario" in
+		enable-aba) run true disable; run true enable ;;
+		disable-aba) run true enable; run true disable ;;
+		repeated-enable) run false enable ;;
+		shell-enable)
+			shell_action enable >"$dir/later"
+			jq -e '.ok == true and .changed == false' "$dir/later" >/dev/null
+			[ "$(cat "$dir/generation")" = 2 ] || fail 'missing later shell intent' ;;
+		disable-enable) run true enable; older_reply='.changed == true and .retained == true' ;;
+		restore-enable) run true enable; older_reply='.error == "restore_raced"' ;;
+		restore-replaced)
+			sed '6s/^2$/4/' "$dir/baseline" >"$dir/other"
+			mv "$dir/other" "$dir/baseline"
+			older_reply='.error == "state_failed"' ;;
+		pending) native set firewall.local.input=REJECT ;;
+		mask) native set firewall.wide.log=6; native commit firewall ;;
+		identity) native set firewall.wide.device=eth8; native commit firewall ;;
+		busy) ;; # Hold fd 7 until after the rollback attempt.
+		*) fail 'unexpected overlap scenario' ;;
+	esac
+	cp "$dir/config/firewall" "$dir/committed"
+	cp "$dir/generation" "$dir/latest"
+	if [ "$scenario" != disable-aba ]; then cp "$dir/baseline" "$dir/saved"; fi
+	native changes firewall >"$dir/changes"
+	: >"$dir/resume"
+	wait "$older" || fail 'old client failed'
+	trap - EXIT
+	exec 7>&-
+	jq -es "length == 1 and (.[0] | $older_reply)" "$dir/older" >/dev/null || fail "unexpected older reply: $(cat "$dir/older")"
+	cmp "$dir/committed" "$dir/config/firewall"
+	cmp "$dir/latest" "$dir/generation"
+	if [ "$scenario" = disable-aba ]; then
+		[ ! -e "$dir/baseline" ] || fail 'retired baseline reappeared'
+	else
+		cmp "$dir/saved" "$dir/baseline"
+	fi
+	native changes firewall >"$dir/after"
+	cmp "$dir/changes" "$dir/after"
+	[ ! -s "$dir/writer/firewall" ] || fail 'left scratch staging'
+	echo "PASS direct overlap $scenario"
+)
+for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
+	restore-replaced pending mask identity busy; do
+	overlap "$event"
+done
