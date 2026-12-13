@@ -20,15 +20,27 @@ function info(dir, name) {
 	return entry;
 }
 
-export function withLock(dir, fn) {
+// Opt-in one-second host experiment. fs.error() returns localized text,
+// so only a failed flock call is retried, without guessing its errno.
+// Never reopen the path or retry a setup failure or the transaction.
+export function withLock(dir, fn, onRetry) {
 	const entry = info(dir, 'lock');
 	assert(entry, 'expected existing fixture lock');
 	const lock = open(dir + '/lock', 'r+');
 	assert(lock, 'cannot open fixture lock');
 	let result;
 	try {
-		if (lock.lock('xn')) {
-			assert(info(dir, 'lock')?.inode == entry.inode, 'fixture lock changed');
+		let acquired = lock.lock('xn');
+		if (!acquired && onRetry != null) {
+			onRetry();
+			sleep(1000);
+			acquired = lock.lock('xn');
+		}
+		if (acquired) {
+			const current = info(dir, 'lock');
+			assert(current && current.inode === entry.inode &&
+			       current.dev.major === entry.dev.major && current.dev.minor === entry.dev.minor,
+			       'fixture lock changed');
 			result = fn();
 		} else {
 			result = { error: 'lock_failed' };

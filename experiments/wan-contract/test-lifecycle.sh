@@ -116,6 +116,9 @@ shell_action() (
 	esac
 )
 
+# shellcheck source=experiments/wan-contract/test-lock-retry.sh
+. "$here/test-lock-retry.sh"
+
 scenario=direct-to-shell
 reset_fixture 2
 run false restore
