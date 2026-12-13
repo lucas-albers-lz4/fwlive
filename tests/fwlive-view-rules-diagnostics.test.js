@@ -95,6 +95,62 @@ async function testRefreshRetainsSnapshot() {
 	assert.doesNotMatch(ui(h).body.textContent, /previously loaded/);
 }
 
+async function testNftOnlyReplyClearsUciTargets() {
+	for (const truncated of [false, true]) {
+		const h = loadFwliveView({ rpcMocks: {
+			'fwlive.rules': async () => ({
+				backend: 'nft',
+				rules: { Allow_SSH: 'Allow_SSH', 'allow-ssh': 'Allow_SSH' },
+				targets: { Allow_SSH: 'ACCEPT', 'allow-ssh': 'ACCEPT' },
+				target_folds: { 'allow-ssh': true },
+				truncated: false
+			}),
+			'fwlive.poll': async () => ({ log: [], adaptive: 1 })
+		} });
+		const v = h.view;
+		let now = 0;
+		v.nowMs = () => now;
+		v.renderRows = () => {};
+		const exact = { id: '1', rule_hint: 'Allow_SSH' };
+		const folded = { id: '2', rule_hint: 'ALLOW-SSH' };
+		v.entries = [exact, folded];
+		await v.loadRulesMap();
+		assert.equal(exact.rule_target, 'ACCEPT');
+		assert.equal(folded.rule_target, 'ACCEPT');
+
+		h.setRpcMock('fwlive.rules', async () => { throw new Error('transport failed'); });
+		await v.loadRulesMap();
+		assert.equal(exact.rule_target, 'ACCEPT');
+		assert.equal(folded.rule_target, 'ACCEPT');
+		assert.ok(v.nextRulesRetryAt > now, 'transport failure must schedule a retry');
+		now = v.nextRulesRetryAt;
+
+		let rulesCalls = 0;
+		const rules = { 'allow-ssh': 'Nft_SSH' };
+		const targets = {};
+		const folds = {};
+		h.setRpcMock('fwlive.rules', async () => {
+			rulesCalls++;
+			return { backend: 'nft', rules, targets, target_folds: folds, truncated };
+		});
+		await v.fetchEntries();
+		assert.equal(rulesCalls, 1);
+		assert.strictEqual(v.rulesMap, rules);
+		assert.strictEqual(v.ruleTargets, targets);
+		assert.strictEqual(v.ruleTargetFolds, folds);
+		assert.equal(exact.rule_target, '');
+		assert.equal(folded.rule_target, '');
+		assert.equal(folded.rule_label, 'Nft_SSH');
+		assert.equal(v.rulesMapTruncated, truncated);
+		assert.equal(v.lastRulesError, null);
+		assert.equal(v.rulesRetryAttempt, 0);
+		assert.equal(v.nextRulesRetryAt, 0);
+		assert.equal(ui(h).details.style.display, truncated ? '' : 'none');
+		await v.fetchEntries();
+		assert.equal(rulesCalls, 1, 'nft-only reply must clear the poll retry');
+	}
+}
+
 async function testStaleReplyAndUnknownCode() {
 	let resolve;
 	const h = loadFwliveView({ rpcMocks: {
@@ -123,8 +179,9 @@ async function testStaleReplyAndUnknownCode() {
 (async () => {
 	await testOutcomesAndRecovery();
 	await testRefreshRetainsSnapshot();
+	await testNftOnlyReplyClearsUciTargets();
 	await testStaleReplyAndUnknownCode();
-	console.log('fwlive-view rules diagnostics: independent outcomes, retained snapshots, recovery, stale replies and text nodes OK');
+	console.log('fwlive-view rules diagnostics: independent outcomes, retained snapshots, nft-only recovery, stale replies and text nodes OK');
 })().catch(error => {
 	console.error(error);
 	process.exitCode = 1;

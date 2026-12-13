@@ -98,7 +98,7 @@ colliding UCI/nft labels, a later contradictory target, failure after the
 record cap, inclusive input boundaries, and the final reply cap on surviving
 nft labels.
 
-### Native UCI failure evidence and proposed reply (#1501)
+### Native UCI failure evidence and selected reply (#1501)
 
 On Linux with Python 3, BusyBox and the native CLI from the
 [host build instructions](../../docs/developer/build-and-test.md), run
@@ -133,20 +133,30 @@ lane.
 - A real CLI line of exactly 128 KiB preserved the first rule. One extra
   byte made the worker drop the UCI evidence and report truncation.
 
-**Proposed public contract.** Keep the worker outcomes in the table above.
-Use `truncated` for enforced resource limits. When UCI alone fails, publish
-the current nft labels and empty `targets` and `target_folds` objects.
-Preserve the nft error if both sources fail. This lets
-[the current view](../../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js)
-replace stale target evidence. Calling this `rules_unavailable` would
-trigger a whole-map retry. The tradeoff is that a UCI-only failure with
-successful nft output has no user-visible warning.
+The prototype selects the worker outcomes in the table above. After a
+nonzero UCI exit, a successful nft dump supplies the current labels and
+the reply carries empty `targets` and `target_folds` objects. If a UCI
+input cap caused the loss, the reply also sets `truncated: true`.
+If nft fails as well, the same empty target maps accompany its existing
+`no_backend` or `ruleset_too_large` error. An nft error still describes
+nft availability when complete UCI data supplies usable evidence.
 
-This exercises a forced regular-file write failure. It does not establish
-how often a live pipe produces partial output or detect a valid prefix
-whose producer exits successfully. Review the intentional differences
-with the installed caller and repeat under supervisor faults before
-changing the packaged method.
+The [LuCI view](../../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js)
+replaces all three maps on a resolved reply and recomputes labels and
+targets on buffered rows. A transport rejection preserves the last
+snapshot and schedules bounded poll retries under `rules_unavailable`.
+An nft-only reply clears that retry state. Users see the safety-limit
+warning for a capped UCI dump. A UCI command failure with usable nft
+output and no truncation is silent. The
+[host view test](../../tests/fwlive-view-rules-diagnostics.test.js)
+exercises both nft-only replies after a transport failure and verifies
+that the buffered exact and folded targets disappear.
+
+The native CLI evidence comes from a forced regular-file write
+failure. The frequency of partial output on a live pipe and a valid
+prefix followed by a zero exit remain unverified. Installed deadline and
+process cancellation remain in #1500. Repeat the reply checks through the
+installed endpoint before changing the packaged method.
 
 ## Register on a disposable guest
 
