@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run from the extracted bundle on an isolated disposable Q35 guest.
 set -eu
-[ "$#" = 2 ] && [ "$1" = --disposable-qemu ] || exit 1
+case "$#:${1:-}:${3:-}" in
+	2:--disposable-qemu:|3:--disposable-qemu:--expect-unguarded) ;;
+	*) exit 1 ;;
+esac
 [ "$(id -u)" = 0 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
@@ -11,6 +14,11 @@ grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 target=/usr/libexec/rpcd/fwlive
 owner=/tmp/fw1502-owner
 guard=$2
+if [ "$#" -eq 3 ]; then
+	set -- --disposable-qemu "$3"
+else
+	set -- --disposable-qemu
+fi
 [ -f "$target" ] && [ ! -L "$target" ] || exit 1
 [ -f "$guard" ] && [ ! -L "$guard" ] || exit 1
 [ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
@@ -102,4 +110,4 @@ wait_owner
 [ "$owner_signatures" = "$original_signatures" ]
 [ "$owner_status" = "$original_status" ]
 sh roles.sh --disposable-qemu --installed-reply-budget
-sh owner-lifecycle.sh --disposable-qemu
+sh owner-lifecycle.sh "$@"
