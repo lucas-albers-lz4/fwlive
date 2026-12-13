@@ -229,11 +229,16 @@ pr_is_draft() {
 
 # GitHub REST reviews, not check runs. Paginate — default page misses COMMENTED on head.
 head_has_commented_review() {
-	local pr="$1" head="$2" out=""
-	out="$(gh api --paginate "repos/${REPO}/pulls/${pr}/reviews" 2>/dev/null \
-		--jq "[.[] | select(.user.login==\"${BOT}\" and .state==\"COMMENTED\" and .commit_id==\"${head}\")] | length > 0")" \
-		|| { echo "false"; return 0; }
-	echo "$out"
+	local pr="$1" head="$2" id=""
+	# Paginate: --jq per page must not use length>0 (multi-line true/false breaks == "true").
+	id="$(gh api --paginate "repos/${REPO}/pulls/${pr}/reviews" 2>/dev/null \
+		--jq ".[] | select(.user.login==\"${BOT}\" and .state==\"COMMENTED\" and .commit_id==\"${head}\") | .id" \
+		| head -1)" || true
+	if [[ -n "$id" ]]; then
+		echo "true"
+	else
+		echo "false"
+	fi
 }
 
 iso_to_epoch() {
@@ -488,7 +493,7 @@ newest_rate_limit_row() {
 		cache_at="$(iso_to_epoch "$cached_at")"
 		if [[ "$cache_at" -gt 0 && $((now - cache_at)) -lt "$QUOTA_SCAN_CACHE_SECS" ]]; then
 			best_at="$(state_get "quota_scan_comment_at")"
-			best="$(state_get "quota_scan_body")"
+			best="$(state_get "quota_scan_body_b64" | base64 -d 2>/dev/null || true)"
 			if [[ -n "$best_at" && -n "$best" ]]; then
 				printf '%s\t%s\n' "$best_at" "$best"
 				return 0
@@ -513,7 +518,7 @@ newest_rate_limit_row() {
 	if [[ -n "$best" ]]; then
 		state_set "quota_scan_at" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 		state_set "quota_scan_comment_at" "$best_at"
-		state_set "quota_scan_body" "$best"
+		state_set "quota_scan_body_b64" "$(printf '%s' "$best" | base64 -w0 2>/dev/null || printf '%s' "$best" | base64)"
 		printf '%s\t%s\n' "$best_at" "$best"
 	fi
 }
@@ -593,7 +598,7 @@ probe_quota() {
 	effective_minutes_remaining
 }
 
-# Poll up to POLL_SECS after spending a review slot. Rate limit → streak + long sleep.
+# Poll up to ROUND_WAIT_SECS after spending a review slot. Rate limit → streak + sleep.
 # Skip marker does not complete the PR (still need COMMENTED on head).
 wait_for_round_or_rate_limit() {
 	local pr="$1" head="$2" since mins streak marker
@@ -644,7 +649,6 @@ trigger_one_pr() {
 		since="$(state_get "$(state_key_triggered_at "$pr" "$head")")"
 		marker="$(latest_bot_marker_since "$pr" "$since")"
 		body="$(latest_bot_comment_since "$pr" "$since")"
-		[[ -z "$body" ]] && body="$(latest_bot_body "$pr")"
 		if [[ "$marker" == "rate_limit" ]]; then
 			cmd='@coderabbitai review'
 			log "PR #${pr}: retry ${cmd} after rate limit"
