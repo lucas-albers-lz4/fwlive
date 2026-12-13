@@ -93,8 +93,11 @@ recover through 250, 277 and 500 rows.
 
 This fixture assumes a trusted private directory and injected timing.
 It does not test crash durability, real clock sampling, restart policy,
-sharing with DNS or compatibility with the installed state file. A bad
-initial snapshot stops the fixture. Filesystem I/O and scheduler delays
+sharing with DNS or compatibility with the installed state file.
+The fixture accepts a valid
+1,024-byte snapshot. The tests verify that an extra byte, malformed JSON or
+a zero limit stops the worker without a reply or a change to the state file.
+Filesystem I/O and scheduler delays
 are outside the lock retry budget.
 
 ### Bounded classifier seam

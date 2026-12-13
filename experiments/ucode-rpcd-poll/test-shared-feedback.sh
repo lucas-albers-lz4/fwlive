@@ -103,3 +103,24 @@ poll "$dir/empty" 100
 verify published '.effective_limit == 500 and .truncated == 0 and (has("shed") | not)'
 [[ ! -e "$dir/state.new" ]]
 echo 'PASS independent poll workers, atomic feedback, overlap, contention, disabled mode and hot recovery'
+
+# A bad initial snapshot must stop the worker before it emits a sample.
+# Use valid JSON plus whitespace so the byte cap alone rejects the last case.
+printf '%1024s' "$(cat "$dir/hot")" > "$dir/state"
+poll "$dir/empty" none
+verify no-clock '.effective_limit == 250 and .shed.level == "hot"'
+for invalid in oversized malformed invalid-limit; do
+	case "$invalid" in
+		oversized) printf ' ' >> "$dir/state" ;;
+		malformed) printf '{"limit":' > "$dir/state" ;;
+		invalid-limit) jq '.limit = 0' "$dir/hot" > "$dir/state" ;;
+	esac
+	cp "$dir/state" "$dir/original"
+	if poll "$dir/empty" 100; then
+		echo "FAIL accepted $invalid initial state" >&2
+		exit 1
+	fi
+	[[ ! -s "$dir/reply" && ! -e "$dir/state.new" ]]
+	cmp "$dir/original" "$dir/state"
+done
+echo 'PASS initial state byte boundary and rejection without publication'
