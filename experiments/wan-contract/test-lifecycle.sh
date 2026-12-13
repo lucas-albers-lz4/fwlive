@@ -329,3 +329,5 @@ mkdir "$dir/state"
 uc -S -- "$here/test-state.uc" "$dir/state"
 # shellcheck source=experiments/wan-contract/test-overlap.sh
 . "$here/test-overlap.sh"
+# shellcheck source=experiments/wan-contract/test-anonymous.sh
+. "$here/test-anonymous.sh"

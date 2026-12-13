@@ -108,6 +108,27 @@ for action in enable disable; do
 	done
 done
 
+# Replay a committed reorder after the saved private delta. Both zones
+# start with the same mask so a mask-only comparison cannot detect it.
+for action in enable disable; do
+	scenario="anonymous-$action-reorder"
+	if [ "$action" = enable ]; then before=2; else before=1; fi
+	reset_fixture "$before"
+	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '$before'/" \
+		"$dir/original" >"$dir/config/firewall"
+	cp "$dir/config/firewall" "$dir/initial"
+	native reorder 'firewall.@zone[1]=0'
+	native commit firewall
+	[ "$(native get 'firewall.@zone[0].name')" = lan ] || fail 'expected reordered zones'
+	cp "$dir/config/firewall" "$dir/reordered"
+	mv "$dir/config/firewall" "$dir/replacement"
+	mv "$dir/initial" "$dir/config/firewall"
+	run '{"error":"wan_zone_identity_changed"}' "$action" anon-reorder
+	cmp "$dir/reordered" "$dir/config/firewall"
+	[ ! -s "$dir/delta/firewall" ] || fail 'unexpected public delta'
+	echo "PASS direct $scenario"
+done
+
 scenario=delete-pending
 reset_fixture 1
 run '{"error":"firewall_changes_pending"}' disable delete-pending

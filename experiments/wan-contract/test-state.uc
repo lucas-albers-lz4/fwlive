@@ -38,40 +38,40 @@ const result = withLock(dir, () => {
 		assert(unlink(dir + '/generation'));
 	}
 
-	assert(readBaseline(dir) === null);
+	assert(readBaseline(dir, 'wide') === null);
 	const prefix = 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth9\nwide\n';
 	for (let mask in ['', '0', '2', '4', '6', '08', '0000000000', '0000000010', '4294967296', '9999999998']) {
-		assert(saveBaseline(dir, mask) && readBaseline(dir) === mask);
+		assert(saveBaseline(dir, mask, 'wide') && readBaseline(dir, 'wide') === mask);
 		assert(readfile(dir + '/baseline') === prefix + mask + '\n', 'baseline spelling changed');
-		reject(() => saveBaseline(dir, mask));
-		reject(() => dropBaseline(dir, mask === '' ? '0' : ''));
+		reject(() => saveBaseline(dir, mask, 'wide'));
+		reject(() => dropBaseline(dir, mask === '' ? '0' : '', 'wide'));
 		if (mask === '08')
-			reject(() => dropBaseline(dir, '8'));
-		assert(dropBaseline(dir, mask) && readBaseline(dir) === null);
+			reject(() => dropBaseline(dir, '8', 'wide'));
+		assert(dropBaseline(dir, mask, 'wide') && readBaseline(dir, 'wide') === null);
 	}
 	for (let mask in [null, 2, false])
-		reject(() => saveBaseline(dir, mask));
+		reject(() => saveBaseline(dir, mask, 'wide'));
 	for (let mask in ['1', '03', '9999999999', '00000000000', '-2', '+2', '2 ', ' 2', '2.0',
 	                  '2\n', '2\r', '2' + chr(0), '2' + chr(0) + '4', '０']) {
-		reject(() => saveBaseline(dir, mask));
+		reject(() => saveBaseline(dir, mask, 'wide'));
 		put('baseline', prefix + mask + '\n');
-		reject(() => readBaseline(dir));
+		reject(() => readBaseline(dir, 'wide'));
 		assert(unlink(dir + '/baseline'));
 	}
 	for (let data in [prefix, prefix + '2', prefix + '2\nextra\n']) {
 		put('baseline', data);
-		reject(() => readBaseline(dir));
+		reject(() => readBaseline(dir, 'wide'));
 		assert(unlink(dir + '/baseline'));
 	}
 	put('baseline.legacy', '2\n');
-	reject(() => saveBaseline(dir, '2'));
+	reject(() => saveBaseline(dir, '2', 'wide'));
 	assert(unlink(dir + '/baseline.legacy'));
 	put('baseline', 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth8\nwide\n2\n');
-	reject(() => readBaseline(dir));
-	reject(() => dropBaseline(dir, '2'));
+	reject(() => readBaseline(dir, 'wide'));
+	reject(() => dropBaseline(dir, '2', 'wide'));
 	assert(unlink(dir + '/baseline'));
 	assert(symlink('missing', dir + '/baseline'));
-	reject(() => saveBaseline(dir, '2'));
+	reject(() => saveBaseline(dir, '2', 'wide'));
 	assert(unlink(dir + '/baseline'));
 	return 42;
 });

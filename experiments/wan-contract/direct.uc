@@ -37,21 +37,40 @@ function pending(dir, ctx) {
 	return type(changes) != 'object' || length(keys(changes)) || lstat(dir + '/delta/firewall')?.size;
 }
 
-function mask(ctx) {
+// Restrict selection to the two lab layouts. Anonymous cfg IDs are
+// transaction-local and can be reused for a different zone after reorder.
+function selectZone(ctx) {
 	const all = ctx.get_all('firewall');
-	const wan = all?.wide, lan = all?.local;
-	if (type(all) != 'object' || length(keys(all)) != 2 ||
-	    wan?.['.type'] !== 'zone' || wan['.anonymous'] !== false || wan['.index'] !== 0 ||
-	    wan.name !== 'wan' || wan.device !== 'eth9' || type(wan.network) != 'array' ||
-	    length(wan.network) != 1 || wan.network[0] !== 'wan' ||
-	    lan?.['.type'] !== 'zone' || lan['.anonymous'] !== false || lan['.index'] !== 1 ||
-	    lan.name !== 'lan' || type(lan.network) != 'array' || length(lan.network) != 1 ||
-	    lan.network[0] !== 'lan')
+	if (type(all) != 'object' || length(keys(all)) != 2)
 		return null;
-	// Only an absent key denotes unset. Reject empty strings and lists.
-	if (!exists(wan, 'log'))
-		return '';
-	return type(wan.log) == 'string' && match(wan.log, /^[0-9]{1,10}$/) ? wan.log : null;
+	let wan, lan;
+	for (let key in keys(all)) {
+		const zone = all[key];
+		if (zone['.type'] !== 'zone' || zone['.name'] !== key ||
+		    type(zone.network) != 'array' || length(zone.network) != 1 || zone.network[0] !== zone.name)
+			return null;
+		if (zone.name === 'wan' && zone.device === 'eth9')
+			wan = zone;
+		else if (zone.name === 'lan')
+			lan = zone;
+	}
+	if (!wan || !lan || wan['.anonymous'] !== lan['.anonymous'])
+		return null;
+	const id = wan['.name'], anonymous = wan['.anonymous'];
+	if (anonymous ? !match(id, /^cfg[0-9a-f]+$/) : (id !== 'wide' || lan['.name'] !== 'local'))
+		return null;
+	const raw = exists(wan, 'log') ? wan.log : '';
+	if (exists(wan, 'log') && (type(raw) != 'string' || !match(raw, /^[0-9]{1,10}$/)))
+		return null;
+	// Keep ordinal, generated ID and all non-log fields in the in-flight
+	// snapshot. Only the stable binding belongs in a persistent marker.
+	delete wan.log;
+	return { id, raw, section: anonymous ? '-' : id, identity: sprintf('%J', wan) };
+}
+
+function matches(ctx, identity, raw) {
+	const zone = selectZone(ctx);
+	return zone && zone.identity === identity && zone.raw === raw;
 }
 
 export function decimal(raw) {
@@ -80,17 +99,17 @@ export function inspectFixture(dir) {
 	const observer = load(dir, '/delta');
 	if (pending(dir, observer))
 		return { error: 'firewall_changes_pending' };
-	const previous = mask(observer);
-	if (previous === null)
+	const zone = selectZone(observer);
+	if (!zone)
 		return { error: 'unsupported_fixture' };
 	const original = configBytes(dir);
 	const writer = load(dir, '/writer');
 	const initial = writer.changes('firewall');
 	if (lstat(dir + '/writer/firewall')?.size || type(initial) != 'object' || length(keys(initial)))
 		return { error: 'writer_not_empty' };
-	if (mask(writer) !== previous)
+	if (!matches(writer, zone.identity, zone.raw))
 		return { error: 'wan_zone_identity_changed' };
-	return { previous, original, writer };
+	return { previous: zone.raw, identity: zone.identity, section: zone.section, id: zone.id, original, writer };
 };
 
 function stage(dir, view, target, afterStage) {
@@ -100,8 +119,8 @@ function stage(dir, view, target, afterStage) {
 	if (target === previous)
 		return { changed: false };
 
-	const remove = target === '';
-	const ok = remove ? writer.delete('firewall', 'wide', 'log') : writer.set('firewall', 'wide', 'log', target);
+	const remove = target === '', id = view.id;
+	const ok = remove ? writer.delete('firewall', id, 'log') : writer.set('firewall', id, 'log', target);
 	assert(ok && writer.save('firewall'), 'stage failed');
 	if (afterStage)
 		afterStage();
@@ -109,9 +128,9 @@ function stage(dir, view, target, afterStage) {
 	// Check the actual saved delta, not the writer's cached view. Never
 	// revert or commit an ambiguous delta, even in the private savedir.
 	const staged = load(dir, '/writer');
-	const delta = remove ? ['remove', 'wide', 'log'] : ['set', 'wide', 'log', target];
+	const delta = remove ? ['remove', id, 'log'] : ['set', id, 'log', target];
 	const expected = { firewall: [delta] };
-	const bytes = remove ? '-firewall.wide.log\n' : sprintf("firewall.wide.log='%s'\n", target);
+	const bytes = remove ? sprintf('-firewall.%s.log\n', id) : sprintf("firewall.%s.log='%s'\n", id, target);
 	if (sprintf('%J', staged.changes('firewall')) !== sprintf('%J', expected) ||
 	    readfile(dir + '/writer/firewall', 128) !== bytes)
 		return { error: 'unexpected_writer_delta' };
@@ -120,7 +139,7 @@ function stage(dir, view, target, afterStage) {
 	let error;
 	if (pending(dir, fresh))
 		error = 'firewall_changes_pending';
-	else if (mask(fresh) !== previous || mask(staged) !== target || configBytes(dir) !== original)
+	else if (!matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(dir) !== original)
 		error = 'wan_zone_identity_changed';
 	if (error) {
 		// Package-wide revert is confined to our exclusive scratch savedir.
@@ -131,7 +150,7 @@ function stage(dir, view, target, afterStage) {
 	// Libuci cannot make the last check and commit an atomic comparison.
 	assert(staged.commit('firewall'), 'commit failed');
 	const verified = load(dir, '/delta');
-	if (pending(dir, verified) || mask(verified) !== target || lstat(dir + '/writer/firewall')?.size)
+	if (pending(dir, verified) || !matches(verified, view.identity, target) || lstat(dir + '/writer/firewall')?.size)
 		return { error: 'commit_unverified' };
 	return { changed: true };
 }
@@ -146,11 +165,11 @@ export function toggleFixture(dir, enable, afterStage) {
 };
 
 // Restore and rollback need the exact old spelling, including absence.
-export function writeFixture(dir, expected, target) {
+export function writeFixture(dir, expected, target, identity) {
 	const view = inspectFixture(dir);
 	if (view.error)
 		return view;
-	if (view.previous !== expected)
+	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
 	return stage(dir, view, target, null);
 };
