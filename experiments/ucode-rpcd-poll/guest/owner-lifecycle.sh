@@ -1,0 +1,294 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Installed-reply owner-loss check. Run from the staged bundle on a private Q35 guest.
+set -eu
+[ "${1:-}" = --disposable-qemu ]
+[ "$(id -u)" = 0 ]
+[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
+[ "$PWD" = /tmp/fw1502 ]
+[ -z "$(uci changes rpcd)" ]
+
+owner_script=/tmp/fw1502-owner/fwlive.sh
+collector_script=/tmp/fw1502/guarded-reply.uc
+[ -x "$owner_script" ]
+[ -r "$collector_script" ]
+[ "$(awk '$5 == "/usr/libexec/rpcd/fwlive" { n++ } END { print n+0 }' /proc/self/mountinfo)" = 1 ]
+rpcd_exe=$(readlink -f "$(command -v rpcd)")
+logd_exe=$(readlink -f "$(command -v logd)")
+shell_exe=$(readlink -f /bin/sh)
+ucode_exe=$(readlink -f /usr/bin/ucode)
+ubus_exe=$(readlink -f /bin/ubus)
+
+umask 077
+work=$(mktemp -d /tmp/fw1502-owner-lifecycle.XXXXXX)
+cp -p /etc/config/rpcd "$work/original"
+before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
+signatures=$(ubus -v list fwlive | sed '1d')
+[ "$(printf '%s\n' "$signatures" | wc -l)" -eq 6 ]
+restore_rpcd=0
+log_pid=''
+log_start=''
+watchdog=''
+client=''
+
+# /proc stat's comm can contain spaces; remove both leading fields first.
+proc_fields() {
+	entry=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+	printf '%s\n' "${entry##*) }"
+}
+proc_start() { proc_fields "$1" | awk 'NF >= 20 { print $20 }'; }
+proc_ppid() { proc_fields "$1" | awk 'NF >= 20 { print $2 }'; }
+proc_state() { proc_fields "$1" | awk 'NF >= 20 { print $1 }'; }
+same_pid() {
+	[ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]
+}
+
+logd_state() {
+	[ "$(pidof logd)" = "$log_pid" ] || return 1
+	[ "$(readlink "/proc/$log_pid/exe" 2>/dev/null)" = "$logd_exe" ] || return 1
+	same_pid "$log_pid" "$log_start" || return 1
+	proc_state "$log_pid"
+}
+resume_logd() {
+	[ -f "$work/paused" ] || return 0
+	case "$(logd_state)" in
+		T) kill -CONT "$log_pid" || return 1 ;;
+		R|S|D) ;;
+		*) return 1 ;;
+	esac
+	rm "$work/paused"
+}
+cleanup() {
+	result=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	restored=0
+	resume_logd || restored=1
+	if [ -n "$watchdog" ]; then wait "$watchdog" || restored=1; fi
+	if [ -n "$client" ]; then wait "$client" || :; fi
+	if [ "$restore_rpcd" -eq 1 ]; then
+		uci revert rpcd || restored=1
+		cp -p "$work/original" /etc/config/rpcd || restored=1
+		if ubus -t 1 list session 2>/dev/null | grep -qx session; then
+			/etc/init.d/rpcd restart || restored=1
+		else
+			/etc/init.d/rpcd start || restored=1
+		fi
+		have_signatures=0
+		for _ in 1 2 3 4 5; do
+			if [ "$(ubus -t 1 -v list fwlive 2>/dev/null | sed '1d')" = "$signatures" ]; then
+				have_signatures=1
+				break
+			fi
+			sleep 1
+		done
+		[ "$have_signatures" = 1 ] || restored=1
+	fi
+	[ "$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)" = "$before" ] || restored=1
+	if [ "$restored" -eq 0 ]; then
+		echo 'PASS restored rpcd config, ACL and firewall hashes while retaining the lab overlay'
+	else
+		result=1
+	fi
+	if [ "$result" -eq 0 ]; then
+		rm "$work/original" "$work/request" "$work/interrupted" "$work/interrupted.err"
+		rmdir "$work"
+	else
+		printf 'Owner lifecycle evidence retained in %s\n' "$work" >&2
+	fi
+	exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+password=$(cat /proc/sys/kernel/random/uuid)
+username="fw1502-owner-${password%%-*}"
+hash=$(uhttpd -m "$password")
+case "$hash" in '$'*) ;; *) exit 1 ;; esac
+restore_rpcd=1
+section=$(uci add rpcd login)
+case "$section" in cfg*) ;; *) exit 1 ;; esac
+uci set "rpcd.$section.username=$username"
+uci set "rpcd.$section.password=$hash"
+uci add_list "rpcd.$section.read=luci-base"
+uci add_list "rpcd.$section.read=luci-app-fwlive"
+uci add_list "rpcd.$section.read=luci-mod-status-logs"
+uci commit rpcd
+/etc/init.d/rpcd restart
+sleep 1
+
+prepare_request() {
+	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' \
+		"$1" "$2" "$3" "$4" >"$work/request"
+}
+fetch() {
+	uclient-fetch -T 5 -q -O - --header='Content-Type: application/json' \
+		--post-file="$work/request" http://127.0.0.1/ubus
+}
+login() {
+	prepare_request 00000000000000000000000000000000 session login \
+		"{\"username\":\"$username\",\"password\":\"$password\"}" || return 1
+	login_reply=$(fetch) || return 1
+	session=$(printf '%s' "$login_reply" | jsonfilter -e '@.result[1].ubus_rpc_session') || return 1
+	case "$session" in *[!0-9a-f]*) return 1 ;; esac
+	[ "${#session}" -eq 32 ] || return 1
+	[ "$session" != 00000000000000000000000000000000 ] || return 1
+	printf '%s\n' "$session"
+}
+sample() {
+	logger -t fw4 "$2: DROP IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP"
+	prepare_request "$1" fwlive poll '{"addresses":["50"]}'
+	response=$(fetch)
+	printf '%s' "$response" | ucode -S -e '
+		import { stdin } from "fs";
+		const result = json(stdin)?.result;
+		assert(result?.[0] == 0 && type(result?.[1]?.log) == "array" && !result[1].error);
+		assert(filter(result[1].log, (row) => index(row.msg, ARGV[0]) >= 0)[0]);
+	' "$2"
+}
+sid=$(login)
+sample "$sid" "FWLIVE_OWNER_BEFORE_${section}"
+
+daemon=$(pidof rpcd)
+case "$daemon" in ''|*[!0-9]*|0|1) exit 1 ;; esac
+[ "$(readlink "/proc/$daemon/exe")" = "$rpcd_exe" ]
+daemon_start=$(proc_start "$daemon")
+[ -n "$daemon_start" ]
+log_pid=$(pidof logd)
+case "$log_pid" in ''|*[!0-9]*|0|1) exit 1 ;; esac
+log_start=$(proc_start "$log_pid")
+case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
+
+# Retry the pinned resume independently if the initiating connection is interrupted.
+: >"$work/paused"
+(
+	trap - EXIT
+	trap '' HUP INT TERM
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+		sleep 1
+		[ -f "$work/paused" ] || exit 0
+	done
+	if [ "$(logd_state)" = T ] && [ -f "$work/paused" ]; then
+		kill -CONT "$log_pid"
+	fi
+) </dev/null >/dev/null 2>&1 &
+watchdog=$!
+case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
+kill -STOP "$log_pid"
+ticks() { awk '{printf "%.0f\n", $1 * 100}' /proc/uptime; }
+pause_started=$(ticks)
+until [ "$(logd_state)" = T ]; do
+	[ "$(( $(ticks) - pause_started ))" -lt 100 ]
+	ucode -e 'sleep(20)'
+done
+ubus list log | grep -qx log
+
+cmdline() { tr '\000' '\n' <"/proc/$1/cmdline" 2>/dev/null; }
+
+# Locate the fixed source call first and walk backwards only through its parents.
+find_chain() {
+	for leaf in $(pidof ubus || :); do
+		[ "$(readlink "/proc/$leaf/exe" 2>/dev/null)" = "$ubus_exe" ] || continue
+		cmdline "$leaf" | awk '
+			NR==1 { first=($0=="ubus") }
+			NR==2 { flag=($0=="-t") }
+			NR==3 { timeout=($0=="5") }
+			NR==4 { call=($0=="call") }
+			NR==5 { object=($0=="log") }
+			NR==6 { method=($0=="read") }
+			NR==7 { gsub(/[[:space:]]/, ""); args=($0=="{\"lines\":50,\"stream\":false}") }
+			END { exit !(first && flag && timeout && call && object && method && args && NR==7) }
+		' || continue
+		collector=$(proc_ppid "$leaf")
+		case "$collector" in ''|*[!0-9]*|0|1) continue ;; esac
+		[ "$(readlink "/proc/$collector/exe" 2>/dev/null)" = "$ucode_exe" ] || continue
+		cmdline "$collector" | awk -v script="$collector_script" '
+			NR==1 { binary=($0=="ucode") }
+			NR==2 { strict=($0=="-S") }
+			NR==3 { path=($0==script) }
+			NR==4 { lines=($0=="50") }
+			END { exit !(binary && strict && path && lines && NR==4) }
+		' || continue
+		owner=$(proc_ppid "$collector")
+		case "$owner" in ''|*[!0-9]*|0|1) continue ;; esac
+		[ "$(readlink "/proc/$owner/exe" 2>/dev/null)" = "$shell_exe" ] || continue
+		cmdline "$owner" | awk -v script="$owner_script" '
+			NR==2 { path=($0==script) }
+			NR==3 { call=($0=="call") }
+			NR==4 { poll=($0=="poll") }
+			END { exit !(path && call && poll && NR==4) }
+		' || continue
+		[ "$(proc_ppid "$owner")" = "$daemon" ] || continue
+		same_pid "$daemon" "$daemon_start" || continue
+		leaf_start=$(proc_start "$leaf")
+		collector_start=$(proc_start "$collector")
+		owner_start=$(proc_start "$owner")
+		if [ -n "$leaf_start" ] && [ -n "$collector_start" ] && [ -n "$owner_start" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+prepare_request "$sid" fwlive poll '{"addresses":["50"]}'
+launch=$(ticks)
+fetch >"$work/interrupted" 2>"$work/interrupted.err" &
+client=$!
+until find_chain; do
+	[ "$(( $(ticks) - launch ))" -lt 100 ]
+	ucode -e 'sleep(20)'
+done
+same_pid "$leaf" "$leaf_start"
+same_pid "$collector" "$collector_start"
+same_pid "$owner" "$owner_start"
+[ "$(logd_state)" = T ]
+printf 'PASS live PPID chain rpcd=%s@%s owner=%s@%s collector=%s@%s ubus=%s@%s\n' \
+	"$daemon" "$daemon_start" "$owner" "$owner_start" "$collector" "$collector_start" "$leaf" "$leaf_start"
+stop=$(ticks)
+[ "$(( stop - launch ))" -lt 100 ]
+/etc/init.d/rpcd stop
+while same_pid "$daemon" "$daemon_start" || same_pid "$owner" "$owner_start" ||
+	same_pid "$collector" "$collector_start" || same_pid "$leaf" "$leaf_start"; do
+	if [ "$(( $(ticks) - stop ))" -ge 200 ]; then
+		printf 'Old chain remained after rpcd stop: rpcd=%s owner=%s collector=%s ubus=%s\n' \
+			"$(proc_state "$daemon")" "$(proc_state "$owner")" \
+			"$(proc_state "$collector")" "$(proc_state "$leaf")" >&2
+		exit 1
+	fi
+	ucode -e 'sleep(20)'
+done
+gone=$(ticks)
+[ "$(( gone - stop ))" -lt 200 ]
+[ "$(logd_state)" = T ]
+printf 'PASS old rpcd and worker tree gone by %s cs after rpcd stop, %s cs after request, original logd still paused\n' \
+	"$((gone - stop))" "$((gone - launch))"
+
+resume_logd
+wait "$watchdog"
+watchdog=''
+if wait "$client"; then
+	if ucode -S -e '
+		import { stdin } from "fs";
+		let reply;
+		try { reply = json(stdin); } catch (e) { exit(1); }
+		const result = reply?.result;
+		exit(result?.[0] == 0 && type(result?.[1]?.log) == "array" && !result[1].error ? 0 : 1);
+	' <"$work/interrupted"; then
+		echo 'Interrupted client unexpectedly received a successful poll' >&2
+		exit 1
+	fi
+fi
+client=''
+/etc/init.d/rpcd start
+sleep 1
+new_daemon=$(pidof rpcd)
+case "$new_daemon" in ''|*[!0-9]*|0|1) exit 1 ;; esac
+[ "$(readlink "/proc/$new_daemon/exe")" = "$rpcd_exe" ]
+! same_pid "$daemon" "$daemon_start" || exit 1
+[ "$(ubus -v list fwlive | sed '1d')" = "$signatures" ]
+case "$(logd_state)" in R|S|D) ;; *) exit 1 ;; esac
+new_sid=$(login)
+[ "$new_sid" != "$sid" ]
+sample "$new_sid" "FWLIVE_OWNER_RECOVERY_${section}"
+printf 'PASS fresh stock session recovered through rpcd PID %s after resuming original logd\n' "$new_daemon"

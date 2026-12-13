@@ -19,6 +19,11 @@ sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
 bash "$here/test-filter.sh" "$work" "${ucode[@]}"
 if [[ "$(uname -s)" == Linux && -x /bin/busybox ]]; then
 	python3 "$here/test-reply-budget.py" "${ucode[@]}"
+	if command -v cc >/dev/null 2>&1; then
+		python3 "$here/owner/test-guard.py"
+	else
+		printf '%s\n' 'SKIP: owner guard test requires a C compiler' >&2
+	fi
 else
 	printf '%s\n' 'SKIP: reply budget test requires Linux and /bin/busybox' >&2
 fi
