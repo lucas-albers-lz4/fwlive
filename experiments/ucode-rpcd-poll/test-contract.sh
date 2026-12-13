@@ -50,6 +50,7 @@ jq -e '.messages_received == 35 and (.log | length) == 35' "$work/payload" >/dev
 padded_batch "$((room + 1))"
 "${adapter[@]}" < "$work/request.json" | jq -e '. == {error:"poll_reply_too_large",log:[]}' >/dev/null
 printf '%s\n' 'PASS executable poll request, log stream and serialized reply boundaries'
+timeout 15 bash "$here/test-shared-feedback.sh" "$work" "${ucode[@]}"
 
 # Guest fetch durations use centiseconds. Exercise a second boundary
 # and ensure an invalid timestamp cannot appear as a fast sample.

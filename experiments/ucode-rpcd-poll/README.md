@@ -24,11 +24,11 @@ handler.
 ### Bounded executable adapter (#1503)
 
 Run `test-contract.sh` as described below. It invokes `poll-stdin.uc` with
-a trusted classifier spec and a fixture path as its two arguments. The
+a trusted classifier spec and a fixture path as its first two arguments. The
 driver supplies a fixed synthetic session and synthetic grants. It never
 connects to ubus and must stay outside the package.
 
-`adapter.uc` exposes `pollOnce(input, trustedSid, checkAccess, openLog, classify, state)`.
+`adapter.uc` exposes `pollOnce(input, trustedSid, checkAccess, openLog, classify, state, disabled)`.
 The host contract processes one EOF-delimited request per invocation.
 
 1. Read at most 16 KiB plus one overflow byte from stdin before decoding
@@ -48,7 +48,7 @@ The host contract processes one EOF-delimited request per invocation.
 
 The tests cover all three exact limits and one byte over, same-session
 authorization, short reads, a conflicting body session, hot state and
-failed batches. The driver starts without state. For an executable
+failed batches. The default driver starts without state. For an executable
 integration, a shared owner must supply the snapshot, retain the plan
 passed to `openLog` and apply successful timing feedback against the latest
 state. Failed reads and rejected replies must leave recovery unchanged.
@@ -58,6 +58,42 @@ previously decoded ubus message, peak memory, read duration or the outer
 RPC envelope. Trusted session provenance, live transport limits, admission,
 cancellation, legacy sources and package tests remain separate work.
 The provisional errors need comparison with the public RPC contract.
+
+### Shared feedback across executable invocations (#1503)
+
+The host contract also runs `test-shared-feedback.sh` with independent
+ucode processes. The fixture creates a private directory, a stable lock
+file and an initial state file containing exactly `null`. Only the host
+harness supplies these optional arguments after the fixture path.
+
+- `--shared DIR MS` uses the directory for state and injects an elapsed
+  time in milliseconds. Use `none` for a missing clock. Feedback status
+  goes to stderr, separate from the serialized sample.
+- `--disabled` ignores shared state, uses the requested size within the
+  usual limit and emits `adaptive: 0` without cap, truncation or shed
+  metadata. The test compares the fields with the shipped shell helper.
+
+Each invocation reads a complete snapshot before planning. It holds no
+lock while reading or classifying logs. After a successful sample, the
+worker takes a nonblocking exclusive lock on the separate lock file,
+retrying up to ten times with 5 ms sleeps. It rereads the latest state,
+applies `recordPoll` to the retained plan and publishes any update by
+flushing and renaming a sibling temporary file. Only a lock holder can
+reclaim a temporary file left by a previous writer. A busy lock skips
+feedback and preserves the sample. There is no unlocked write fallback.
+
+The test blocks one worker in a FIFO read, publishes a hot result from
+another process and releases the stale healthy read. It checks that a
+reader holding the old inode still sees the previous generation. Failed
+reads, malformed batches, oversized replies, an unavailable clock and a
+contended lock leave the hot state intact. Subsequent successful workers
+recover through 250, 277 and 500 rows.
+
+This fixture assumes a trusted private directory and injected timing.
+It does not test crash durability, real clock sampling, restart policy,
+sharing with DNS or compatibility with the installed state file. A bad
+initial snapshot stops the fixture. Filesystem I/O and scheduler delays
+are outside the lock retry budget.
 
 ### Bounded classifier seam
 
@@ -118,7 +154,8 @@ clear hot shedding.
 Persistent state, in-flight logd cancellation and repeated forwarding
 measurements under saturation remain open before packaging.
 
-Run with ucode, its fs module, Node.js, tar, jq and BusyBox awk:
+Run with ucode, its fs module, Node.js, tar, jq, BusyBox ash and awk,
+`flock`, `mkfifo` and `timeout`:
 
 ```sh
 experiments/ucode-rpcd-poll/test-contract.sh
