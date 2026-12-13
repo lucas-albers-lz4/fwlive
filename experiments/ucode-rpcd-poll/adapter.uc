@@ -22,7 +22,7 @@ function readObject(stream, limit) {
 // Only the caller supplies the trusted session. Ignore any body session.
 // The caller owns both streams, the grant checker and the state snapshot.
 // Keep the plan with the read, outside the reply, for eventual feedback.
-export function pollOnce(input, trustedSid, checkAccess, openLog, classify, state) {
+export function pollOnce(input, trustedSid, checkAccess, openLog, classify, state, disabled) {
 	const request = readObject(input, REQUEST_BYTES);
 	if (!request)
 		return { log: [], error: 'poll_invalid_request' };
@@ -31,7 +31,9 @@ export function pollOnce(input, trustedSid, checkAccess, openLog, classify, stat
 	if (error)
 		return { log: [], error };
 
-	const plan = planPoll(state, request.addresses);
+	const plan = planPoll(disabled ? null : state, request.addresses);
+	if (disabled)
+		plan.disabled = true;
 	plan.requested = poll_lines(request.addresses);
 	try {
 		const batch = readObject(openLog(plan));

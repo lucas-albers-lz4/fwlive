@@ -19,7 +19,9 @@ export function renderSample(reply, full, classifier, plan) {
 	if (length(sample.log))
 		sample.summary = summary.finish();
 	// Include adaptive fields in the serialized budget.
-	if (plan) {
+	if (plan?.disabled)
+		sample.adaptive = 0;
+	else if (plan) {
 		sample.adaptive = 1;
 		sample.effective_limit = plan.lines;
 		sample.truncated = plan.shed || plan.lines < plan.requested ? 1 : 0;
