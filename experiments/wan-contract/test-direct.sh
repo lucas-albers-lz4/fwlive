@@ -108,8 +108,47 @@ for action in enable disable; do
 	done
 done
 
-scenario=unsupported-mask
+scenario=delete-pending
 reset_fixture 1
+run '{"error":"firewall_changes_pending"}' disable delete-pending
+cmp "$dir/original" "$dir/config/firewall"
+printf "%s\n" "firewall.wide.log='6'" | cmp - "$dir/delta/firewall"
+echo "PASS direct $scenario"
+
+scenario=maximum-mask
+reset_fixture 9999999998
+run '{"changed":true}' enable
+[ "$(native get firewall.wide.log)" = 9999999999 ] || fail 'truncated enabled mask'
+run '{"changed":true}' disable
+[ "$(native get firewall.wide.log)" = 9999999998 ] || fail 'truncated disabled mask'
+clean
+echo "PASS direct $scenario"
+
+scenario=empty-mask
+reset_fixture ""
+# Follow the effective CLI view. Some libuci builds drop an empty option.
+native show firewall.wide >"$dir/zone"
+if grep -q '^firewall[.]wide[.]log=' "$dir/zone"; then
+	run '{"error":"unsupported_fixture"}' enable
+	cmp "$dir/original" "$dir/config/firewall"
+else
+	run '{"changed":true}' enable
+	[ "$(native get firewall.wide.log)" = 1 ] || fail 'expected enabled mask'
+fi
+clean
+echo "PASS direct $scenario"
+
+scenario=list-mask
+reset_fixture 2
+sed "s/option log '2'/list log '2'/" "$dir/original" >"$dir/config/firewall"
+cp "$dir/config/firewall" "$dir/original"
+run '{"error":"unsupported_fixture"}' enable
+cmp "$dir/original" "$dir/config/firewall"
+clean
+echo "PASS direct $scenario"
+
+scenario=unsupported-mask
+reset_fixture 10000000000
 run '{"error":"unsupported_fixture"}' disable
 cmp "$dir/original" "$dir/config/firewall"
 clean

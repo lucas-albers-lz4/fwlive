@@ -87,19 +87,21 @@ export function bumpGeneration(dir) {
 };
 
 function baselineBytes(mask) {
-	assert(type(mask) == 'int' && index([2, 4, 6], mask) >= 0, 'unsupported baseline mask');
+	// Keep the original spelling. The empty field means unset, not zero.
+	assert(type(mask) == 'string' && index(mask, chr(0)) < 0 &&
+	       (mask === '' || match(mask, /^[0123456789]{0,9}[02468]$/)), 'unsupported baseline mask');
 	return PREFIX + mask + '\n';
 }
 
 export function readBaseline(dir) {
 	assert(!info(dir, 'baseline.legacy'), 'legacy baseline present');
-	const data = readState(dir, 'baseline', length(PREFIX) + 2);
+	const data = readState(dir, 'baseline', length(PREFIX) + 11);
 	if (data === null)
 		return null;
-	for (let mask in [2, 4, 6])
-		if (data === baselineBytes(mask))
-			return mask;
-	die('invalid baseline');
+	assert(length(data) > length(PREFIX), 'missing baseline field');
+	const mask = substr(data, length(PREFIX), length(data) - length(PREFIX) - 1);
+	assert(data === baselineBytes(mask), 'invalid baseline');
+	return mask;
 };
 
 export function saveBaseline(dir, mask) {

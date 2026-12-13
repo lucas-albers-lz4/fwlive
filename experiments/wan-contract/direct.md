@@ -34,10 +34,11 @@ The host must have no concurrent writers to these paths.
 1. Load the operator view from private `config`, `overrides` and `delta`
    directories. Refuse pending changes, including non-empty delta files
    with no parsed records. Require the named sections `wide` and `local`
-   in order, with the fixture's WAN name, network and device. Only decimal
-   masks 2 through 7 are supported. Clearing the bit always leaves a
-   positive mask in this range.
-2. Stage through `cursor.set` and `cursor.save` in a separate, exclusive
+   in order, with the fixture's WAN name, network and device. Accept an
+   absent log option or a scalar of one to ten decimal digits. Reject
+   lists and malformed effective values. Host libuci discarded a quoted
+   empty option on load, so both CLI and cursor saw it as absent.
+2. Use `cursor.set` or `cursor.delete`, then `cursor.save` in an exclusive
    `writer` savedir. A second operator cursor can stage its own changes
    without seeing this delta. The callback runs synchronously after save.
 3. Open fresh cursors. Check the single expected writer delta in both
@@ -51,7 +52,7 @@ The host must have no concurrent writers to these paths.
    A libuci exception or fixture I/O failure stops the harness.
 
 The CLI independently inspects the committed values and pending changes.
-All 15 cases passed under dash and BusyBox ash with host libuci. These
+All 19 cases passed under dash and BusyBox ash with host libuci. These
 include repeated requests, prior staging, interleaved foreign edits to
 another option or the same mask, a committed device or mask change, and
 refusal of unsupported masks, stale writer state and unparsed staging.
@@ -65,11 +66,16 @@ the same inode, generation counter and six-line V2 marker. The direct
 writer takes one nonblocking lock attempt. It rejects malformed and
 legacy state, including on repeated requests. It reserves a generation
 for every toggle and every restore with a marker, even when the mask
-is unchanged. A later
-failure may therefore leave an advanced counter or a saved marker.
+is unchanged. A later failure may therefore leave an advanced counter or a saved marker.
 
-Enable saves the mask with bit zero cleared, including when rebuilding
-a lost marker on an already-enabled zone. Disable clears only bit zero.
+Enable saves the original off value verbatim. An empty marker field means
+the option was absent. Explicit `0` and padded values such as `08` survive
+restore and failed-toggle rollback. Rebuilding a lost marker on an enabled
+zone clears bit zero to derive its baseline. Disable deletes the option
+when clearing the last set bit. An already-off mask keeps its spelling.
+A restore retry accepts an equivalent off value, but rollback requires
+the exact committed spelling so a later edit from `3` to `003` wins.
+
 Restore requires the remaining bits to match the saved value. The writer
 releases the lock before calling the reload stub. On a failed toggle
 reload it can reverse a committed change only after reacquiring the lock
@@ -78,7 +84,7 @@ configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 12 lifecycle cases, a state-file suite and 15 overlap
+The host run passed 33 lifecycle cases, a state-file suite and 16 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed
@@ -98,7 +104,7 @@ and package commit are not atomic. The harness controls the order of
 operations and assumes one writer owns the scratch directory. It does
 not simulate all interleavings or an interrupted process.
 
-General WAN selection, anonymous zones, unset masks and deletion still
-need coverage before this can run the full `native.sh` contract. Lock
+General WAN selection and anonymous zones still need coverage
+before this can run the full `native.sh` contract. Lock
 retries, real reloads, interrupted writes, package transitions and timing
 on an installed device remain unverified for this writer.

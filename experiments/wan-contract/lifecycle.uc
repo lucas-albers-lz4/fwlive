@@ -2,7 +2,7 @@
 'use strict';
 
 // Disposable named fixture only. No rpcd method, system UCI or real reload.
-import { checkFixture, inspectFixture, toggleFixture } from './direct.uc';
+import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
 import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 
 function begin(dir, action) {
@@ -14,14 +14,15 @@ function begin(dir, action) {
 	if (view.error)
 		return view;
 	const previous = view.previous;
-	const off = previous & ~1;
-	const target = action == 'enable' ? (off | 1) : off;
-	const changed = previous != target;
+	const off = toggleTarget(previous, false);
+	const target = action == 'enable' ? toggleTarget(previous, true) :
+	               (action == 'restore' && previous !== off ? baseline : off);
+	const changed = previous !== target;
 	// Restore never replays old operator bits. Explicit Disable intentionally
 	// clears just bit zero even when an operator has changed the other bits.
-	if (action == 'restore' && off != baseline)
+	if (action == 'restore' && decimal(off) != decimal(baseline))
 		return { error: 'baseline_value_mismatch' };
-	if (action == 'enable' && changed && baseline !== null && baseline != off)
+	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
 	// Even a restore retry without a UCI write supersedes older intent.
@@ -31,7 +32,7 @@ function begin(dir, action) {
 		baseline = off;
 	}
 	if (changed) {
-		const result = toggleFixture(dir, action == 'enable', null, previous);
+		const result = writeFixture(dir, previous, target);
 		if (result.error)
 			return result;
 	}
@@ -53,7 +54,7 @@ function compensate(dir, plan) {
 	if (!stillOwned(dir, plan))
 		return false;
 	bumpGeneration(dir);
-	const reverted = toggleFixture(dir, !!(plan.previous & 1), null, plan.target);
+	const reverted = writeFixture(dir, plan.target, plan.previous);
 	return reverted.changed === true;
 }
 
