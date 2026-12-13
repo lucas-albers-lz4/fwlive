@@ -4,19 +4,23 @@ const DEFAULT_LINES = 50;
 const MAX_LINES = 2000;
 const MAX_MESSAGE_BYTES = 1024;
 
-export function authorize_poll(sid, check_access) {
+export function poll_grants(sid) {
 	if (type(sid) != 'string' || length(sid) != 32 ||
 	    index(sid, chr(0)) >= 0 || !match(sid, /^[a-f0-9]+$/) || sid == '00000000000000000000000000000000')
-		return 'poll_access_denied';
+		return null;
 
+	return map([['fwlive', 'poll'], ['log', 'read']], (grant) => ({
+		ubus_rpc_session: sid, scope: 'ubus', object: grant[0], 'function': grant[1]
+	}));
+};
+
+export function authorize_poll(sid, check_access) {
+	const grants = poll_grants(sid);
+	if (!grants)
+		return 'poll_access_denied';
 	try {
-		for (let grant in [['fwlive', 'poll'], ['log', 'read']]) {
-			const reply = check_access({
-				ubus_rpc_session: sid,
-				scope: 'ubus',
-				object: grant[0],
-				'function': grant[1]
-			});
+		for (let grant in grants) {
+			const reply = check_access(grant);
 			if (reply?.access === false)
 				return 'poll_access_denied';
 			if (reply?.access !== true)
