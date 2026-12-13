@@ -107,6 +107,15 @@ scope and WAN changes in write scope. This exercises injected decisions only;
 it does not authenticate a session or establish any installed role grant. In
 particular, do not grant sessions `ubus log.read` to reproduce this model.
 
+The same host suite runs `test-dispatch.uc` against the dispatcher used by
+the guest. It pairs each of the four read roles on a count request with
+each role on a concurrent sample request. Each of the 16 pairs uses two distinct synthetic
+sessions. Both app checks complete before any System Log check, then the
+pending log checks complete in reverse order. The test checks the session
+on each lookup, the exact reply for each caller and reuse of both slots.
+Only a caller with both grants can cause a log read. This models direct
+logd access only. The older releases use different stock permissions.
+
 Before packaging a replacement, use separate authenticated HTTP sessions on
 supported releases and verify both, either, and neither read capability. The
 same trusted session must bind both checks; a write-only difference must not
