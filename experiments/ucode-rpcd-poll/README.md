@@ -537,6 +537,41 @@ retention and reuse, with no late render or duplicate response. The
 synthetic probe exercises the timer and dispatcher together. The HTTP
 fixture exercises the existing one-second ubus read deadline.
 
+### Native filter behind the installed poll method (#1502)
+
+On a fresh disposable OpenWrt 25.12.5 Q35 guest with fwlive installed, run
+`sh roles.sh --disposable-qemu --installed-filter` from the extracted
+`/tmp/fw1502` bundle. This mode uses the existing `fwlive.poll` method
+and stock roles. It does not register the separate `fw1502` object.
+Record the six method signatures before and after the run. Compare the
+successful HTTP reply to the original shell filter on the same idle log
+window, then check the four other role combinations and confirm they do
+not invoke the native filter. The harness uses a temporary bind mount and
+checks the original filter, firewall, rpcd configuration and packaged ACL
+after cleanup. Discard the guest after the run.
+
+The native worker reads the serialized logd body. It validates all rows
+before classification, preserves order, and returns a compact reply in
+the shape consumed by the existing adaptive merger. It honors
+`FWLIVE_SUMMARY` and applies the prototype's 4 MiB limit to each of its
+input stream and compact reply. The adaptive fields appended by the shell
+are outside that worker limit. Invalid or oversized batches return the
+existing `filter_failed` shape without partial rows. The installer
+supplies the root-owned classifier spec.
+
+On a fresh official 25.12.5 x86/64 Q35 overlay with the v0.1.61-r1 APK,
+all five roles passed. The response with both grants matched the shell
+reply, and the invocation count stayed at one through all four denials.
+After rpcd restarted, the six method signatures matched independently
+of the object ID. The cleanup verified the installed filter and config
+hashes, and the guest shut down. The fixture bundle SHA-256 was
+`66966cb3d37f7d88727c1b72019afb6ba9293c1c8aa8b52799504514383ea43e`.
+
+The executable poll owner still performs authorization, selects the
+source, and retains adaptive feedback. The shell still receives the logd
+body before the worker reads it. These checks do not bound ubus decoding
+or show a native replacement for the legacy file and CGI paths.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

@@ -4,9 +4,11 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 shared=0
+installed_filter=0
 case "${2:-}" in
 	--deadline|--shared) shared=1; measure='' ;;
 	''|--parallel|--recovery|--logd-outage) measure='' ;;
+	--installed-filter) installed_filter=1; measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -37,6 +39,32 @@ owned=''
 created=0
 restore_log=0
 paused_log=''
+filter=/usr/libexec/fwlive-log-filter.sh
+filter_hash=''
+filter_mount_id=''
+filter_identity() {
+	ucode -S -e '
+		import { stat } from "fs";
+		const info = stat(ARGV[0]);
+		if (!info)
+			exit(1);
+		printf("%d:%d:%d", info.dev.major, info.dev.minor, info.inode);
+	' "$1"
+}
+fwlive_signatures() {
+	listing=$(ubus -v list fwlive) || return 1
+	# The rpcd restart changes the object ID on the first line.
+	printf '%s\n' "$listing" | sed -n '/^[[:space:]]/p'
+}
+if [ "$installed_filter" = 1 ]; then
+	[ -f "$filter" ] && [ ! -L "$filter" ]
+	# A clean guest has no mount specifically at the installed filter path.
+	mount_count=$(awk -v path="$filter" '$5 == path { count++ } END { print count+0 }' /proc/self/mountinfo)
+	[ "$mount_count" = 0 ]
+	filter_hash=$(sha256sum "$filter")
+	signatures=$(fwlive_signatures)
+	[ "$(printf '%s\n' "$signatures" | wc -l)" -eq 6 ]
+fi
 # The disposable guest has one logd. Check the process start time as well
 # as its name and PID before sending either signal.
 logd_state() {
@@ -69,6 +97,15 @@ cleanup() {
 	trap - EXIT
 	trap '' HUP INT TERM
 	failed=0
+	if [ "$installed_filter" = 1 ]; then
+		if [ -n "$filter_mount_id" ] && [ "$(filter_identity "$filter")" = "$filter_mount_id" ]; then
+			umount "$filter" || failed=1
+		fi
+		[ "$(sha256sum "$filter")" = "$filter_hash" ] || failed=1
+		if [ "$failed" = 0 ]; then
+			rm -f "$work/native-filter" "$work/filter.calls" || failed=1
+		fi
+	fi
 	resume_logd || failed=1
 	if [ "$restore_log" = 1 ]; then start_log || failed=1; fi
 	uci revert rpcd || failed=1
@@ -104,40 +141,44 @@ install_file() {
 	owned="$owned $1"
 	cat > "$1"
 }
-mkdir "$modules"
-created=1
-for file in poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
-	install_file "$modules/$file" <"$file"
-done
-if [ "${2:-}" = --recovery ]; then
-	install_file "$modules/recovery.uc" <recovery.uc
-	install_file "$plugin" <recovery-count.uc
-elif [ "$shared" = 1 ]; then
-	printf null >"$work/state"
-	: >"$work/lock"
-	install_file "$modules/shared-feedback.uc" <shared-feedback.uc
-	# Keep install_file in the parent shell so cleanup sees both paths.
-	wrapper=$(sed "s|@WORK@|$work|" shared.uc)
-	entry=$(sed 's/fw1502[.]dispatch/fw1502.shared/' count.uc)
-	install_file "$modules/shared.uc" <<EOF
+if [ "$installed_filter" = 0 ]; then
+	mkdir "$modules"
+	created=1
+	for file in poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
+		install_file "$modules/$file" <"$file"
+	done
+	if [ "${2:-}" = --recovery ]; then
+		install_file "$modules/recovery.uc" <recovery.uc
+		install_file "$plugin" <recovery-count.uc
+	elif [ "$shared" = 1 ]; then
+		printf null >"$work/state"
+		: >"$work/lock"
+		install_file "$modules/shared-feedback.uc" <shared-feedback.uc
+		# Keep install_file in the parent shell so cleanup sees both paths.
+		wrapper=$(sed "s|@WORK@|$work|" shared.uc)
+		entry=$(sed 's/fw1502[.]dispatch/fw1502.shared/' count.uc)
+		install_file "$modules/shared.uc" <<EOF
 $wrapper
 EOF
-	install_file "$plugin" <<EOF
+		install_file "$plugin" <<EOF
 $entry
 EOF
-else
-	install_file "$plugin" <count.uc
-fi
-install_file "$acl" <<'JSON'
+	else
+		install_file "$plugin" <count.uc
+	fi
+	install_file "$acl" <<'JSON'
 {"fw1502":{"description":"Disposable poll probe","read":{"ubus":{"fw1502":["count","sample"]}}}}
 JSON
+fi
 password=$(cat /proc/sys/kernel/random/uuid)
 hash=$(uhttpd -m "$password")
 for role in neither app logs both writer; do
 	s=$(uci add rpcd login)
 	uci set "rpcd.$s.username=fw1502-$role"
 	uci set "rpcd.$s.password=$hash"
-	uci add_list "rpcd.$s.read=fw1502"
+	if [ "$installed_filter" = 0 ]; then
+		uci add_list "rpcd.$s.read=fw1502"
+	fi
 	case "$role" in app|both|writer) uci add_list "rpcd.$s.read=luci-app-fwlive" ;; esac
 	case "$role" in logs|both) uci add_list "rpcd.$s.read=luci-mod-status-logs" ;; esac
 	if [ "$role" = writer ]; then uci add_list "rpcd.$s.write=luci-app-fwlive"; fi
@@ -145,7 +186,7 @@ done
 uci commit rpcd
 /etc/init.d/rpcd restart
 sleep 2
-ubus list fw1502 | grep -qx fw1502
+if [ "$installed_filter" = 0 ]; then ubus list fw1502 | grep -qx fw1502; fi
 prepare_request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$1" "$2" "$3" "$4" >"$work/request"
 }
@@ -268,6 +309,40 @@ logd_deadline() {
 	case "$(logd_state)" in R|S) ;; *) return 1 ;; esac
 	echo 'PASS three delayed log reads and same-session recovery with retained hot feedback'
 }
+if [ "$installed_filter" = 1 ]; then
+	for role in both neither app logs writer; do
+		login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-$role\",\"password\":\"$password\"}")
+		printf '%s' "$login" | ucode -S verify.uc "$role" installed-login
+		sid=$(printf '%s' "$login" | jsonfilter -e '@.result[1].ubus_rpc_session')
+		[ "${#sid}" = 32 ]
+		prepare_request "$sid" fwlive poll '{"addresses":["50"]}'
+		if [ "$role" = both ]; then
+			awk 'BEGIN { for (i=1; i<=60; i++) print "idle", i }' | logger -t fw1502
+			logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+			sleep 1
+			expected=$(fetch)
+			cat >"$work/native-filter" <<EOF
+#!/bin/sh
+printf '%s\n' invoked >>'$work/filter.calls'
+exec ucode -S /tmp/fw1502/ucode-rpcd-poll/filter-stdin.uc /tmp/fw1502/spec.json
+EOF
+			chmod 700 "$work/native-filter"
+			filter_mount_id=$(filter_identity "$work/native-filter")
+			mount -o bind "$work/native-filter" "$filter"
+			[ "$(filter_identity "$filter")" = "$filter_mount_id" ]
+			response=$(fetch)
+			printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both installed-poll
+		else
+			fetch | ucode -S verify.uc "$role" installed-poll
+		fi
+		[ "$(cat "$work/filter.calls")" = invoked ]
+		echo "PASS $role installed poll and WAN scope"
+	done
+	[ "$(fwlive_signatures)" = "$signatures" ]
+	echo 'PASS same installed fwlive RPC owner, signatures and one authorized native filter call'
+	exit 0
+fi
+
 for role in neither app logs both writer; do
 	echo "Checking $role"
 	login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-$role\",\"password\":\"$password\"}")

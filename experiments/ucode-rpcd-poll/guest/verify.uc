@@ -5,10 +5,6 @@ import { stdin } from 'fs';
 
 const role = ARGV[0];
 const input = json(stdin.read(262144));
-const sample = ARGV[1] == 'shared' || ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
-const result = sample ? input[0].result : input.result;
-assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
-const data = result[1];
 
 // Compare complete typed replies without writing guest logs to stdout.
 function same(a, b) {
@@ -33,6 +29,29 @@ function same(a, b) {
 	return a === b;
 }
 
+if (ARGV[1] == 'installed-poll') {
+	if (role == 'both') {
+		const reply = input[0], baseline = input[1];
+		const result = reply?.result;
+		assert(result?.[0] === 0 && type(result[1]?.log) == 'array' && length(result[1].log) > 0,
+		       'native filter returned no selected rows');
+		assert(baseline?.result?.[0] === 0 && same(result, baseline.result),
+		       'native filter differs from installed shell');
+	} else if (role == 'app' || role == 'writer') {
+		assert(input.result?.[0] === 0 &&
+		       same(input.result[1], { log: [], error: 'poll_access_denied' }),
+		       'application without System Log must receive an empty denial');
+	} else {
+		assert(input.error?.code === -32002, 'HTTP must deny a session without the app grant');
+	}
+	exit(0);
+}
+
+const sample = ARGV[1] == 'shared' || ARGV[1] == 'recovery' || ARGV[1] == 'sample' || ARGV[1] == 'parallel';
+const result = sample ? input[0].result : input.result;
+assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
+const data = result[1];
+
 function fetchCentiseconds() {
 	assert(match(ARGV[2], /^[0-9]+[.][0-9]{2}$/) && match(ARGV[3], /^[0-9]+[.][0-9]{2}$/), 'invalid uptime');
 	const elapsed = int(replace(ARGV[3], '.', ''), 10) - int(replace(ARGV[2], '.', ''), 10);
@@ -40,13 +59,14 @@ function fetchCentiseconds() {
 	return elapsed;
 }
 
-if (ARGV[1] == 'login') {
-	const grants = data.acls.ubus;
+if (ARGV[1] == 'login' || ARGV[1] == 'installed-login') {
+	const grants = data.acls?.ubus ?? {};
 	function allows(object, method) {
 		const methods = grants[object] ?? [];
 		return index(methods, method) >= 0 || index(methods, '*') >= 0;
 	}
-	assert(allows('fw1502', 'count') && allows('fw1502', 'sample'), 'probe grant missing');
+	assert(allows('fw1502', 'count') == (ARGV[1] == 'login') &&
+	       allows('fw1502', 'sample') == (ARGV[1] == 'login'), 'probe grant mismatch');
 	assert(allows('fwlive', 'poll') == (role == 'app' || role == 'both' || role == 'writer'), 'poll scope');
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])

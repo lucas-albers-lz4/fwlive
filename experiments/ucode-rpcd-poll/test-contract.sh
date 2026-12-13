@@ -16,6 +16,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
+bash "$here/test-filter.sh" "$work" "${ucode[@]}"
 
 "${ucode[@]}" -S "$here/test-dispatch.uc"
 "${ucode[@]}" -S "$here/test-feedback.uc"
@@ -84,6 +85,24 @@ for wrong in '{"error":"poll_busy"}' '{"error":"poll_unavailable"}' '{"error":"p
 	fi
 done
 echo 'PASS delayed logd error shape and timing window'
+
+# The installed test uses stock grants and does not register the probe ACL.
+verify_installed=( "${ucode[@]}" -S "$here/guest/verify.uc" )
+"${verify_installed[@]}" neither installed-login <<< '{"result":[0,{"acls":{}}]}'
+for role in logs neither; do
+	"${verify_installed[@]}" "$role" installed-poll <<< '{"error":{"code":-32002}}'
+done
+for role in app writer; do
+	"${verify_installed[@]}" "$role" installed-poll <<< '{"result":[0,{"log":[],"error":"poll_access_denied"}]}'
+done
+installed_sample='{"result":[0,{"log":[{"msg":"selected"}],"messages_received":2}]}'
+printf '[%s,%s]' "$installed_sample" "$installed_sample" | "${verify_installed[@]}" both installed-poll
+if printf '[%s,%s]' "$installed_sample" '{"result":[0,{"log":[],"messages_received":2}]}' |
+	"${verify_installed[@]}" both installed-poll >/dev/null 2>&1; then
+	echo 'FAIL installed poll verifier accepted a changed reply' >&2
+	exit 1
+fi
+echo 'PASS installed poll reply and role assertions'
 
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 	"${runner[@]}" < "$fixtures/$fixture" | "${classify[@]}" > "$work/reply"
