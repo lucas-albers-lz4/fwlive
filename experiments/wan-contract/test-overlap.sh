@@ -6,6 +6,12 @@ set -eu
 overlap() (
 	scenario=$1
 	reset_fixture 2
+	selector=wide
+	case "$scenario" in
+		anon-*|restore-anon-*)
+			sed 's/^config zone .*/config zone/' "$dir/original" >"$dir/config/firewall"
+			selector='@zone[0]' ;;
+	esac
 	rm -f "$dir/resume" "$dir/older"
 	first=enable
 	mode=hold-fail
@@ -31,12 +37,20 @@ overlap() (
 	# The callback runs only after the initial mask is committed and
 	# the lock is free. A second writer must be able to take the same lock.
 	if [ "$first" = enable ]; then initial=3; else initial=2; fi
-	[ "$(native get firewall.wide.log)" = "$initial" ] || fail 'wrong initial commit'
+	[ "$(native get "firewall.$selector.log")" = "$initial" ] || fail 'wrong initial commit'
 	exec 7>>"$dir/lock"
 	flock -n 7 || fail 'reload holds the lock'
 	if [ "$scenario" != busy ]; then flock -u 7; fi
 	older_reply='.error == "firewall_reload_failed" and .rolledBack == false'
 	case "$scenario" in
+		anon-reorder|restore-anon-reorder)
+			native reorder 'firewall.@zone[1]=0'
+			native commit firewall
+			[ "$(native get 'firewall.@zone[1].log')" = "$initial" ] || fail 'WAN did not move'
+			if [ "$first" = restore ]; then older_reply='.error == "restore_raced"'; fi ;;
+		anon-edit)
+			native set 'firewall.@zone[0].input=REJECT'
+			native commit firewall ;;
 		enable-aba) run true disable; run true enable ;;
 		disable-aba) run true enable; run true disable ;;
 		disable-restore) run false restore ;;
@@ -90,6 +104,7 @@ overlap() (
 	echo "PASS direct overlap $scenario"
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
-	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask spelling identity busy; do
+	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask spelling identity busy \
+	anon-reorder restore-anon-reorder anon-edit; do
 	overlap "$event"
 done

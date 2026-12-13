@@ -1,7 +1,7 @@
 # Direct libuci transaction experiment (#1505)
 
 This host experiment checks one part of the WAN writer. It sets or clears
-bit zero in the two-zone named fixture from [the WAN contract](README.md).
+bit zero in the two-zone fixtures from [the WAN contract](README.md).
 The lifecycle suite also sources the shipped helper with private paths and
 a stub reload. Neither suite reloads a firewall or installs a package.
 Keep the shipped shell writer as the sole owner of the live transaction.
@@ -33,8 +33,9 @@ The host must have no concurrent writers to these paths.
 
 1. Load the operator view from private `config`, `overrides` and `delta`
    directories. Refuse pending changes, including non-empty delta files
-   with no parsed records. Require the named sections `wide` and `local`
-   in order, with the fixture's WAN name, network and device. Accept an
+   with no parsed records. Require either the named sections `wide` and
+   `local` or two anonymous zones, in either order. Require exactly one
+   WAN and one LAN with the fixture bindings. Accept an
    absent log option or a scalar of one to ten decimal digits. Reject
    lists and malformed effective values. Host libuci discarded a quoted
    empty option on load, so both CLI and cursor saw it as absent.
@@ -52,12 +53,26 @@ The host must have no concurrent writers to these paths.
    A libuci exception or fixture I/O failure stops the harness.
 
 The CLI independently inspects the committed values and pending changes.
-All 19 cases passed under dash and BusyBox ash with host libuci. These
+All 21 cases passed under dash and BusyBox ash with host libuci. These
 include repeated requests, prior staging, interleaved foreign edits to
 another option or the same mask, a committed device or mask change, and
 refusal of unsupported masks, stale writer state and unparsed staging.
 Removing the post-stage pending check or the binding and configuration
 check separately caused the corresponding interleaving test to fail.
+
+## Identity across reorders
+
+A new operation can find the WAN after the zones swap positions. The
+six-line marker stores `wide` for the named WAN and `-` for the anonymous
+one. The two forms cannot use each other's markers. Both shell and ucode
+restored a padded mask saved by the other after an anonymous reorder.
+
+Within an operation, the direct writer pins the current section ID,
+position and non-log fields. A generated UCI ID can refer to the LAN
+after a reorder. Both set and delete tests swap zones with equal masks
+after saving a private delta and check the reordered file byte for byte.
+During an unlocked reload, a reorder or a changed WAN input policy blocks
+compensation. A raced restore retains the marker for a fresh operation.
 
 ## Lock, reload and restore
 
@@ -84,7 +99,7 @@ configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 33 lifecycle cases, a state-file suite and 16 overlap
+The host run passed 41 lifecycle cases, a state-file suite and 19 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed
@@ -104,7 +119,7 @@ and package commit are not atomic. The harness controls the order of
 operations and assumes one writer owns the scratch directory. It does
 not simulate all interleavings or an interrupted process.
 
-General WAN selection and anonymous zones still need coverage
+Mixed layouts, extra sections and general WAN selection need coverage
 before this can run the full `native.sh` contract. Lock
 retries, real reloads, interrupted writes, package transitions and timing
 on an installed device remain unverified for this writer.

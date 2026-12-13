@@ -6,7 +6,7 @@
 import { lstat, lsdir, open, readfile, rename, unlink } from 'fs';
 
 const MAX_GENERATION = 2147483646;
-const PREFIX = 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth9\nwide\n';
+const PREFIX = 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth9\n';
 
 function info(dir, name) {
 	const entry = lstat(dir + '/' + name);
@@ -86,33 +86,45 @@ export function bumpGeneration(dir) {
 	return next;
 };
 
-function baselineBytes(mask) {
+function markerPrefix(section) {
+	assert(section === 'wide' || section === '-', 'unsupported section');
+	return PREFIX + section + '\n';
+}
+
+function baselineBytes(mask, section) {
 	// Keep the original spelling. The empty field means unset, not zero.
 	assert(type(mask) == 'string' && index(mask, chr(0)) < 0 &&
 	       (mask === '' || match(mask, /^[0123456789]{0,9}[02468]$/)), 'unsupported baseline mask');
-	return PREFIX + mask + '\n';
+	return markerPrefix(section) + mask + '\n';
 }
 
-export function readBaseline(dir) {
+export function hasBaseline(dir) {
 	assert(!info(dir, 'baseline.legacy'), 'legacy baseline present');
-	const data = readState(dir, 'baseline', length(PREFIX) + 11);
+	return !!info(dir, 'baseline');
+};
+
+export function readBaseline(dir, section) {
+	if (!hasBaseline(dir))
+		return null;
+	const prefix = markerPrefix(section);
+	const data = readState(dir, 'baseline', length(prefix) + 11);
 	if (data === null)
 		return null;
-	assert(length(data) > length(PREFIX), 'missing baseline field');
-	const mask = substr(data, length(PREFIX), length(data) - length(PREFIX) - 1);
-	assert(data === baselineBytes(mask), 'invalid baseline');
+	assert(length(data) > length(prefix), 'missing baseline field');
+	const mask = substr(data, length(prefix), length(data) - length(prefix) - 1);
+	assert(data === baselineBytes(mask, section), 'invalid baseline');
 	return mask;
 };
 
-export function saveBaseline(dir, mask) {
-	assert(readBaseline(dir) === null, 'existing baseline');
-	publish(dir, 'baseline', baselineBytes(mask));
+export function saveBaseline(dir, mask, section) {
+	assert(readBaseline(dir, section) === null, 'existing baseline');
+	publish(dir, 'baseline', baselineBytes(mask, section));
 	return true;
 };
 
-export function dropBaseline(dir, mask) {
-	const data = baselineBytes(mask);
-	assert(readBaseline(dir) === mask && readfile(dir + '/baseline', length(data) + 1) === data,
+export function dropBaseline(dir, mask, section) {
+	const data = baselineBytes(mask, section);
+	assert(readBaseline(dir, section) === mask && readfile(dir + '/baseline', length(data) + 1) === data,
 	       'baseline mismatch');
 	assert(unlink(dir + '/baseline'), 'cannot remove baseline');
 	return true;
