@@ -62,7 +62,7 @@ check separately caused the corresponding interleaving test to fail.
 
 The lifecycle suite precreates a private lock file. Both writers use
 the same inode, generation counter and six-line V2 marker. The direct
-writer takes one nonblocking lock attempt. It rejects malformed and
+writer tries the lock once by default. It rejects malformed and
 legacy state, including on repeated requests. It reserves a generation
 for every toggle and every restore with a marker, even when the mask
 is unchanged. A later
@@ -89,6 +89,27 @@ already-off restore. A shell restore can retire the marker without
 advancing the generation, so both rollback and successful cleanup check marker
 ownership. If the shell already removed the marker during a successful
 Disable, the older client reports success with no marker retained.
+
+## Controlled lock retry
+
+The lifecycle suite also runs ten lock cases per shell with a retry
+callback. Each acquisition can retry once on the same open file
+description after a one-second sleep. This includes taking the lock
+again after reload. Selection starts under the acquired lock. Setup
+errors and transaction errors never trigger another attempt.
+
+A second open description holds the real lock. The callback verifies
+that the committed file, both savedirs, generation and marker are
+unchanged before releasing the peer or keeping it locked. The tests
+cover timeout and handoff for each action, rollback and cleanup handoff,
+an intervening generation change and replacement of the lock inode.
+A monotonic lower bound checks that the sleep ran. These tests do not
+bound scheduler delay or measure throughput.
+
+This host fs module reports lock failures as localized strings. The
+experiment retries any failed lock syscall once when opted in. The
+shell retries only contention and normally allows five seconds. Matching
+its error classification and full retry budget remains a packaging gate.
 
 ## Limits
 

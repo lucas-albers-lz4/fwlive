@@ -57,14 +57,14 @@ function compensate(dir, plan) {
 	return reverted.changed === true;
 }
 
-function finish(dir, action, plan, succeeded) {
+function finish(dir, action, plan, succeeded, onRetry) {
 	if (!succeeded) {
 		// A failed uninstall reload leaves the restored mask committed. The
 		// marker is the retry record even when there is no more UCI work.
 		let rolledBack = false;
 		if (action != 'restore' && plan.changed) {
 			try {
-				rolledBack = withLock(dir, () => compensate(dir, plan)) === true;
+				rolledBack = withLock(dir, () => compensate(dir, plan), onRetry) === true;
 			} catch (e) {
 				// A failed recovery must not turn a reload failure into success.
 				rolledBack = false;
@@ -85,19 +85,19 @@ function finish(dir, action, plan, succeeded) {
 		}
 		dropBaseline(dir, plan.baseline);
 		return { changed: plan.changed };
-	});
+	}, onRetry);
 }
 
-export function transactFixture(dir, action, reload) {
+export function transactFixture(dir, action, reload, onRetry) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
 	checkFixture(dir);
 	try {
-		const plan = withLock(dir, () => begin(dir, action));
+		const plan = withLock(dir, () => begin(dir, action), onRetry);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
 		const succeeded = reload() === true;
-		return finish(dir, action, plan, succeeded);
+		return finish(dir, action, plan, succeeded, onRetry);
 	} catch (e) {
 		return { error: 'state_failed' };
 	}
