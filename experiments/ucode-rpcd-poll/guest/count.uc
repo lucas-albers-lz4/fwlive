@@ -7,13 +7,15 @@ import { renderSample } from 'fw1502.render';
 import { createClassifier } from 'fw1502.classifier';
 import { readfile } from 'fs';
 import { connect } from 'ubus';
+import { timer } from 'uloop';
 
 const spec = json(readfile('/usr/share/ucode/fw1502/spec.json'));
 const matches = createClassifier(spec);
 const bus = connect(null, 1);
 const dispatch = createDispatcher(
 	(object, method, args, callback) => bus.defer(object, method, args, callback),
-	(reply, full, plan) => renderSample(reply, full, (observe) => observe ? createClassifier(spec, observe) : matches, plan)
+	(reply, full, plan) => renderSample(reply, full, (observe) => observe ? createClassifier(spec, observe) : matches, plan),
+	null, null, null, timer
 );
 
 return {
