@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Host-only fixture. Use the CLI as an observer independent of the adapter.
 set -eu
+command -v jq >/dev/null 2>&1 || { echo 'test-direct.sh requires jq' >&2; exit 2; }
 : "${FWLIVE_TEST_UCI_NATIVE:?set to an absolute native UCI executable}"
 case "$FWLIVE_TEST_UCI_NATIVE" in /*) ;; *) exit 2 ;; esac
 [ -x "$FWLIVE_TEST_UCI_NATIVE" ] || exit 2
