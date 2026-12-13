@@ -2227,21 +2227,22 @@ wan_log_toggle_preamble() {
 			wan_log_error_json "$zone_json" nf_log_missing
 			return 1
 		fi
-	else
-		# Pin Disable before waiting. A new WAN can take the old ordinal
-		# and name while changing the network or device bindings.
-		# Bracket capture with the original selection snapshot, including
-		# when the bounded per-option fallback selected the zone. Any
-		# intervening edit makes that selection ambiguous. The log mask
-		# used to compute the target is still read under the lock.
-		_disable_selected_name="$WAN_ZONE_FOUND_NAME"
-		if [ -z "$_firewall_show" ] || ! wan_log_operation_capture "$zone" \
-			|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ] \
-			|| ! _disable_after=$(uci -q show firewall 2>/dev/null) \
-			|| [ "$_disable_after" != "$_firewall_show" ]; then
+	fi
+	# A replacement can inherit both the ordinal and the name. Bracket
+	# identity capture with the selection snapshot, including on fallback.
+	_toggle_selected_name="$WAN_ZONE_FOUND_NAME"
+	_toggle_capture_error=''
+	if ! wan_log_operation_capture "$zone"; then
+		if [ "${1-}" != enable ]; then
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 1
 		fi
+		_toggle_capture_error=baseline_snapshot_failed
+	elif [ -z "$_firewall_show" ] || [ "$WAN_LOG_OPERATION_NAME" != "$_toggle_selected_name" ] \
+		|| ! _toggle_after=$(uci -q show firewall 2>/dev/null) \
+		|| [ "$_toggle_after" != "$_firewall_show" ]; then
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 1
 	fi
 	# Locked critical section: read->compute->stage->commit for firewall.<zone>.log.
 	# The log bit is re-read AFTER acquiring the lock so the target is computed
@@ -2257,6 +2258,20 @@ wan_log_toggle_preamble() {
 	if firewall_changes_pending; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" firewall_changes_pending
+		return 1
+	fi
+	# Keep lock and pending-change errors ahead of Enable snapshot errors.
+	if [ -n "$_toggle_capture_error" ]; then
+		release_wan_log_lock
+		wan_log_error_json "$zone_json" "$_toggle_capture_error"
+		return 1
+	fi
+	# Recheck the bindings and selection before either toggle reads the
+	# current mask, publishes a marker or acts on an already-set bit.
+	if ! wan_log_operation_matches "$zone" \
+		|| ! wan_log_operation_selection_matches "$zone"; then
+		release_wan_log_lock
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 1
 	fi
 }
@@ -2278,18 +2293,6 @@ wan_log_operation_selection_matches() {
 
 enable_wan_logging() {
 	wan_log_toggle_preamble enable || return 0
-	# Both the already-on marker and a mutating Enable belong to the selected
-	# WAN identity. A moved ordinal must not publish a marker for LAN.
-	if ! wan_log_operation_capture "$zone"; then
-		release_wan_log_lock
-		wan_log_error_json "$zone_json" baseline_snapshot_failed
-		return 0
-	fi
-	if ! wan_log_operation_selection_matches "$zone"; then
-		release_wan_log_lock
-		wan_log_error_json "$zone_json" wan_zone_identity_changed
-		return 0
-	fi
 	current=$(wan_zone_log_value "$WAN_LOG_OPERATION_WRITE_ID")
 	if wan_filter_log_enabled "$current"; then
 		# Already-on with a lost baseline: reconstruct the value before this
@@ -2376,13 +2379,6 @@ enable_wan_logging() {
 disable_wan_logging() {
 	WAN_LOG_DISABLE_IDENTITY_READY=0
 	wan_log_toggle_preamble || return 0
-	# Verify both the selected section and its bindings under the lock.
-	if ! wan_log_operation_matches "$zone" \
-		|| ! wan_log_operation_selection_matches "$zone"; then
-		release_wan_log_lock
-		wan_log_error_json "$zone_json" wan_zone_identity_changed
-		return 0
-	fi
 	WAN_LOG_DISABLE_SELECTOR="$zone"
 	WAN_LOG_DISABLE_IDENTITY_NAME="$WAN_LOG_OPERATION_NAME"
 	WAN_LOG_DISABLE_IDENTITY_NETWORK="$WAN_LOG_OPERATION_NETWORK"

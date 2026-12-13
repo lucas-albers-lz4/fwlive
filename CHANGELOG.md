@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- WAN Enable now checks that the selected zone still has the same identity after waiting for the logging lock. A replacement zone with the same name can no longer inherit the request during that wait (#1530).
 - WAN Disable now stops if it cannot verify the selected zone or if the firewall configuration changes while it records the zone identity. This prevents a zone reorder from turning off logging on the wrong zone (#1490, #1527).
 
 ### Changed

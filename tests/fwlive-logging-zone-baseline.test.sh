@@ -1057,11 +1057,7 @@ for mode in anonymous named; do
 		FAIL_GET_OPTION="$failed_option"
 		ACTION_FILE="$WORK/action"
 		rm -f "$ACTION_FILE"
-		selector=$(fixture_selector wan)
-		(
-			wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
-			enable_wan_logging
-		) >"$WORK/failed-option.out"
+		( enable_wan_logging ) >"$WORK/failed-option.out"
 		case "$(cat "$WORK/failed-option.out")" in
 			*'"error":"baseline_snapshot_failed"'*) ;;
 			*) die "$mode $failed_option read failure must remain generic" ;;
@@ -1080,11 +1076,7 @@ for mode in anonymous named; do
 	ZONE_DEVICE[wan]=''
 	ACTION_FILE="$WORK/action"
 	rm -f "$ACTION_FILE"
-	selector=$(fixture_selector wan)
-	(
-		wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
-		enable_wan_logging
-	) >"$WORK/absent-option.out"
+	( enable_wan_logging ) >"$WORK/absent-option.out"
 	case "$(cat "$WORK/absent-option.out")" in
 		*'"error":"baseline_identity_mismatch"'*) ;;
 		*) die "$mode genuine absent device must report mismatch" ;;
@@ -1092,10 +1084,7 @@ for mode in anonymous named; do
 	[ ! -e "$ACTION_FILE" ] || die "$mode absent device staged a UCI change"
 	[ -f "$WAN_LOG_BASELINE_FILE" ] || die "$mode absent device discarded marker"
 	FAIL_SECTION_SHOW=1
-	(
-		wan_log_toggle_preamble() { zone="$selector"; zone_json='"wan"'; return 0; }
-		enable_wan_logging
-	) >"$WORK/failed-show.out"
+	( enable_wan_logging ) >"$WORK/failed-show.out"
 	case "$(cat "$WORK/failed-show.out")" in
 		*'"error":"baseline_snapshot_failed"'*) ;;
 		*) die "$mode failed section show must remain generic" ;;
@@ -1112,20 +1101,14 @@ for absent_option in name network; do
 	if [ "$absent_option" = name ]; then ZONE_NAME[wan]=''; else ZONE_NETWORK[wan]=''; fi
 	ACTION_FILE="$WORK/action"
 	rm -f "$ACTION_FILE"
-	(
-		wan_log_toggle_preamble() { zone=wan; zone_json='"wan"'; return 0; }
-		enable_wan_logging
-	) >"$WORK/absent-option.out"
+	( enable_wan_logging ) >"$WORK/absent-option.out"
 	case "$(cat "$WORK/absent-option.out")" in
 		*'"error":"baseline_identity_mismatch"'*) ;;
 		*) die "genuinely absent $absent_option must report mismatch" ;;
 	esac
 	[ ! -e "$ACTION_FILE" ] || die "absent $absent_option staged a UCI change"
 	FAIL_SECTION_SHOW=1
-	(
-		wan_log_toggle_preamble() { zone=wan; zone_json='"wan"'; return 0; }
-		enable_wan_logging
-	) >"$WORK/failed-show.out"
+	( enable_wan_logging ) >"$WORK/failed-show.out"
 	case "$(cat "$WORK/failed-show.out")" in
 		*'"error":"baseline_snapshot_failed"'*) ;;
 		*) die "failed section show with absent $absent_option must remain generic" ;;

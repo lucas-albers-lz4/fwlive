@@ -64,20 +64,28 @@ if [ "$#" -eq 1 ] && [ "$1" = --prerm ]; then
 	exit 0
 fi
 
-[ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = --disable-reorder ]; } || exit 2
+[ "$#" -le 1 ] || exit 2
+case "${1:-}" in ''|--disable-reorder|--enable-reorder) ;; *) exit 2 ;; esac
 
 # Isolate the hooks in a subshell. A second administrator commits the
-# #1490 reorder at identity capture or while waiting for the logging lock.
-check_disable_reorder() (
+# #1490 or #1530 reorder at identity capture or while waiting for the logging lock.
+check_toggle_reorder() (
 	scenario="$1"
-	rm -f "$WORK/reordered"
+	rm -f "$WORK/reordered" "$WORK/selected"
 	reset_fixture
-	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" \
+	case "$scenario" in
+		disable-*) old_mask=3; replacement_mask=5 ;;
+		enable-already-on) old_mask=2; replacement_mask=5 ;;
+		*) old_mask=2; replacement_mask=4 ;;
+	esac
+	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '$replacement_mask'/" \
 		"$WORK/config/firewall" >"$WORK/anonymous"
 	mv "$WORK/anonymous" "$WORK/config/firewall"
-	setup_enabled
-	[ "$(native get 'firewall.@zone[0].log')" = 3 ] || fail 'unexpected WAN baseline'
-	cp "$FWLIVE_WAN_LOG_GENERATION_FILE" "$WORK/generation"
+	if [ "$old_mask" = 3 ]; then
+		setup_enabled
+		cp "$FWLIVE_WAN_LOG_GENERATION_FILE" "$WORK/generation"
+	fi
+	[ "$(native get 'firewall.@zone[0].log')" = "$old_mask" ] || fail 'unexpected WAN baseline'
 	move_zone() {
 		if [ "$scenario" != disable-reorder ]; then
 			# Keep the selected name and ordinal but replace the bindings.
@@ -91,7 +99,7 @@ check_disable_reorder() (
 		native commit firewall || return 1
 		cp "$WORK/config/firewall" "$WORK/reordered"
 	}
-	if [ "$scenario" = disable-before-capture ]; then
+	if [ "${scenario#*-}" = before-capture ]; then
 		# The first type check selects WAN. Move it at the second check,
 		# the first UCI read of the operation capture.
 		uci() {
@@ -112,7 +120,10 @@ check_disable_reorder() (
 			command flock "$@"
 		}
 	fi
-	result=$(disable_wan_logging)
+	case "$scenario" in
+		enable-*) result=$(enable_wan_logging) ;;
+		*) result=$(disable_wan_logging) ;;
+	esac
 	[ -f "$WORK/reordered" ] || fail 'reorder hook did not run'
 	if [ "$scenario" != disable-reorder ]; then
 		[ "$(native get 'firewall.@zone[0].name')" = wan ] || fail 'replacement WAN did not move'
@@ -121,21 +132,51 @@ check_disable_reorder() (
 		[ "$(native get 'firewall.@zone[0].name')" = lan ] || fail 'LAN did not move'
 		[ "$(native get 'firewall.@zone[1].name')" = wan ] || fail 'WAN did not move'
 	fi
-	lan=$(native get 'firewall.@zone[0].log')
-	wan=$(native get 'firewall.@zone[1].log')
-	[ "$lan" = 5 ] && [ "$wan" = 3 ] || fail "expected LAN=5 WAN=3, got LAN=$lan WAN=$wan, reply=$result"
+	[ "$(native get 'firewall.@zone[0].log')" = "$replacement_mask" ] || fail "replacement mask changed: $result"
+	[ "$(native get 'firewall.@zone[1].log')" = "$old_mask" ] || fail 'original mask changed'
 	case "$result" in *'"error":"wan_zone_identity_changed"'*) ;; *) fail "unexpected reply: $result" ;; esac
 	cmp -s "$WORK/reordered" "$WORK/config/firewall" || fail 'committed firewall changed'
-	cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'marker changed'
-	cmp -s "$WORK/generation" "$FWLIVE_WAN_LOG_GENERATION_FILE" || fail 'generation changed'
+	case "$scenario" in
+		enable-*)
+			[ ! -e "$FWLIVE_WAN_LOG_BASELINE_FILE" ] || fail 'marker published'
+			[ ! -e "$FWLIVE_WAN_LOG_GENERATION_FILE" ] || fail 'generation published' ;;
+		*)
+			cmp -s "$WORK/marker" "$FWLIVE_WAN_LOG_BASELINE_FILE" || fail 'marker changed'
+			cmp -s "$WORK/generation" "$FWLIVE_WAN_LOG_GENERATION_FILE" || fail 'generation changed' ;;
+	esac
 	assert_clean_delta 'staged state changed'
 	[ ! -e "$WORK/reloads" ] || fail 'unexpected reload'
 	echo "PASS $scenario"
 )
-check_disable_reorder disable-reorder
-check_disable_reorder disable-rebind
-check_disable_reorder disable-before-capture
+if [ "${1:-}" != --enable-reorder ]; then
+	check_toggle_reorder disable-reorder
+	check_toggle_reorder disable-rebind
+	check_toggle_reorder disable-before-capture
+fi
 [ "${1:-}" != --disable-reorder ] || exit 0
+check_toggle_reorder enable-rebind
+check_toggle_reorder enable-before-capture
+check_toggle_reorder enable-already-on
+# A mask-only edit during the wait must use the new value as the baseline.
+(
+	scenario=enable-mask-during-wait
+	reset_fixture
+	flock() {
+		if [ "$*" = '-n 9' ] && [ ! -e "$WORK/mask-edited" ]; then
+			native set firewall.wide.log=6 || return 1
+			native commit firewall || return 1
+			: >"$WORK/mask-edited"
+		fi
+		command flock "$@"
+	}
+	setup_enabled
+	[ "$(native get firewall.wide.log)" = 7 ] || fail 'new mask lost'
+	restore_wan_log_baseline || fail 'could not restore edited mask'
+	[ "$(native get firewall.wide.log)" = 6 ] || fail 'restored stale mask'
+	assert_clean_delta 'staging changed'
+	echo "PASS $scenario"
+)
+[ "${1:-}" != --enable-reorder ] || exit 0
 
 # A named section without option name uses its section ID as its name.
 scenario=disable-implicit-name
