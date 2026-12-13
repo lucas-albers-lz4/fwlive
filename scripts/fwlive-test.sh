@@ -176,6 +176,11 @@ FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
 bash tests/fwlive-logging-zone-baseline.test.sh
 bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
+	if [[ -n "${UCODE_BIN:-}" && "$(uname -s)" == Linux ]]; then
+		UCODE_BIN="$(command -v "$UCODE_BIN")" python3 experiments/ucode-rpcd/test-rules-uci.py -v
+	else
+		echo "SKIP: native rules UCI comparison (requires Linux and UCODE_BIN)" >&2
+	fi
 	dash experiments/wan-contract/native.sh --enable-reorder
 	busybox sh experiments/wan-contract/native.sh --enable-reorder
 	dash experiments/wan-contract/native.sh --disable-reorder
