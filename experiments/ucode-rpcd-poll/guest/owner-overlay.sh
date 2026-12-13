@@ -2,8 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run from the extracted bundle on an isolated disposable Q35 guest.
 set -eu
-case "$#:${1:-}:${3:-}" in
-	2:--disposable-qemu:|3:--disposable-qemu:--expect-unguarded) ;;
+admission_mode=
+admission_dir=
+expect_unguarded=
+case "$#:${1:-}:${3:-}:${4:-}" in
+	2:--disposable-qemu::) ;;
+	3:--disposable-qemu:--expect-unguarded:) expect_unguarded=$3 ;;
+	4:--disposable-qemu:--poll-admission:dedicated)
+		admission_mode=dedicated
+		admission_dir=/tmp/fw1502-owner
+		;;
+	4:--disposable-qemu:--poll-admission:shared)
+		admission_mode=shared
+		admission_dir=/tmp/fw1504
+		;;
 	*) exit 1 ;;
 esac
 [ "$(id -u)" = 0 ]
@@ -14,15 +26,24 @@ grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 target=/usr/libexec/rpcd/fwlive
 owner=/tmp/fw1502-owner
 guard=$2
-if [ "$#" -eq 3 ]; then
-	set -- --disposable-qemu "$3"
-else
-	set -- --disposable-qemu
-fi
 [ -f "$target" ] && [ ! -L "$target" ] || exit 1
 [ -f "$guard" ] && [ ! -L "$guard" ] || exit 1
 [ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
 [ "$(awk -v target="$target" '$5 == target { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
+if [ -n "$admission_mode" ]; then
+	command -v flock >/dev/null
+	[ -r admission.sh ] && [ -r admission-check.sh ]
+fi
+if [ "$admission_mode" = shared ]; then
+	[ -d "$admission_dir" ] && [ ! -L "$admission_dir" ]
+	ucode -S -e '
+		import { lstat } from "fs";
+		const directory = lstat(ARGV[0]);
+		assert(directory?.type == "directory" && directory.uid == 0 && directory.mode == 448);
+	' "$admission_dir"
+	[ -f "$admission_dir/slot-one" ] && [ ! -L "$admission_dir/slot-one" ]
+	[ -f "$admission_dir/slot-two" ] && [ ! -L "$admission_dir/slot-two" ]
+fi
 
 signatures() {
 	listing=$(ubus -v list fwlive) || return 1
@@ -70,6 +91,13 @@ cleanup() {
 	[ "$before" = "$(sha256sum "$target" /etc/config/rpcd /etc/config/system /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ] || restored=1
 	[ "$owner_signatures" = "$original_signatures" ] && [ "$owner_status" = "$original_status" ] || restored=1
 	rm -f "$owner/guard" "$owner/fwlive.sh"
+	if [ "$admission_mode" = dedicated ]; then
+		if (flock -n -x 6) 6<"$owner/slot-one" && (flock -n -x 6) 6<"$owner/slot-two"; then
+			rm "$owner/slot-one" "$owner/slot-two" || restored=1
+		else
+			restored=1
+		fi
+	fi
 	rmdir "$owner" || restored=1
 	if [ "$restored" = 0 ]; then
 		echo 'PASS original fwlive executable, configuration, ACL and signatures restored'
@@ -82,7 +110,11 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 cp "$guard" "$owner/guard"
-awk '
+if [ "$admission_mode" = dedicated ]; then
+	: >"$owner/slot-one"
+	: >"$owner/slot-two"
+fi
+awk -v admission_dir="$admission_dir" '
 	/^LIBEXEC_DIR=/ {
 		print "LIBEXEC_DIR=/usr/libexec"
 		path++
@@ -98,8 +130,14 @@ awk '
 		changes++
 		next
 	}
+	admission_dir != "" && $0 == "\tfetch_firewall_logs \"$_poll_args\"" {
+		print "\t. /tmp/fw1502/admission.sh"
+		printf "\tpoll_admitted_fetch \"%s\" \"$_poll_args\"\n", admission_dir
+		admission++
+		next
+	}
 	{ print }
-	END { if (path != 1 || status != 1 || changes != 1) exit 1 }
+	END { if (path != 1 || status != 1 || changes != 1 || (admission_dir != "" && admission != 1)) exit 1 }
 ' "$target" >"$owner/fwlive.sh"
 chmod 700 "$owner/guard" "$owner/fwlive.sh"
 mount_identity=$(identity "$owner/guard")
@@ -110,4 +148,10 @@ wait_owner
 [ "$owner_signatures" = "$original_signatures" ]
 [ "$owner_status" = "$original_status" ]
 sh roles.sh --disposable-qemu --installed-reply-budget
-sh owner-lifecycle.sh "$@"
+if [ -n "$admission_mode" ]; then
+	sh admission-check.sh --disposable-qemu "$admission_mode"
+else
+	set -- --disposable-qemu
+	if [ -n "$expect_unguarded" ]; then set -- "$@" "$expect_unguarded"; fi
+	sh owner-lifecycle.sh "$@"
+fi
