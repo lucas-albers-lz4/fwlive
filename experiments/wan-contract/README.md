@@ -73,6 +73,47 @@ both dash and BusyBox ash reproduced the original failure on repository
 snapshot `8687f6f` (helper revision `4bdefe1`, #1489). The old helper
 reported success and changed LAN to 4 while WAN stayed at 3.
 
+## Installed APK transitions (#1505)
+
+Use only a disposable single-user OpenWrt 25.12.5 Q35 guest. This test
+changes the real WAN log mask, reloads the firewall, restarts rpcd and
+installs and removes packages. Discard the overlay after the test, including
+on failure. It does not attempt to reverse a partially completed upgrade.
+
+Start with luci-app-fwlive 0.1.61-r1 installed, no saved markers or pending
+firewall changes, and the second zone named `wan` with an explicit `log`
+mask of 2. Confirm the installed method reports logging off. Copy
+`guest-apk.sh` and both trusted APKs into a private `/tmp/fw1505` directory
+on the guest. Verify their hashes before running the script. It accepts
+unsigned local packages and disables network and repository access.
+
+```sh
+cd /tmp/fw1505
+sh guest-apk.sh --disposable-qemu
+```
+
+The test enables logging through ubus and stages an unrelated UCI edit.
+Upgrade to r2, reinstall r2 and downgrade to r1 must preserve the committed
+file, staged changes, marker and generation byte for byte. Each transition
+checks the APK action, installed version, status worker presence and live
+logging status. Only the fixture edit is reverted before removal.
+
+Removal must restore the original firewall UCI export, leave no pending
+edits and retire the marker. Four removals cover both revisions restoring
+their own baseline and the other revision’s baseline. The last installation
+returns to r1 with logging off. This compares configuration, not packet
+behavior or full filesystem rollback.
+
+The 2026-12-13 run passed on x86/64 Q35 KVM, two vCPUs, 512 MiB, revision
+`r33051-f5dae5ece4`. The r1 artifact came from the v0.1.61 release. The r2
+artifact was built from `53598c8` with the 25.12.5 SDK and pinned base,
+packages and LuCI feeds.
+
+| APK | SHA-256 |
+| --- | --- |
+| `luci-app-fwlive-0.1.61-r1.apk` | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
+| `luci-app-fwlive-0.1.61-r2.apk` | `6d7cded16fb01281dcb60153cd4cef18060d88a0d5dbfae561b1188959ce6eb2` |
+
 ## Package removal hook
 
 ```sh
@@ -92,13 +133,15 @@ and configuration intact and log a failure while allowing removal to finish.
 The lock test disables retries. After a failed reload the marker must survive
 so a second invocation can finish restoration.
 
-These tests exercise the hook arguments only. Package-manager dispatch,
-real reloads and version transitions still need disposable guests.
+These tests exercise the hook arguments only. The installed APK checks
+above exercise real package dispatch and reloads.
+The opkg version transition still needs a separate guest.
 
 ## Future adapters
 
 `FWLIVE_WAN_CONTRACT_ADAPTER` may name a shell adapter implementing
 `enable_wan_logging`, `disable_wan_logging` and `restore_wan_log_baseline`.
+For a future direct writer, repeat the installed tests with that writer.
 Respect the isolated UCI and state paths. The race hooks currently intercept
 the shell writer's identity read, `uci set` and `flock -n 9` calls. An adapter using direct
 libuci will need equivalent hooks at those boundaries. Timed lock waits,
