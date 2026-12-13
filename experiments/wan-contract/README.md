@@ -95,6 +95,24 @@ so a second invocation can finish restoration.
 These tests exercise the hook arguments only. Package-manager dispatch,
 real reloads and version transitions still need disposable guests.
 
+## Overlapping clients during reload (#1505)
+
+```sh
+FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --concurrent
+```
+
+Four cases pause the older process in its reload stub after commit and
+unlock. Separate clients use the same private files and real UCI. In the
+first two cases they change the mask and change it back before the older
+reload fails. The mask now matches the older commit, but the generation
+has advanced. The old rollback must preserve the newer decision.
+
+The other two cases enable logging while Disable or uninstall restore is
+reloading. The older process must leave the newer marker usable. Compare
+the committed firewall, pending changes, generation and marker after the
+older process exits, then restore the original mask where still enabled.
+These are controlled overlaps, not a sustained load test or a real reload.
+
 ## Future adapters
 
 `FWLIVE_WAN_CONTRACT_ADAPTER` may name a shell adapter implementing
