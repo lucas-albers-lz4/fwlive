@@ -65,6 +65,11 @@ if [ "$#" -eq 1 ] && [ "$1" = --prerm ]; then
 fi
 
 [ "$#" -le 1 ] || exit 2
+if [ "${1:-}" = --concurrent ]; then
+	# shellcheck source=experiments/wan-contract/concurrent.sh
+	. "$ROOT/experiments/wan-contract/concurrent.sh"
+	exit 0
+fi
 case "${1:-}" in ''|--disable-reorder|--enable-reorder) ;; *) exit 2 ;; esac
 
 # Isolate the hooks in a subshell. A second administrator commits the
