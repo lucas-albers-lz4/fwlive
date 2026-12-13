@@ -6,7 +6,7 @@ import { checkFixture, inspectFixture, toggleFixture } from './direct.uc';
 import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 
 function begin(dir, action) {
-	const baseline = readBaseline(dir);
+	let baseline = readBaseline(dir);
 	if (action == 'restore' && baseline === null)
 		return { changed: false };
 
@@ -24,10 +24,12 @@ function begin(dir, action) {
 	if (action == 'enable' && changed && baseline !== null && baseline != off)
 		return { error: 'baseline_value_mismatch' };
 
-	// Even an idempotent toggle supersedes an older reload's rollback.
-	const generation = action == 'restore' && !changed ? readGeneration(dir) : bumpGeneration(dir);
-	if (action == 'enable' && baseline === null)
+	// Even a restore retry without a UCI write supersedes older intent.
+	const generation = bumpGeneration(dir);
+	if (action == 'enable' && baseline === null) {
 		saveBaseline(dir, off);
+		baseline = off;
+	}
 	if (changed) {
 		const result = toggleFixture(dir, action == 'enable', null, previous);
 		if (result.error)
@@ -47,7 +49,8 @@ function stillOwned(dir, plan) {
 }
 
 function compensate(dir, plan) {
-	if (!stillOwned(dir, plan))
+	// A shell restore can retire the marker without changing generation.
+	if (!stillOwned(dir, plan) || readBaseline(dir) !== plan.baseline)
 		return false;
 	bumpGeneration(dir);
 	const reverted = toggleFixture(dir, !!(plan.previous & 1), null, plan.target);

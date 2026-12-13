@@ -64,7 +64,8 @@ The lifecycle suite precreates a private lock file. Both writers use
 the same inode, generation counter and six-line V2 marker. The direct
 writer takes one nonblocking lock attempt. It rejects malformed and
 legacy state, including on repeated requests. It reserves a generation
-before staging each toggle, even when the mask is unchanged. A later
+for every toggle and every restore with a marker, even when the mask
+is unchanged. A later
 failure may therefore leave an advanced counter or a saved marker.
 
 Enable saves the mask with bit zero cleared, including when rebuilding
@@ -72,17 +73,20 @@ a lost marker on an already-enabled zone. Disable clears only bit zero.
 Restore requires the remaining bits to match the saved value. The writer
 releases the lock before calling the reload stub. On a failed toggle
 reload it can reverse a committed change only after reacquiring the lock
-and checking generation, identity, mask and clean staging. This restores
+and checking generation, identity, mask, marker and clean staging. This restores
 configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 12 lifecycle cases, a state-file suite and 11 overlap
+The host run passed 12 lifecycle cases, a state-file suite and 14 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed
 Enable undo a later Disable and Enable. Removing the restore mask check
 allowed restore after an operator edit. Both changes failed the suite.
+An additional regression case caught a failed Disable undoing a later
+already-off restore. A shell restore can retire the marker without
+advancing the generation, so rollback checks both.
 
 ## Limits
 

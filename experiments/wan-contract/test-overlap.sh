@@ -39,6 +39,11 @@ overlap() (
 	case "$scenario" in
 		enable-aba) run true disable; run true enable ;;
 		disable-aba) run true enable; run true disable ;;
+		disable-restore) run false restore ;;
+		disable-shell-restore) shell_action restore ;;
+		disable-replaced)
+			sed '6s/^2$/4/' "$dir/baseline" >"$dir/other"
+			mv "$dir/other" "$dir/baseline" ;;
 		repeated-enable) run false enable ;;
 		shell-enable)
 			shell_action enable >"$dir/later"
@@ -58,7 +63,10 @@ overlap() (
 	esac
 	cp "$dir/config/firewall" "$dir/committed"
 	cp "$dir/generation" "$dir/latest"
-	if [ "$scenario" != disable-aba ]; then cp "$dir/baseline" "$dir/saved"; fi
+	case "$scenario" in
+		disable-aba|disable-restore|disable-shell-restore) retired=yes ;;
+		*) retired=no; cp "$dir/baseline" "$dir/saved" ;;
+	esac
 	native changes firewall >"$dir/changes"
 	: >"$dir/resume"
 	wait "$older" || fail 'old client failed'
@@ -67,7 +75,7 @@ overlap() (
 	jq -es "length == 1 and (.[0] | $older_reply)" "$dir/older" >/dev/null || fail "unexpected older reply: $(cat "$dir/older")"
 	cmp "$dir/committed" "$dir/config/firewall"
 	cmp "$dir/latest" "$dir/generation"
-	if [ "$scenario" = disable-aba ]; then
+	if [ "$retired" = yes ]; then
 		[ ! -e "$dir/baseline" ] || fail 'retired baseline reappeared'
 	else
 		cmp "$dir/saved" "$dir/baseline"
@@ -78,6 +86,6 @@ overlap() (
 	echo "PASS direct overlap $scenario"
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
-	restore-replaced pending mask identity busy; do
+	disable-restore disable-shell-restore disable-replaced restore-replaced pending mask identity busy; do
 	overlap "$event"
 done

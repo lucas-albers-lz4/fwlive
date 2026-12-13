@@ -156,10 +156,10 @@ run firewall_reload_failed restore fail
 check 4 2 2
 marker 4
 run false restore
-check 4 2 3
+check 4 3 3
 marker absent
 run false restore
-check 4 2 3
+check 4 3 3
 echo "PASS lifecycle $scenario"
 
 scenario=lost-marker
