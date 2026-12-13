@@ -16,13 +16,14 @@ The disappearance and recovery times are upper bounds. In both cases the
 silent receiver saw its first DNS query by 0.03 s, and procfs identified
 the ucode worker as PID 1 in a separate PID namespace.
 
-| Client budget | Client result | Live worker and admission | Reader, worker and namespace gone and slot free by | Known PTR recovery by |
+| Client budget | Client result | Live worker and admission | Reader and worker gone and slot free by | Known PTR recovery by |
 | --- | --- | --- | ---: | ---: |
 | 6 s | `No response` at 3.00 s, empty stdout | Reader, worker and lock observed at 0.03 s | 3.00 s | 3.01 s |
 | 1 s | `Request timed out` at 1.00 s, empty stdout | Reader, worker and lock still present at 1.01 s | 3.01 s | 3.02 s |
 
-The receiver counted three queries in each case. The rpcd PID stayed
-the same through each case and recovery. After removing the silent
+The receiver counted three queries in each case. A subsequent procfs scan
+found no process in the recorded namespace. The rpcd PID stayed the
+same through each case and recovery. After removing the silent
 marker, the full reply matched the baseline bytes. The duplicate IPv4
 address appeared once, and both `127.0.0.1` and `::1` resolved to
 `localhost.lan`. Each run removed the temporary object and verified
@@ -69,8 +70,9 @@ rpcd timeout was tested with the [dedicated nft probe](ucode-lifetime.md#results
    `ghcr.io/openwrt/sdk@sha256:e916b7cc555890bdc4725c926e139b888294f0c8f56561b88d8da3a6348616a2`.
    The resulting reader was 14,512 bytes and its SHA-256 was
    `8dbd4017b4faa87f8c4af167b1a3eb8db666a5470c298a7e1188ab3f89a2b21b`.
-4. Register the same temporary `fw1504` object and take the known PTR
-   baseline with stock dnsmasq. Use the original `fixture sink` and
+4. Create `/usr/libexec/rpcd` on the disposable guest if the stock image
+   lacks it. Register the same temporary `fw1504` object and take the known
+   PTR baseline with stock dnsmasq. Use the original `fixture sink` and
    `silent` marker to direct queries only to the guest's `127.0.0.2:53`
    listener. Run the original six-address test request from
    [`run.sh`](../ucode-rpcd/guest-resolve/run.sh) with local `ubus` client
