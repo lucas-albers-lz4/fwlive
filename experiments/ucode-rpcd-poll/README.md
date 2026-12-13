@@ -21,6 +21,44 @@ handler.
   unrelated top-level message, checks millisecond time and ID zero, and
   compares classifier output against the mixed and 2,000-row fixtures.
 
+### Bounded executable adapter (#1503)
+
+Run `test-contract.sh` as described below. It invokes `poll-stdin.uc` with
+a trusted classifier spec and a fixture path as its two arguments. The
+driver supplies a fixed synthetic session and synthetic grants. It never
+connects to ubus and must stay outside the package.
+
+`adapter.uc` exposes `pollOnce(input, trustedSid, checkAccess, openLog, classify, state)`.
+The host contract processes one EOF-delimited request per invocation.
+
+1. Read at most 16 KiB plus one overflow byte from stdin before decoding
+   the request. This provisional budget matches the native DNS lab. Reject
+   oversized, malformed and non-object inputs with `poll_invalid_request`.
+2. Check both read grants against the caller's trusted session. A body
+   `ubus_rpc_session` cannot supply or override that session. Only the
+   requested line count influences the plan.
+3. After authorization, call `openLog(plan)` once. Its caller owns the
+   stream and should request `plan.lines` rows. Limit the serialized log
+   stream to 4 MiB before JSON decode using the same one-byte overflow
+   check. Reject bad reads and invalid batches with `poll_read_failed`.
+4. Project the full sample and apply the guest's 64 KiB serialized payload
+   budget including summaries and adaptive metadata. The driver emits that
+   JSON without a newline. An oversized result returns `poll_reply_too_large`.
+   All errors carry an empty log and omit the successful sample count.
+
+The tests cover all three exact limits and one byte over, same-session
+authorization, short reads, a conflicting body session, hot state and
+failed batches. The driver starts without state. For an executable
+integration, a shared owner must supply the snapshot, retain the plan
+passed to `openLog` and apply successful timing feedback against the latest
+state. Failed reads and rejected replies must leave recovery unchanged.
+
+The byte checks govern the two supplied streams. They do not bound a
+previously decoded ubus message, peak memory, read duration or the outer
+RPC envelope. Trusted session provenance, live transport limits, admission,
+cancellation, legacy sources and package tests remain separate work.
+The provisional errors need comparison with the public RPC contract.
+
 ### Bounded classifier seam
 
 The lab policy rejects an entire batch if any row is malformed, including a
