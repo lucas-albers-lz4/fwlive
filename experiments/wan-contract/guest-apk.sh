@@ -28,6 +28,16 @@ installed() {
 	apk --no-network --repositories-file /dev/null list --installed "$package" | grep -q "^$package-0[.]1[.]61-r$1 "
 	if [ "$1" = 2 ]; then [ -s "$worker" ]; else [ ! -e "$worker" ]; fi
 }
+check_action() {
+	if [ "$2" = Reinstalling ]; then
+		# apk-tools has reported both forms for same-version reinstall.
+		version="0.1.61-r$1"
+		grep -Fq -e ") Reinstalling $package ($version)" \
+			-e ") Replacing $package ($version -> $version)" transaction
+	else
+		grep -Fq ") $2 $package (" transaction
+	fi
+}
 install_revision() {
 	echo "Installing r$1"
 	apk --no-network --repositories-file /dev/null add --allow-untrusted --force-reinstall "$artifacts/$package-0.1.61-r$1.apk" >transaction 2>&1 || {
@@ -35,7 +45,7 @@ install_revision() {
 		return 1
 	}
 	cat transaction
-	grep -Fq ") $2 $package (" transaction
+	check_action "$1" "$2"
 	installed "$1"
 	/etc/init.d/rpcd restart
 	for _ in 1 2 3 4 5; do
@@ -115,6 +125,10 @@ remove_enabled 1
 install_revision 2 Installing
 expect_mask 2 false
 enable_logging
+# A pending delta alone could block a mistaken restore. Repeat without it.
+save_enabled
+install_revision 2 Reinstalling
+preserved clean-reinstall
 remove_enabled 2
 # Each removal hook must also understand the other version's marker.
 install_revision 1 Installing

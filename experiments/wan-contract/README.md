@@ -97,6 +97,10 @@ Upgrade to r2, reinstall r2 and downgrade to r1 must preserve the committed
 file, staged changes, marker and generation byte for byte. Each transition
 checks the APK action, installed version, status worker presence and live
 logging status. Only the fixture edit is reverted before removal.
+A separate r2 reinstall with no staged changes verifies preservation even
+when a pending edit cannot block restoration. The Q35 runs printed
+`Reinstalling`. The harness also accepts the [older APK output](../../docs/evidence/issue-389-2026-09-20.md)
+`Replacing` when the old and new versions both match the requested revision.
 
 Removal must restore the original firewall UCI export, leave no pending
 edits and retire the marker. Four removals cover both revisions restoring
@@ -144,9 +148,10 @@ The opkg version transition still needs a separate guest.
 For a future direct writer, repeat the installed tests with that writer.
 Respect the isolated UCI and state paths. The race hooks currently intercept
 the shell writer's identity read, `uci set` and `flock -n 9` calls. An adapter using direct
-libuci will need equivalent hooks at those boundaries. Longer lock waits,
-stress under independent clients and actual package installation, upgrade,
-downgrade and removal remain open under #1505.
+libuci will need equivalent hooks at those boundaries. The remaining #1505 checks
+include longer lock waits, sustained concurrent load, opkg transitions
+and lifecycle coverage for a future direct writer. The APK results above
+cover the current shell writer on OpenWrt 25.12.5.
 
 ## Timed lock contention (#1505)
 
