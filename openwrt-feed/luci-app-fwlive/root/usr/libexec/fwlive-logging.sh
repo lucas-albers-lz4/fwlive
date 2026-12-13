@@ -438,7 +438,7 @@ find_wan_zone_section_state() {
 	WAN_ZONE_FOUND=''
 	WAN_ZONE_FOUND_NAME=''
 	WAN_ZONE_SELECTION_FAST=0
-	_firewall_show=$(uci -q show firewall 2>/dev/null || true)
+	_firewall_show=$(uci -q show firewall 2>/dev/null) || _firewall_show=''
 	if wan_log_scan_firewall "$_firewall_show"; then
 		_scan_stale=0
 		while IFS='|' read -r zone _name _network || [ -n "$zone" ]; do
@@ -479,7 +479,7 @@ EOF
 		# The ordinal or its bindings changed since the snapshot. Start the
 		# original per-option lookup from a fresh enumeration.
 		WAN_ZONE_DIAGNOSTIC_JSON=''
-		_firewall_show=$(uci -q show firewall 2>/dev/null || true)
+		_firewall_show=$(uci -q show firewall 2>/dev/null) || _firewall_show=''
 	fi
 	_zones=$(printf '%s\n' "$_firewall_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
@@ -2230,9 +2230,15 @@ wan_log_toggle_preamble() {
 	else
 		# Pin Disable before waiting. A new WAN can take the old ordinal
 		# and name while changing the network or device bindings.
+		# Bracket capture with the original selection snapshot, including
+		# when the bounded per-option fallback selected the zone. Any
+		# intervening edit makes that selection ambiguous. The log mask
+		# used to compute the target is still read under the lock.
 		_disable_selected_name="$WAN_ZONE_FOUND_NAME"
-		if ! wan_log_operation_capture "$zone" \
-			|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ]; then
+		if [ -z "$_firewall_show" ] || ! wan_log_operation_capture "$zone" \
+			|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ] \
+			|| ! _disable_after=$(uci -q show firewall 2>/dev/null) \
+			|| [ "$_disable_after" != "$_firewall_show" ]; then
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 1
 		fi
