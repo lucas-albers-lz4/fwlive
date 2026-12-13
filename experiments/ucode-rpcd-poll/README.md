@@ -600,16 +600,16 @@ installed owner.
 The collector gives its immediate child an inherited, unlinked
 temporary file and a BusyBox ash file-size limit of 4 MiB plus one
 512-byte block. The extra block distinguishes overflow from a valid
-4 MiB reply. `system()` supervises the fixed source command for up to
-5.5 seconds and returns its exit status. The collector only publishes a
+4 MiB reply. `system()` supervises the fixed source command with a
+configured 5.5-second timeout and returns its exit status. The collector only publishes a
 size-checked successful reply. The installed modern caller accepts
 status 0. The host contract also exercises status 3 when explicitly
 permitted for the legacy file worker. A separately supervised BusyBox
-`cat` publishes the spool with a one-second deadline. A caller discards
+`cat` publishes the spool with a configured one-second timeout. A caller discards
 its capture if publication fails, including after a partial pipe write.
 
 Host tests check exact-cap and one-byte-over replies, ignored file-write
-errors, signal exits, status 3, EOF before exit, stalled direct sources,
+errors, signal exits, status 3, stdout closure before exit, stalled direct sources,
 and a blocked output consumer. The 25.12.5 overlay matched the stock
 JSON byte for byte on these windows.
 
@@ -643,6 +643,10 @@ reply. The kernel file-size limit is per local producer, and the
 unlinked file is released with its descriptors. Upstream frame
 allocation, concurrent memory cost, whole-request deadline and
 cancellation across owner loss remain separate package checks.
+An inert host producer survived forced exit of its collector. The
+fixture terminated that owned process afterward. Package activation
+needs a supervisor that handles owner loss, along with target-specific
+timeout and resource checks.
 
 A native libubus callback could check the data blob before JSON
 formatting. The receive path already materializes the transport frame,
