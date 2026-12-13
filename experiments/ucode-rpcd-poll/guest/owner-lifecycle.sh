@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Installed-reply owner-loss check. Run from the staged bundle on a private Q35 guest.
 set -eu
-[ "${1:-}" = --disposable-qemu ]
+case "$#:${1:-}:${2:-}" in
+	1:--disposable-qemu:) expect_unguarded=0 ;;
+	2:--disposable-qemu:--expect-unguarded) expect_unguarded=1 ;;
+	*) exit 1 ;;
+esac
 [ "$(id -u)" = 0 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
@@ -35,7 +39,8 @@ log_pid=''
 log_start=''
 watchdog=''
 client=''
-owner_start=''
+chain_pinned=0
+stop_issued=0
 owns_adaptive=0
 
 # /proc stat's comm can contain spaces; remove both leading fields first.
@@ -48,6 +53,39 @@ proc_ppid() { proc_fields "$1" | awk 'NF >= 20 { print $2 }'; }
 proc_state() { proc_fields "$1" | awk 'NF >= 20 { print $1 }'; }
 same_pid() {
 	[ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]
+}
+ticks() { awk '{printf "%.0f\n", $1 * 100}' /proc/uptime; }
+any_worker_alive() {
+	same_pid "$owner" "$owner_start" || same_pid "$collector" "$collector_start" ||
+		same_pid "$leaf" "$leaf_start"
+}
+rpcd_stopped() {
+	! same_pid "$daemon" "$daemon_start" && [ -z "$(pidof rpcd || :)" ]
+}
+wait_worker_exit() {
+	wait_start=$(ticks)
+	while any_worker_alive; do
+		[ "$(( $(ticks) - wait_start ))" -lt "$1" ] || return 1
+		ucode -e 'sleep(20)'
+	done
+}
+signal_worker() {
+	if ! same_pid "$1" "$2"; then return 0; fi
+	rpcd_stopped || return 1
+	[ "$(readlink "/proc/$1/exe" 2>/dev/null)" = "$3" ] || return 1
+	same_pid "$1" "$2" || return 0
+	kill "-$4" "$1" 2>/dev/null || ! same_pid "$1" "$2"
+}
+stop_workers() {
+	[ "$chain_pinned" -eq 1 ] && [ "$stop_issued" -eq 1 ] && rpcd_stopped || return 1
+	for signal in TERM KILL; do
+		# Stop the owner first so it cannot act on a deliberately interrupted child.
+		signal_worker "$owner" "$owner_start" "$shell_exe" "$signal" || :
+		signal_worker "$collector" "$collector_start" "$ucode_exe" "$signal" || :
+		signal_worker "$leaf" "$leaf_start" "$ubus_exe" "$signal" || :
+		if wait_worker_exit 40; then return 0; fi
+	done
+	return 1
 }
 
 logd_state() {
@@ -70,20 +108,14 @@ cleanup() {
 	trap - EXIT
 	trap '' HUP INT TERM
 	restored=0
+	if [ "$chain_pinned" -eq 1 ] && [ "$stop_issued" -eq 1 ] &&
+		rpcd_stopped && any_worker_alive; then
+		stop_workers || restored=1
+	fi
 	resume_logd || restored=1
 	if [ -n "$watchdog" ]; then wait "$watchdog" || restored=1; fi
 	if [ -n "$client" ]; then wait "$client" || :; fi
-	if [ -n "$owner_start" ]; then
-		wait_start=$(ticks)
-		while same_pid "$owner" "$owner_start" || same_pid "$collector" "$collector_start" ||
-			same_pid "$leaf" "$leaf_start"; do
-			if [ "$(( $(ticks) - wait_start ))" -ge 600 ]; then
-				restored=1
-				break
-			fi
-			sleep 1
-		done
-	fi
+	if [ "$chain_pinned" -eq 1 ]; then wait_worker_exit 600 || restored=1; fi
 	if [ "$restore_rpcd" -eq 1 ]; then
 		uci revert rpcd || restored=1
 		cp -p "$work/original" /etc/config/rpcd || restored=1
@@ -197,7 +229,6 @@ case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
 watchdog=$!
 case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
 kill -STOP "$log_pid"
-ticks() { awk '{printf "%.0f\n", $1 * 100}' /proc/uptime; }
 pause_started=$(ticks)
 until [ "$(logd_state)" = T ]; do
 	[ "$(( $(ticks) - pause_started ))" -lt 100 ]
@@ -263,27 +294,57 @@ done
 same_pid "$leaf" "$leaf_start"
 same_pid "$collector" "$collector_start"
 same_pid "$owner" "$owner_start"
+[ "$(proc_ppid "$leaf")" = "$collector" ]
+[ "$(proc_ppid "$collector")" = "$owner" ]
+[ "$(proc_ppid "$owner")" = "$daemon" ]
+same_pid "$daemon" "$daemon_start"
 [ "$(logd_state)" = T ]
+chain_pinned=1
 printf 'PASS live PPID chain rpcd=%s@%s owner=%s@%s collector=%s@%s ubus=%s@%s\n' \
 	"$daemon" "$daemon_start" "$owner" "$owner_start" "$collector" "$collector_start" "$leaf" "$leaf_start"
 stop=$(ticks)
 [ "$(( stop - launch ))" -lt 100 ]
+stop_issued=1
 /etc/init.d/rpcd stop
-while same_pid "$daemon" "$daemon_start" || same_pid "$owner" "$owner_start" ||
-	same_pid "$collector" "$collector_start" || same_pid "$leaf" "$leaf_start"; do
-	if [ "$(( $(ticks) - stop ))" -ge 200 ]; then
-		printf 'Old chain remained after rpcd stop: rpcd=%s owner=%s collector=%s ubus=%s\n' \
-			"$(proc_state "$daemon")" "$(proc_state "$owner")" \
-			"$(proc_state "$collector")" "$(proc_state "$leaf")" >&2
-		exit 1
-	fi
+until rpcd_stopped; do
+	[ "$(( $(ticks) - stop ))" -lt 200 ]
 	ucode -e 'sleep(20)'
 done
-gone=$(ticks)
-[ "$(( gone - stop ))" -lt 200 ]
-[ "$(logd_state)" = T ]
-printf 'PASS old rpcd and worker tree gone by %s cs after rpcd stop, %s cs after request, original logd still paused\n' \
-	"$((gone - stop))" "$((gone - launch))"
+if [ "$expect_unguarded" -eq 1 ]; then
+	daemon_gone=$(ticks)
+	while :; do
+		rpcd_stopped
+		[ "$(logd_state)" = T ]
+		for pinned in "$owner:$owner_start" "$collector:$collector_start" "$leaf:$leaf_start"; do
+			pid=${pinned%%:*}
+			same_pid "$pid" "${pinned#*:}"
+			case "$(proc_state "$pid")" in R|S|D) ;; *) exit 1 ;; esac
+		done
+		[ "$(proc_ppid "$collector")" = "$owner" ]
+		[ "$(proc_ppid "$leaf")" = "$collector" ]
+		observed=$(ticks)
+		if [ "$((observed - daemon_gone))" -ge 200 ]; then break; fi
+		ucode -e 'sleep(20)'
+	done
+	printf 'PASS unguarded control: all three pinned workers remained live for %s cs after observing rpcd exit, original logd still paused\n' \
+		"$((observed - daemon_gone))"
+	stop_workers
+	echo 'PASS pinned unguarded workers gone before resuming original logd'
+else
+	while any_worker_alive; do
+		if [ "$(( $(ticks) - stop ))" -ge 200 ]; then
+			printf 'Old worker chain remained after rpcd stop: owner=%s collector=%s ubus=%s\n' \
+				"$(proc_state "$owner")" "$(proc_state "$collector")" "$(proc_state "$leaf")" >&2
+			exit 1
+		fi
+		ucode -e 'sleep(20)'
+	done
+	gone=$(ticks)
+	[ "$(( gone - stop ))" -lt 200 ]
+	[ "$(logd_state)" = T ]
+	printf 'PASS old rpcd and worker tree gone by %s cs after rpcd stop, %s cs after request, original logd still paused\n' \
+		"$((gone - stop))" "$((gone - launch))"
+fi
 
 resume_logd
 wait "$watchdog"

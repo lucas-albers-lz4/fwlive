@@ -51,8 +51,13 @@ static int guard_parent(pid_t expected)
 {
 	// expected is supplied by the owner before fork, not discovered after a
 	// possible reparenting. The second check closes the setup race.
-	return expected > 1 && getppid() == expected &&
-		prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && getppid() == expected;
+	if (expected <= 1 || getppid() != expected)
+		return 0;
+#ifndef FWLIVE_LAB_OWNER_CONTROL
+	if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0)
+		return 0;
+#endif
+	return getppid() == expected;
 }
 
 int main(int argc, char **argv)

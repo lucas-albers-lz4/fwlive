@@ -666,7 +666,7 @@ It also guards the direct publisher. The installed session and source
 authorization checks still precede the collector. [Linux parent-death
 signal semantics](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)
 
-Build the launcher with the pinned 25.12.5 x86/64 SDK and mount the
+Build both launchers with the pinned 25.12.5 x86/64 SDK and mount the
 `owner/` directory at `/src` and an output directory at `/out`.
 
 ```sh
@@ -676,13 +676,25 @@ docker run --rm --network=none --entrypoint /bin/sh \
   /src/build.sh
 ```
 
-Stage the lab bundle and launcher on an isolated, disposable 25.12.5
+Stage the lab bundle and both launchers on an isolated, disposable 25.12.5
 x86/64 Q35 guest with the v0.1.61-r2 APK. From the extracted
-`/tmp/fw1502` bundle run
-`sh owner-overlay.sh --disposable-qemu /path/to/guard`. The runner
-checks the stock method signatures and logging status, exercises the
-existing five-role poll fixture, and then performs the stop and
-recovery check over loopback HTTP.
+`/tmp/fw1502` bundle run the matched comparison.
+
+```sh
+sh owner-pair.sh --disposable-qemu /path/to/guard /path/to/guard-control
+```
+
+The paired runner uses the same lifecycle fixture for both builds and
+requires the original package, configuration and six signatures to be
+restored after each run. Each run checks logging status, the five stock
+roles and recovery over loopback HTTP. The control build skips parent-signal
+arming and retains the expected-parent checks. Its lifecycle assertion
+requires all three tracked poll processes to survive for two seconds after
+the old rpcd is gone while the original logd is still paused. The guarded
+build requires all three to be gone within that window.
+
+To run the guarded check alone, use
+`sh owner-overlay.sh --disposable-qemu /path/to/guard`.
 
 The fixture paused the guest's logd and observed the old rpcd, poll
 owner, collector and ubus client in the same request's parent chain.
