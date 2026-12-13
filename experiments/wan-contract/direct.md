@@ -72,7 +72,10 @@ defaults, a rule named `wan`, forwarding, a `wan60` near miss, an implicit
 named WAN, mixed named and anonymous zones, scalar and list networks,
 and a renamed `wan6` candidate before a later zone named `wan`. The first
 candidate needs a unique effective name. An unnamed anonymous candidate
-or a duplicate selected name stops the request. If there is no candidate
+or a duplicate selected name stops the request. The shell returns
+`baseline_snapshot_failed` on Enable for those two layouts and the lab
+returns `unsupported_fixture`. Both leave the file, staging, marker,
+generation and reload count unchanged. If there is no candidate
 the lab returns `unsupported_fixture` and the shell reports `no_wan_zone`.
 
 ## Identity across reorders
@@ -87,7 +90,9 @@ position and non-log fields. A generated UCI ID can refer to the LAN
 after a reorder. Both set and delete tests swap zones with equal masks
 after saving a private delta and check the reordered file byte for byte.
 During an unlocked reload, a reorder or a changed WAN input policy blocks
-compensation. The same applies when a different zone becomes the first
+compensation. Even a named WAN moving to a different position blocks
+rollback during reload. A new operation can use that same named WAN at
+its new position. The same refusal applies when a different zone becomes the first
 match without changing the original WAN. A raced restore retains the marker for a fresh operation.
 
 ## Lock, reload and restore
@@ -100,7 +105,7 @@ for every toggle and every restore with a marker, even when the mask
 is unchanged. A later failure may therefore leave an advanced counter or a saved marker.
 
 Enable saves the original off value verbatim. An empty marker field means
-the option was absent. Explicit `0` and padded values such as `08` survive
+the option was absent. Explicit `0` and padded values such as `00` and `08` survive
 restore and failed-toggle rollback. Rebuilding a lost marker on an enabled
 zone clears bit zero to derive its baseline. Disable deletes the option
 when clearing the last set bit. An already-off mask keeps its spelling.
@@ -115,7 +120,7 @@ configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 53 lifecycle cases, a state-file suite and 21 overlap
+The host run passed 56 lifecycle cases, a state-file suite and 22 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed

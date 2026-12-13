@@ -53,6 +53,10 @@ overlap() (
 			native set "firewall.local.log=$initial"
 			native commit firewall
 			if [ "$first" = restore ]; then older_reply='.error == "restore_raced"'; fi ;;
+		named-reorder)
+			native reorder firewall.local=0
+			native commit firewall
+			[ "$(native get 'firewall.@zone[1].name')" = wan ] || fail 'named WAN did not move' ;;
 		anon-reorder|restore-anon-reorder)
 			native reorder 'firewall.@zone[1]=0'
 			native commit firewall
@@ -115,6 +119,6 @@ overlap() (
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
 	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask spelling identity busy \
-	anon-reorder restore-anon-reorder anon-edit earlier-match restore-earlier-match; do
+	named-reorder anon-reorder restore-anon-reorder anon-edit earlier-match restore-earlier-match; do
 	overlap "$event"
 done
