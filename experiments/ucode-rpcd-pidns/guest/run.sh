@@ -53,6 +53,6 @@ ubus list fw1500 | grep -qx fw1500
 cmp direct.json supervised.json
 ubus -t 7 call fw1500 rules >rpc.json
 ucode ./rules-check.uc direct.json rpc.json
-for mode in pair-timeout restart client-timeout rpcd-timeout; do
+for mode in rules-timeout rules-restart pair-timeout restart client-timeout rpcd-timeout; do
 	./check.sh "$mode"
 done
