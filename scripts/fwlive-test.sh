@@ -182,6 +182,10 @@ if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	busybox sh experiments/wan-contract/native.sh --disable-reorder
 	dash experiments/wan-contract/native.sh --prerm
 	busybox sh experiments/wan-contract/native.sh --prerm
+	dash experiments/wan-contract/native.sh --lock-wait
+	busybox sh experiments/wan-contract/native.sh --lock-wait
+	dash experiments/wan-contract/native.sh --concurrent
+	busybox sh experiments/wan-contract/native.sh --concurrent
 	dash tests/fwlive-logging-native-budget.test.sh
 	dash tests/fwlive-logging-native-budget.test.sh empty
 	dash tests/fwlive-logging-native-budget.test.sh quoted
