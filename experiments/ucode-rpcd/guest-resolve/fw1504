@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Local-only object in the disposable guest. No HTTP ACL is installed.
+set -eu
+case "${1:-}" in
+	list) echo '{"resolve":{"addresses":[]}}'; exit 0 ;;
+	call) [ "${2:-}" = resolve ] || exit 1 ;;
+	*) exit 1 ;;
+esac
+cd /tmp/fw1504
+exec 9>first
+if ! flock -n 9; then
+	exec 9>second
+	flock -n 9 || { echo '{"busy":true}'; exit 0; }
+fi
+exec ./reader

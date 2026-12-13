@@ -12,7 +12,7 @@ centisecond clock callback for tests.
 
 Run `ucode experiments/ucode-rpcd/resolve-stdin.uc` with one JSON request
 terminated by EOF. The optional `--hot` switch supplies the lab load state.
-There is no rpcd registration. The input reader requests at most 16 KiB plus
+The CLI has no registration of its own. The [guest experiment](guest-resolve/README.md) runs it behind a temporary local method. The input reader requests at most 16 KiB plus
 one overflow byte. The worker rejects arrays over 128 entries or string
 tokens over 128 bytes before starting any lookup, including duplicates.
 These are proposed lab limits. Missing resolver and hot state keep precedence
@@ -40,10 +40,9 @@ returned `invalid_input`. A silent UDP listener on 127.0.0.2 port 53 counted
 zero queries for hot state and five for six distinct addresses in 5.01 s
 of guest uptime. The latter returned five empty names and `truncated`.
 
-These timings characterize resolver behavior on this guest. An outer
-deadline for a stalled input stream or worker, cancellation during rpcd
-restart, installed adaptive state, dependency cost and production package
-tests are still required. The lab CLI waits for EOF on short requests.
+These timings characterize the standalone CLI. The separate guest fixture
+checks blocked input and rpcd restart under supervision. Installed adaptive
+state, dependency cost and production package tests remain open. The lab CLI waits for EOF on short requests.
 
 Run the paired worker and shell checks on Linux with Node.js, BusyBox, and the
 matched host jshn binary and shell library for 25.12. The repository helper

@@ -38,8 +38,15 @@ function ptr(address, timeout) {
 	let owner = reverse_owner(address);
 	if (!owner)
 		return null;
-	let result = dns.query(owner, { type: ['PTR'], retries: 1, timeout });
-	let name = result?.[owner]?.PTR?.[0];
+	const options = { type: ['PTR'], retries: 1, timeout };
+	// Fixed silent listener in the disposable guest. Never read from the request.
+	if (index(ARGV, '--lab-sink') >= 0)
+		options.nameserver = ['127.0.0.2'];
+	let result = dns.query(owner, options);
+	const records = result?.[owner]?.PTR;
+	if (type(records) != 'array')
+		return null;
+	let name = records[0];
 	return type(name) == 'string' ? 'name = ' + name : null;
 }
 

@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Reader argv is fixed. Only the local fixture controls these test modes.
+set -eu
+cd /tmp/fw1504
+set --
+if [ -f hot ]; then set -- --hot; fi
+if [ -f silent ]; then set -- "$@" --lab-sink; fi
+exec /usr/bin/ucode -S ./resolve-stdin.uc "$@"
