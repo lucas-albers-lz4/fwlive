@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+
+// Disposable named fixture only. No rpcd method, system UCI or real reload.
+import { checkFixture, inspectFixture, toggleFixture } from './direct.uc';
+import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+
+function begin(dir, action) {
+	let baseline = readBaseline(dir);
+	if (action == 'restore' && baseline === null)
+		return { changed: false };
+
+	const view = inspectFixture(dir);
+	if (view.error)
+		return view;
+	const previous = view.previous;
+	const off = previous & ~1;
+	const target = action == 'enable' ? (off | 1) : off;
+	const changed = previous != target;
+	// Restore never replays old operator bits. Explicit Disable intentionally
+	// clears just bit zero even when an operator has changed the other bits.
+	if (action == 'restore' && off != baseline)
+		return { error: 'baseline_value_mismatch' };
+	if (action == 'enable' && changed && baseline !== null && baseline != off)
+		return { error: 'baseline_value_mismatch' };
+
+	// Even a restore retry without a UCI write supersedes older intent.
+	const generation = bumpGeneration(dir);
+	if (action == 'enable' && baseline === null) {
+		saveBaseline(dir, off);
+		baseline = off;
+	}
+	if (changed) {
+		const result = toggleFixture(dir, action == 'enable', null, previous);
+		if (result.error)
+			return result;
+	}
+	if (!changed && (action == 'enable' || baseline === null))
+		return { changed: false };
+
+	return { changed, generation, previous, target, baseline, reload: true };
+}
+
+function stillOwned(dir, plan) {
+	// A shell restore can retire the marker without changing generation.
+	if (readGeneration(dir) !== plan.generation || readBaseline(dir) !== plan.baseline)
+		return false;
+	const view = inspectFixture(dir);
+	return !view.error && view.previous === plan.target;
+}
+
+function compensate(dir, plan) {
+	if (!stillOwned(dir, plan))
+		return false;
+	bumpGeneration(dir);
+	const reverted = toggleFixture(dir, !!(plan.previous & 1), null, plan.target);
+	return reverted.changed === true;
+}
+
+function finish(dir, action, plan, succeeded) {
+	if (!succeeded) {
+		// A failed uninstall reload leaves the restored mask committed. The
+		// marker is the retry record even when there is no more UCI work.
+		let rolledBack = false;
+		if (action != 'restore' && plan.changed) {
+			try {
+				rolledBack = withLock(dir, () => compensate(dir, plan)) === true;
+			} catch (e) {
+				// A failed recovery must not turn a reload failure into success.
+				rolledBack = false;
+			}
+		}
+		return { error: 'firewall_reload_failed', rolledBack };
+	}
+	if (action == 'enable' || plan.baseline === null)
+		return { changed: plan.changed };
+
+	return withLock(dir, function() {
+		if (!stillOwned(dir, plan)) {
+			// A newer toggle owns its own baseline. An older uninstall
+			// must not claim the marker has been retired.
+			if (action == 'restore')
+				return { error: 'restore_raced' };
+			return { changed: plan.changed, retained: readBaseline(dir) !== null };
+		}
+		dropBaseline(dir, plan.baseline);
+		return { changed: plan.changed };
+	});
+}
+
+export function transactFixture(dir, action, reload) {
+	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
+	checkFixture(dir);
+	try {
+		const plan = withLock(dir, () => begin(dir, action));
+		if (!plan.reload)
+			return plan;
+		// Never hold a UCI cursor or the transaction lock across reload.
+		const succeeded = reload() === true;
+		return finish(dir, action, plan, succeeded);
+	} catch (e) {
+		return { error: 'state_failed' };
+	}
+};

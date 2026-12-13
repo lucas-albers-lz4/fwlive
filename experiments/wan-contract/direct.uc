@@ -6,7 +6,7 @@
 import { lstat, readfile } from 'fs';
 import { cursor } from 'uci';
 
-function checkFixture(dir) {
+export function checkFixture(dir) {
 	assert(type(dir) == 'string' && match(dir, /^\/tmp\/fw1505\.[a-zA-Z0-9]{8}$/), 'expected generated fixture');
 	for (let suffix in ['', '/config', '/overrides', '/delta', '/writer']) {
 		const info = lstat(dir + suffix);
@@ -22,7 +22,7 @@ function checkFixture(dir) {
 		const info = lstat(dir + suffix);
 		assert(!info || (info.type == 'file' && info.nlink == 1), 'unexpected delta path');
 	}
-}
+};
 
 function load(dir, savedir) {
 	checkFixture(dir);
@@ -58,9 +58,9 @@ function configBytes(dir) {
 	return raw;
 }
 
-// afterStage is a synchronous test callback. It receives no cursor or path.
-export function toggleFixture(dir, enable, afterStage) {
-	assert(type(enable) == 'bool', 'expected boolean toggle');
+// No cursor escapes this synchronous transaction. Lifecycle callers
+// re-read the fixture under the lock after an unlocked reload.
+export function inspectFixture(dir) {
 	const observer = load(dir, '/delta');
 	if (pending(dir, observer))
 		return { error: 'firewall_changes_pending' };
@@ -73,6 +73,18 @@ export function toggleFixture(dir, enable, afterStage) {
 	if (lstat(dir + '/writer/firewall')?.size || type(initial) != 'object' || length(keys(initial)))
 		return { error: 'writer_not_empty' };
 	if (mask(writer) !== previous)
+		return { error: 'wan_zone_identity_changed' };
+	return { previous, original, writer };
+};
+
+// afterStage is a synchronous test callback. It receives no cursor or path.
+export function toggleFixture(dir, enable, afterStage, expectedMask) {
+	assert(type(enable) == 'bool', 'expected boolean toggle');
+	const view = inspectFixture(dir);
+	if (view.error)
+		return view;
+	const previous = view.previous, original = view.original, writer = view.writer;
+	if (expectedMask != null && expectedMask !== previous)
 		return { error: 'wan_zone_identity_changed' };
 	const target = enable ? (previous | 1) : (previous & ~1);
 	if (target == previous)

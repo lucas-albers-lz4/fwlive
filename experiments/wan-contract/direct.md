@@ -2,24 +2,26 @@
 
 This host experiment checks one part of the WAN writer. It sets or clears
 bit zero in the two-zone named fixture from [the WAN contract](README.md).
-It never invokes the shipped helper, reloads a firewall or installs a package.
+The lifecycle suite also sources the shipped helper with private paths and
+a stub reload. Neither suite reloads a firewall or installs a package.
 Keep the shipped shell writer as the sole owner of the live transaction.
 
 ## Run the fixture
 
-Use an isolated host with jq, a native UCI CLI and a matching native ucode
+Use an isolated host with jq, flock, a native UCI CLI and a matching native ucode
 build with the fs and uci modules. If the shared libraries are outside the
 loader's search path, set `LD_LIBRARY_PATH` to their directory.
 
 ```sh
-FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci \
+export FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci \
 UCODE_BIN=/absolute/path/to/ucode \
-UCODE_MODULE_DIR=/absolute/path/to/modules \
+UCODE_MODULE_DIR=/absolute/path/to/modules
 experiments/wan-contract/test-direct.sh
+experiments/wan-contract/test-lifecycle.sh
 ```
 
-The native logging-status lane in `scripts/fwlive-test.sh` runs the same
-fixture under dash and BusyBox sh using its `FWLIVE_NATIVE_UCI` CLI.
+The native logging-status lane in `scripts/fwlive-test.sh` runs both
+fixtures under dash and BusyBox sh using its `FWLIVE_NATIVE_UCI` CLI.
 
 The harness creates a fresh private directory under `/tmp` and deletes it
 on exit. Use only this generated fixture. Some libuci builds retain the
@@ -56,6 +58,38 @@ refusal of unsupported masks, stale writer state and unparsed staging.
 Removing the post-stage pending check or the binding and configuration
 check separately caused the corresponding interleaving test to fail.
 
+## Lock, reload and restore
+
+The lifecycle suite precreates a private lock file. Both writers use
+the same inode, generation counter and six-line V2 marker. The direct
+writer takes one nonblocking lock attempt. It rejects malformed and
+legacy state, including on repeated requests. It reserves a generation
+for every toggle and every restore with a marker, even when the mask
+is unchanged. A later
+failure may therefore leave an advanced counter or a saved marker.
+
+Enable saves the mask with bit zero cleared, including when rebuilding
+a lost marker on an already-enabled zone. Disable clears only bit zero.
+Restore requires the remaining bits to match the saved value. The writer
+releases the lock before calling the reload stub. On a failed toggle
+reload it can reverse a committed change only after reacquiring the lock
+and checking generation, identity, mask, marker and clean staging. This restores
+configuration only. A failed removal reload leaves the off mask and marker
+for retry. Successful cleanup checks ownership again before unlinking
+the matching marker.
+
+The host run passed 12 lifecycle cases, a state-file suite and 15 overlap
+cases per shell. These include restoring in both directions between shell
+and ucode, lock contention and a second client acting while the first
+waits at reload. Removing the generation check let the older failed
+Enable undo a later Disable and Enable. Removing the restore mask check
+allowed restore after an operator edit. Both changes failed the suite.
+An additional regression case caught a failed Disable undoing a later
+already-off restore. A shell restore can retire the marker without
+advancing the generation, so both rollback and successful cleanup check marker
+ownership. If the shell already removed the marker during a successful
+Disable, the older client reports success with no marker retained.
+
 ## Limits
 
 The separate savedirs isolate writes in this fixture. They do not prove
@@ -64,8 +98,7 @@ and package commit are not atomic. The harness controls the order of
 operations and assumes one writer owns the scratch directory. It does
 not simulate all interleavings or an interrupted process.
 
-This is not a drop-in adapter for `native.sh`. General WAN selection,
-anonymous zones, unset masks and deletion, locking and generation tracking,
-marker ownership, reload, compensation, removal and package lifecycle
-remain separate work. No latency or installed-device claim follows from
-this run.
+General WAN selection, anonymous zones, unset masks and deletion still
+need coverage before this can run the full `native.sh` contract. Lock
+retries, real reloads, interrupted writes, package transitions and timing
+on an installed device remain unverified for this writer.
