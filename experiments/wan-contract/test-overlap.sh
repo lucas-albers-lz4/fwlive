@@ -17,7 +17,7 @@ overlap() (
 			;;
 	esac
 	case "$scenario" in
-		disable-enable|restore-*) mode=hold-ok ;;
+		disable-enable|disable-shell-success|restore-*) mode=hold-ok ;;
 	esac
 	invoke "$first" "$mode" >"$dir/older" &
 	older=$!
@@ -41,6 +41,9 @@ overlap() (
 		disable-aba) run true enable; run true disable ;;
 		disable-restore) run false restore ;;
 		disable-shell-restore) shell_action restore ;;
+		disable-shell-success)
+			shell_action restore
+			older_reply='.changed == true and .retained == false and (has("error") | not)' ;;
 		disable-replaced)
 			sed '6s/^2$/4/' "$dir/baseline" >"$dir/other"
 			mv "$dir/other" "$dir/baseline" ;;
@@ -54,7 +57,7 @@ overlap() (
 		restore-replaced)
 			sed '6s/^2$/4/' "$dir/baseline" >"$dir/other"
 			mv "$dir/other" "$dir/baseline"
-			older_reply='.error == "state_failed"' ;;
+			older_reply='.error == "restore_raced"' ;;
 		pending) native set firewall.local.input=REJECT ;;
 		mask) native set firewall.wide.log=6; native commit firewall ;;
 		identity) native set firewall.wide.device=eth8; native commit firewall ;;
@@ -64,7 +67,7 @@ overlap() (
 	cp "$dir/config/firewall" "$dir/committed"
 	cp "$dir/generation" "$dir/latest"
 	case "$scenario" in
-		disable-aba|disable-restore|disable-shell-restore) retired=yes ;;
+		disable-aba|disable-restore|disable-shell-restore|disable-shell-success) retired=yes ;;
 		*) retired=no; cp "$dir/baseline" "$dir/saved" ;;
 	esac
 	native changes firewall >"$dir/changes"
@@ -86,6 +89,6 @@ overlap() (
 	echo "PASS direct overlap $scenario"
 )
 for event in enable-aba disable-aba repeated-enable shell-enable disable-enable restore-enable \
-	disable-restore disable-shell-restore disable-replaced restore-replaced pending mask identity busy; do
+	disable-restore disable-shell-restore disable-shell-success disable-replaced restore-replaced pending mask identity busy; do
 	overlap "$event"
 done

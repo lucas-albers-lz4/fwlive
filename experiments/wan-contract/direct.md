@@ -78,7 +78,7 @@ configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 12 lifecycle cases, a state-file suite and 14 overlap
+The host run passed 12 lifecycle cases, a state-file suite and 15 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed
@@ -86,7 +86,9 @@ Enable undo a later Disable and Enable. Removing the restore mask check
 allowed restore after an operator edit. Both changes failed the suite.
 An additional regression case caught a failed Disable undoing a later
 already-off restore. A shell restore can retire the marker without
-advancing the generation, so rollback checks both.
+advancing the generation, so both rollback and successful cleanup check marker
+ownership. If the shell already removed the marker during a successful
+Disable, the older client reports success with no marker retained.
 
 ## Limits
 

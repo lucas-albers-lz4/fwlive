@@ -42,15 +42,15 @@ function begin(dir, action) {
 }
 
 function stillOwned(dir, plan) {
-	if (readGeneration(dir) !== plan.generation)
+	// A shell restore can retire the marker without changing generation.
+	if (readGeneration(dir) !== plan.generation || readBaseline(dir) !== plan.baseline)
 		return false;
 	const view = inspectFixture(dir);
 	return !view.error && view.previous === plan.target;
 }
 
 function compensate(dir, plan) {
-	// A shell restore can retire the marker without changing generation.
-	if (!stillOwned(dir, plan) || readBaseline(dir) !== plan.baseline)
+	if (!stillOwned(dir, plan))
 		return false;
 	bumpGeneration(dir);
 	const reverted = toggleFixture(dir, !!(plan.previous & 1), null, plan.target);
@@ -81,7 +81,7 @@ function finish(dir, action, plan, succeeded) {
 			// must not claim the marker has been retired.
 			if (action == 'restore')
 				return { error: 'restore_raced' };
-			return { changed: plan.changed, retained: true };
+			return { changed: plan.changed, retained: readBaseline(dir) !== null };
 		}
 		dropBaseline(dir, plan.baseline);
 		return { changed: plan.changed };
