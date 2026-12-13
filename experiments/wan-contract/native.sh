@@ -58,6 +58,12 @@ setup_enabled() {
 	rm -f "$WORK/reloads"
 }
 
+if [ "$#" -eq 1 ] && [ "$1" = --prerm ]; then
+	# shellcheck source=experiments/wan-contract/prerm.sh
+	. "$ROOT/experiments/wan-contract/prerm.sh"
+	exit 0
+fi
+
 [ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = --disable-reorder ]; } || exit 2
 
 # Isolate the hooks in a subshell. A second administrator commits the
