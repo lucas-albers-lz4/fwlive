@@ -93,15 +93,18 @@ const MAX_BYTES = 4 * 1024 * 1024;
 
 // Read one byte beyond the budget to distinguish exact-cap input from a
 // stream with more data. Never parse or retain an over-limit response.
-export function read_poll_bytes(stream) {
+export function read_poll_bytes(stream, limit) {
+	limit = limit ?? MAX_BYTES;
+	if (type(limit) != 'int' || limit < 1 || limit > MAX_BYTES)
+		return null;
 	const chunks = [];
 	let bytes = 0;
 	try {
 		while (true) {
-			const part = stream.read(min(4096, MAX_BYTES - bytes + 1));
+			const part = stream.read(min(4096, limit - bytes + 1));
 			if (part === '')
 				return join('', chunks);
-			if (type(part) != 'string' || length(part) > MAX_BYTES - bytes)
+			if (type(part) != 'string' || length(part) > limit - bytes)
 				return null;
 			bytes += length(part);
 			push(chunks, part);

@@ -20,6 +20,36 @@ sh "$here/guest/bundle.sh" | tar -xOf - spec.json > "$work/spec.json"
 "${ucode[@]}" -S "$here/test-dispatch.uc"
 "${ucode[@]}" -S "$here/test-feedback.uc"
 "${ucode[@]}" -S "$here/test-render.uc" "$work/spec.json"
+"${ucode[@]}" -S "$here/test-adapter.uc" "$work/spec.json"
+adapter=( "${ucode[@]}" -S "$here/poll-stdin.uc" "$work/spec.json" "$work/log.json" )
+request='{"addresses":["1"]}'
+# Both streams carry valid JSON at the limit and valid JSON plus one space.
+printf '%4194294s%s' '' '{"log":[]}' > "$work/log.json"
+printf '%16384s' "$request" | "${adapter[@]}" | jq -e '.messages_received == 0 and .effective_limit == 1' >/dev/null
+printf '%16384s ' "$request" | "${adapter[@]}" | jq -e '. == {error:"poll_invalid_request",log:[]}' >/dev/null
+printf ' ' >> "$work/log.json"
+printf '%s' "$request" | "${adapter[@]}" | jq -e '. == {error:"poll_read_failed",log:[]}' >/dev/null
+printf '%s' '{"log":[{"msg":"a"},{"msg":"b"}]}' > "$work/log.json"
+printf '%s' "$request" | "${adapter[@]}" | jq -e '. == {error:"poll_read_failed",log:[]}' >/dev/null
+
+# Fill the serialized payload to its exact cap, including the adaptive fields.
+printf '%s' '{}' > "$work/request.json"
+padded_batch() {
+	jq -cn --argjson pad "$1" '
+		"fw4: DROP IN=wan SRC=192.0.2.1 DST=198.51.100.2 PROTO=TCP " as $packet |
+		{log: ([range(34) | {msg: ($packet + ("\"" * 915))}] + [{msg: ($packet + ("x" * $pad))}])}
+	' > "$work/log.json"
+}
+padded_batch 0
+room=$((65536 - $("${adapter[@]}" < "$work/request.json" | wc -c)))
+(( room > 0 && room < 960 ))
+padded_batch "$room"
+"${adapter[@]}" < "$work/request.json" > "$work/payload"
+test "$(wc -c < "$work/payload")" -eq 65536
+jq -e '.messages_received == 35 and (.log | length) == 35' "$work/payload" >/dev/null
+padded_batch "$((room + 1))"
+"${adapter[@]}" < "$work/request.json" | jq -e '. == {error:"poll_reply_too_large",log:[]}' >/dev/null
+printf '%s\n' 'PASS executable poll request, log stream and serialized reply boundaries'
 
 # Guest fetch durations use centiseconds. Exercise a second boundary
 # and ensure an invalid timestamp cannot appear as a fast sample.
