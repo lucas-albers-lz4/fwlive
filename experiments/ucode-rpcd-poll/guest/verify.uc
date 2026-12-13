@@ -37,6 +37,18 @@ if (ARGV[1] == 'installed-filter') {
 	exit(0);
 }
 
+if (ARGV[1] == 'installed-feedback') {
+	assert(type(input?.duration_ms) == 'int' && input.duration_ms >= 0 &&
+	       type(input.limit) == 'int' && input.limit >= 1 && input.limit <= 2000 &&
+	       index(['cold', 'cool', 'warm', 'hot'], input.bucket) >= 0 &&
+	       input.warm_halved === (input.bucket == 'warm' ? 1 : 0) &&
+	       input.shed === (input.bucket == 'hot' ? 1 : 0) &&
+	       input.completed_cs === 1 && type(input.recovery_limit) == 'int' &&
+	       input.recovery_limit > 0 && input.recovery_limit <= 2000,
+	       'poll did not publish valid adaptive feedback');
+	exit(0);
+}
+
 if (ARGV[1] == 'installed-poll') {
 	if (role == 'both') {
 		const reply = input[0], baseline = input[1];

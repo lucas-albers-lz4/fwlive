@@ -551,7 +551,7 @@ and checks that the native filter receives those exact bytes.
 The comparison checks the compact filter reply against the installed
 shell filter on the captured input. A separate check compares the full
 HTTP replies, including the hot-plan metadata. Each authorized call
-publishes fresh adaptive state. The four denied roles leave the state and
+publishes a validated adaptive feedback record. The four denied roles leave the state and
 native invocation count unchanged. After unmounting the fixture filter,
 the harness removes its adaptive files and verifies the six method
 signatures and the installed filter, firewall, rpcd and ACL hashes.
@@ -583,8 +583,9 @@ The matched-state repeat used a network-disabled overlay of the same
 25.12.5 Q35 guest with the v0.1.61-r1 APK. Two selected rows in the
 250-row window produced matching compact and full HTTP replies. All
 five roles, the single native invocation, cleanup and poweroff passed.
-The fixture bundle SHA-256 was
-`ce10e3b515590a579eaf030abe5ab3a749590083da706df25da67c90cbc5f9dd`.
+A preflight run also rejected and preserved an existing adaptive state
+file. The fixture bundle SHA-256 was
+`0798957fdcdc6140ee092b0c50cec8afbe86210c538c3b2dc313d055305dbfc4`.
 
 ### Routed forwarding smoke
 

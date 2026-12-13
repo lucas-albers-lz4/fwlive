@@ -32,13 +32,6 @@ objects=$(ubus list)
 if echo "$objects" | grep -qx fw1502; then exit 1; fi
 config=$(uci show rpcd)
 if echo "$config" | grep -q fw1502; then exit 1; fi
-work=$(mktemp -d /tmp/fw1502.XXXXXX)
-cp -p /etc/config/rpcd "$work/original"
-before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
-owned=''
-created=0
-restore_log=0
-paused_log=''
 filter=/usr/libexec/fwlive-log-filter.sh
 filter_hash=''
 filter_mount_id=''
@@ -67,9 +60,19 @@ if [ "$installed_filter" = 1 ]; then
 	signatures=$(fwlive_signatures)
 	[ "$(printf '%s\n' "$signatures" | wc -l)" -eq 6 ]
 	for file in "$adaptive_state" "$adaptive_state.lock" /var/run/fwlive-adaptive-off; do
-		[ ! -e "$file" ] && [ ! -L "$file" ]
+		if [ -e "$file" ] || [ -L "$file" ]; then
+			echo "Adaptive fixture requires a fresh guest state: $file" >&2
+			exit 1
+		fi
 	done
 fi
+work=$(mktemp -d /tmp/fw1502.XXXXXX)
+cp -p /etc/config/rpcd "$work/original"
+before=$(sha256sum /etc/config/rpcd /etc/config/firewall /usr/share/rpcd/acl.d/luci-app-fwlive.json)
+owned=''
+created=0
+restore_log=0
+paused_log=''
 # The disposable guest has one logd. Check the process start time as well
 # as its name and PID before sending either signal.
 logd_state() {
@@ -132,6 +135,9 @@ cleanup() {
 	echo "$objects" | grep -qx session || failed=1
 	echo "$objects" | grep -qx fwlive || failed=1
 	if echo "$objects" | grep -qx fw1502; then failed=1; fi
+	if [ "$installed_filter" = 1 ]; then
+		[ "$(fwlive_signatures)" = "$signatures" ] || failed=1
+	fi
 	for file in "$work/state" "$work/lock" "$work/state.new" "$work/request" "$work"/status.*; do
 		if [ -f "$file" ]; then rm "$file" || failed=1; fi
 	done
@@ -340,7 +346,7 @@ if [ "$installed_filter" = 1 ]; then
 			adaptive_seeded=1
 			cp "$work/adaptive-seed" "$adaptive_state"
 			expected=$(fetch)
-			[ -s "$adaptive_state" ] && ! cmp -s "$work/adaptive-seed" "$adaptive_state" || exit 1
+			ucode -S verify.uc both installed-feedback <"$adaptive_state"
 			[ "$(ubus -t 2 call log read '{"lines":250,"stream":false}')" = "$window" ]
 			cat >"$work/native-filter" <<EOF
 #!/bin/sh
@@ -359,7 +365,7 @@ EOF
 			[ "$(filter_identity "$filter")" = "$filter_mount_id" ]
 			cp "$work/adaptive-seed" "$adaptive_state"
 			response=$(fetch)
-			[ -s "$adaptive_state" ] && ! cmp -s "$work/adaptive-seed" "$adaptive_state" || exit 1
+			ucode -S verify.uc both installed-feedback <"$adaptive_state"
 			cp "$adaptive_state" "$work/adaptive-after"
 			cmp -s "$work/log-window" "$work/native-input"
 			printf '[%s,%s]' "$(cat "$work/native-output")" "$expected_filter" | ucode -S verify.uc both installed-filter

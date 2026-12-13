@@ -109,6 +109,12 @@ if printf '[%s,%s]' "$installed_sample" '{"result":[0,{"log":[{"msg":"first"},{"
 	echo 'FAIL installed poll verifier accepted a changed reply' >&2
 	exit 1
 fi
+feedback='{"duration_ms":15,"limit":277,"bucket":"cold","warm_halved":0,"shed":0,"completed_cs":1,"recovery_limit":2000}'
+"${verify_installed[@]}" both installed-feedback <<< "$feedback"
+if "${verify_installed[@]}" both installed-feedback <<< '{"duration_ms":900,"limit":250,"bucket":"hot","warm_halved":0,"shed":1,"completed_cs":1,"recovery_limit":0}' >/dev/null 2>&1; then
+	echo 'FAIL installed feedback verifier accepted the initial seed' >&2
+	exit 1
+fi
 echo 'PASS installed poll reply and role assertions'
 
 for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
