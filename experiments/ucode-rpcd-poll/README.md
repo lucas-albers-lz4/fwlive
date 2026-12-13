@@ -754,6 +754,41 @@ and both slots before resuming the same logd. Fresh authorization and
 peer recovery follow. This compares the resource policies in the lab.
 The production response and pool size still need a package decision.
 
+### Measure memory during installed poll replies (#1502)
+
+Use a disposable 25.12.5 x86/64 Q35 guest with 128 MiB, one vCPU and no
+external network. Install the same v0.1.61-r2 APK and stage the same
+fixture in `/tmp/fw1502` in both lanes. Build the lab sampler with the
+pinned SDK used for the guard.
+
+```sh
+docker run --rm --network=none --entrypoint /bin/sh \
+  -v "$PWD/experiments/ucode-rpcd-poll/guest:/src:ro" -v "$out:/out" \
+  ghcr.io/openwrt/sdk@sha256:e916b7cc555890bdc4725c926e139b888294f0c8f56561b88d8da3a6348616a2 \
+  /src/build-reply-memory.sh
+```
+
+Run both lanes from the extracted fixture directory in the guest.
+
+```sh
+sh reply-memory.sh --disposable-qemu stock /path/to/reply-memory-sampler
+sh owner-overlay.sh --disposable-qemu /path/to/guard --measure-reply-memory /path/to/reply-memory-sampler
+```
+
+The sampler walks the live rpcd process tree and includes logd in the
+same sample. It records idle resident totals and separate peaks for
+the whole batch and for samples that sustained the maximum number of
+live rpcd children. It checks each child's identity again before
+counting it as concurrent. The stock
+guest exposes neither a cgroup memory controller nor `smaps_rollup`.
+Summed RSS can count shared pages more than once. Anonymous RSS is a
+sampled process total and can miss short-lived allocations. The sampler
+also records guest-wide `Shmem`, which includes tmpfs activity from the
+fixture and spool. The process totals exclude unmapped page cache.
+Treat the results as measurements of these matched guest workloads. A
+package memory budget still needs target hardware and combined poll,
+rules and resolver measurements. [Linux procfs accounting](https://docs.kernel.org/6.13/filesystems/proc.html)
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

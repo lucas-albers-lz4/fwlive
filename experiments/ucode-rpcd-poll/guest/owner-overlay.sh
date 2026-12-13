@@ -5,9 +5,14 @@ set -eu
 admission_mode=
 admission_dir=
 expect_unguarded=
+sampler=
 case "$#:${1:-}:${3:-}:${4:-}" in
 	2:--disposable-qemu::) ;;
 	3:--disposable-qemu:--expect-unguarded:) expect_unguarded=$3 ;;
+	4:--disposable-qemu:--measure-reply-memory:*)
+		sampler=$4
+		[ -f "$sampler" ] && [ ! -L "$sampler" ] && [ -x "$sampler" ] || exit 1
+		;;
 	4:--disposable-qemu:--poll-admission:dedicated)
 		admission_mode=dedicated
 		admission_dir=/tmp/fw1502-owner
@@ -147,6 +152,10 @@ mount -o bind "$owner/guard" "$target"
 wait_owner
 [ "$owner_signatures" = "$original_signatures" ]
 [ "$owner_status" = "$original_status" ]
+if [ -n "$sampler" ]; then
+	sh reply-memory.sh --disposable-qemu guarded "$sampler"
+	exit 0
+fi
 sh roles.sh --disposable-qemu --installed-reply-budget
 if [ -n "$admission_mode" ]; then
 	sh admission-check.sh --disposable-qemu "$admission_mode"
