@@ -11,7 +11,7 @@ FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh
 
 ## Passing transaction cases
 
-The default suite covers 14 cases. Reloads are stubs and uninstall calls
+The default suite covers 15 cases. Reloads are stubs and uninstall calls
 the restore helper directly. The suite uses a deterministic callback to
 place edits at specific transaction boundaries.
 
@@ -28,12 +28,8 @@ place edits at specific transaction boundaries.
 
 ## Disable selection regression (#1490)
 
-Run this acceptance check separately from the passing baseline. It exits
-nonzero on the shipped helper in repository snapshot `8687f6f`. The last
-change to `fwlive-logging.sh` was `4bdefe1` (#1489). Both commits contain
-the same helper blob (`4b1b01f82e23d3e2ebf6e5d6d836e525c7d4cd5a`).
-Keep that failure visible until the writer is corrected, then include this
-case in the passing suite.
+This case is part of the default suite and the native UCI checks in
+`scripts/fwlive-test.sh`. To run it in isolation use the following command.
 
 ```sh
 FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --disable-reorder
@@ -44,13 +40,12 @@ starts at 5. The fixture moves LAN to the first anonymous zone after
 Disable selects WAN but before the lock is acquired. Both zones have
 the filter bit set. The expected result is `wan_zone_identity_changed`,
 LAN 5, WAN 3, an unchanged post-reorder configuration, marker and generation,
-an empty staging area and no reload. The current helper reports success
-and changes LAN to 4 while WAN stays at 3.
+an empty staging area and no reload.
 
-The host tests use the [documented native UCI build](../../docs/developer/build-and-test.md).
-Both dash and BusyBox ash reproduced the failure. A test-only adapter
-that refused after the preamble passed the check for unchanged state.
-That control only validates the test. The production correction is separate.
+Using the [documented native UCI build](../../docs/developer/build-and-test.md),
+both dash and BusyBox ash reproduced the original failure on repository
+snapshot `8687f6f` (helper revision `4bdefe1`, #1489). The old helper
+reported success and changed LAN to 4 while WAN stayed at 3.
 
 ## Future adapters
 

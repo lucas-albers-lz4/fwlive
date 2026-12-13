@@ -172,6 +172,8 @@ FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
 bash tests/fwlive-logging-zone-baseline.test.sh
 bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
+	dash experiments/wan-contract/native.sh --disable-reorder
+	busybox sh experiments/wan-contract/native.sh --disable-reorder
 	dash tests/fwlive-logging-native-budget.test.sh
 	dash tests/fwlive-logging-native-budget.test.sh empty
 	dash tests/fwlive-logging-native-budget.test.sh quoted

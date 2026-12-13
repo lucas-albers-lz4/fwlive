@@ -897,9 +897,8 @@ EOF
 	[ -n "$_identity_header" ]
 }
 
-# The operation identity is independent of the uninstall marker. Mutating
-# Enable requires this capture before publishing its marker; Disable retains
-# its existing forward fallback when only rollback identity is unavailable.
+# Both toggles pin the forward write independently of the uninstall marker.
+# Rollback additionally requires a framed non-log snapshot.
 wan_log_operation_capture() {
 	WAN_LOG_OPERATION_READY=0
 	WAN_LOG_OPERATION_RACED=0
@@ -2247,17 +2246,17 @@ wan_log_toggle_preamble() {
 	fi
 }
 
-wan_log_enable_selection_matches() {
-	_enable_expected_zone="$1"
+wan_log_operation_selection_matches() {
+	_toggle_expected_zone="$1"
 	find_wan_zone_section_state selection_only
 	# The selector alone is not an identity: a reordered anonymous WAN can
 	# still be the new @zone[0]. Restore the caller's zone after the lookup.
-	zone="$_enable_expected_zone"
+	zone="$_toggle_expected_zone"
 	[ "${WAN_LOG_OPERATION_READY:-0}" = 1 ] \
-		&& [ "$WAN_ZONE_FOUND" = "$_enable_expected_zone" ] \
+		&& [ "$WAN_ZONE_FOUND" = "$_toggle_expected_zone" ] \
 		&& [ "$WAN_ZONE_FOUND_NAME" = "$WAN_LOG_OPERATION_NAME" ] || return 1
-	_enable_selected_id=$(uci_canonical_firewall_section "$WAN_ZONE_FOUND") || return 1
-	[ "$_enable_selected_id" = "$WAN_LOG_OPERATION_WRITE_ID" ] || return 1
+	_toggle_selected_id=$(uci_canonical_firewall_section "$WAN_ZONE_FOUND") || return 1
+	[ "$_toggle_selected_id" = "$WAN_LOG_OPERATION_WRITE_ID" ] || return 1
 	# Unsupported whole-firewall output takes the conservative identity path.
 	[ "$WAN_ZONE_SELECTION_FAST" = 1 ] || wan_log_operation_matches "$WAN_ZONE_FOUND"
 }
@@ -2271,7 +2270,7 @@ enable_wan_logging() {
 		wan_log_error_json "$zone_json" baseline_snapshot_failed
 		return 0
 	fi
-	if ! wan_log_enable_selection_matches "$zone"; then
+	if ! wan_log_operation_selection_matches "$zone"; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
@@ -2292,7 +2291,7 @@ enable_wan_logging() {
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 0
 		fi
-		if ! wan_log_enable_selection_matches "$zone"; then
+		if ! wan_log_operation_selection_matches "$zone"; then
 			release_wan_log_lock
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 0
@@ -2342,7 +2341,7 @@ enable_wan_logging() {
 	# The marker was published only for the originally selected WAN. Another
 	# privileged writer can commit a reorder during its atomic rename; do not
 	# write the former WAN when a different section now wins selection.
-	if ! wan_log_enable_selection_matches "$zone"; then
+	if ! wan_log_operation_selection_matches "$zone"; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
@@ -2361,32 +2360,38 @@ enable_wan_logging() {
 
 disable_wan_logging() {
 	wan_log_toggle_preamble || return 0
+	# The pre-lock ordinal may now select another zone, even another WAN.
+	# Keep the selected name and bind the mask read and write to one id.
 	WAN_LOG_DISABLE_IDENTITY_READY=0
-	WAN_LOG_DISABLE_SELECTOR="$zone"
-	if wan_log_zone_identity_capture "$zone"; then
-		WAN_LOG_DISABLE_IDENTITY_READY=1
-		WAN_LOG_DISABLE_IDENTITY_NAME="$WAN_LOG_ZONE_IDENTITY_NAME"
-		WAN_LOG_DISABLE_IDENTITY_NETWORK="$WAN_LOG_ZONE_IDENTITY_NETWORK"
-		WAN_LOG_DISABLE_IDENTITY_DEVICE="$WAN_LOG_ZONE_IDENTITY_DEVICE"
-		WAN_LOG_DISABLE_IDENTITY_SECTION="$WAN_LOG_ZONE_IDENTITY_SECTION"
-	else
-		WAN_LOG_DISABLE_IDENTITY_NAME=''
-		WAN_LOG_DISABLE_IDENTITY_NETWORK=''
-		WAN_LOG_DISABLE_IDENTITY_DEVICE=''
-		WAN_LOG_DISABLE_IDENTITY_SECTION=''
+	_disable_selected_name="$WAN_ZONE_FOUND_NAME"
+	if ! wan_log_operation_capture "$zone" \
+		|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ]; then
+		release_wan_log_lock
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 0
 	fi
+	WAN_LOG_DISABLE_SELECTOR="$zone"
+	WAN_LOG_DISABLE_IDENTITY_NAME="$WAN_LOG_OPERATION_NAME"
+	WAN_LOG_DISABLE_IDENTITY_NETWORK="$WAN_LOG_OPERATION_NETWORK"
+	WAN_LOG_DISABLE_IDENTITY_DEVICE="$WAN_LOG_OPERATION_DEVICE"
+	WAN_LOG_DISABLE_IDENTITY_SECTION="$WAN_LOG_OPERATION_SECTION"
+	WAN_LOG_DISABLE_IDENTITY_READY=1
 
-	current=$(wan_zone_log_value "$zone")
+	current=$(wan_zone_log_value "$WAN_LOG_OPERATION_WRITE_ID")
 	if [ -z "$current" ]; then
 		# A failed get also looks empty. Verify the selected identity and prove
 		# absence before advancing the generation or retiring its baseline.
-		if [ "$WAN_LOG_DISABLE_IDENTITY_READY" != 1 ] \
-			|| ! wan_log_snapshot_read_current "$zone"; then
+		if ! wan_log_snapshot_read_current "$zone"; then
 			release_wan_log_lock
 			logger -t fwlive "WAN log disable aborted: current value could not be verified" 2>/dev/null || true
 			wan_log_error_json "$zone_json" wan_zone_identity_changed
 			return 0
 		fi
+	fi
+	if ! wan_log_operation_selection_matches "$zone"; then
+		release_wan_log_lock
+		wan_log_error_json "$zone_json" wan_zone_identity_changed
+		return 0
 	fi
 	if [ -z "$current" ] || ! wan_filter_log_enabled "$current"; then
 		_disable_generation=$(wan_log_generation_bump) || {
@@ -2410,10 +2415,10 @@ disable_wan_logging() {
 	# log bit is an operator request to turn logging off; uninstall must
 	# not restore that bit.
 
-	wan_log_operation_capture "$zone" || true
 	target=$(wan_filter_log_clear_value "$current")
 	_commit_rc=0
-	commit_wan_log_change "$zone" "$zone_json" "$target" "$zone" operation_identity "$current" || _commit_rc=$?
+	commit_wan_log_change "$zone" "$zone_json" "$target" \
+		"$WAN_LOG_OPERATION_WRITE_ID" operation_identity "$current" || _commit_rc=$?
 	release_wan_log_lock
 	report_wan_log_after_commit "$_commit_rc" "$zone_json" \
 		"$zone" "$current" "$target" \

@@ -443,8 +443,19 @@ disable_wan_logging >"$WORK/rollback.out"
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "stale marker was removed"
 if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "stale marker rollback claimed success"; fi
 
-# A Disable with an unreadable configured identity may still apply its
-# forward request, but it cannot authorize recovery from a failed reload.
+# Another eligible section may take the old ordinal before capture. A fresh
+# selection by ordinal alone would still match the original request.
+eval "$original_reload_function"
+reset_anonymous 'wan lan' wan internet wan wan6
+ZONE_LOG[wan]=3
+ZONE_LOG[lan]=7
+acquire_wan_log_lock() { printf 'lan wan\n' >"$ORDER_FILE"; }
+disable_wan_logging >"$WORK/reorder.out"
+acquire_wan_log_lock() { return 0; }
+grep -q '"error":"wan_zone_identity_changed"' "$WORK/reorder.out" || die "Disable followed another WAN"
+[ "$COMMIT_COUNT" = 0 ] && [ "$STAGED" = 0 ] && [ "$RELOAD_COUNT" = 0 ] || die "Disable changed another WAN"
+
+# An unreadable configured identity cannot authorize a forward Disable.
 reset_anonymous 'lan wan'
 ZONE_LOG[wan]=3
 ZONE_LOG[lan]=7
@@ -452,7 +463,9 @@ FAIL_GET_OPTION=device
 : >"$WORK/rollback.log"
 reload_firewall() { return 1; }
 disable_wan_logging >"$WORK/rollback.out"
-[ "${ZONE_LOG[wan]}" = 2 ] && [ "${ZONE_LOG[lan]}" = 7 ] || die "unavailable operation identity changed forward semantics"
+grep -q '"error":"wan_zone_identity_changed"' "$WORK/rollback.out" || die "Disable accepted unreadable identity"
+[ "${ZONE_LOG[wan]}" = 3 ] && [ "${ZONE_LOG[lan]}" = 7 ] || die "unavailable operation identity changed masks"
+[ "$COMMIT_COUNT" = 0 ] && [ "$STAGED" = 0 ] || die "unavailable identity changed UCI"
 if grep -q 'reverted UCI WAN log' "$WORK/rollback.log"; then die "unavailable identity claimed rollback"; fi
 
 # A configured identity field that becomes unreadable is not an absent field.

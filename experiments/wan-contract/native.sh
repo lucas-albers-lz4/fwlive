@@ -58,12 +58,15 @@ setup_enabled() {
 	rm -f "$WORK/reloads"
 }
 
-# Standalone acceptance test for #1490. A second administrator commits
-# the reorder between selection and acquisition of the fwlive-only lock.
-if [ "${1:-}" = --disable-reorder ]; then
+[ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = --disable-reorder ]; } || exit 2
+
+# Isolate the flock hook in a subshell. A second administrator commits
+# the #1490 reorder between selection and acquisition of the fwlive-only lock.
+(
 	scenario=disable-reorder
 	reset_fixture
-	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" 		"$WORK/config/firewall" >"$WORK/anonymous"
+	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" \
+		"$WORK/config/firewall" >"$WORK/anonymous"
 	mv "$WORK/anonymous" "$WORK/config/firewall"
 	setup_enabled
 	[ "$(native get 'firewall.@zone[0].log')" = 3 ] || fail 'unexpected WAN baseline'
@@ -90,9 +93,8 @@ if [ "${1:-}" = --disable-reorder ]; then
 	assert_clean_delta 'staged state changed'
 	[ ! -e "$WORK/reloads" ] || fail 'unexpected reload'
 	echo "PASS $scenario"
-	exit 0
-fi
-[ "$#" -eq 0 ] || exit 2
+)
+[ "${1:-}" != --disable-reorder ] || exit 0
 
 for scenario in enable-pending disable-pending uninstall-pending; do
 	reset_fixture
