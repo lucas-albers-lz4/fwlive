@@ -59,6 +59,11 @@ still waited for its own timeout. A direct reader with a blocked input
 stream exited at seven seconds with no output. Both modes verified
 temporary object removal and the return of session and fwlive.
 
+A [separate deadline run](../../ucode-rpcd-pidns/native-resolver-deadline.md)
+kept the native worker unchanged and shortened the reader budget to three
+seconds. An early client timeout left the worker and its slot active until
+the reader deadline. Both cases recovered with the same rpcd process.
+
 The input limit applies after rpcd serialization. The hot flag is a fixture,
 and the two slots belong to this object only. Production work still needs
 the real adaptive state, a shared admission decision, a public failure

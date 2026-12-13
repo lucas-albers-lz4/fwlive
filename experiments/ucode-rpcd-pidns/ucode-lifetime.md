@@ -183,9 +183,10 @@ An early client timeout still requires the worker deadline.
 
 ## Packaging decision
 
-Keep #1500 open. The guest results justify testing this topology with the
-actual rules and resolve handlers. Before packaging, enforce their input,
-reply and admission limits, define failure replies and measure resource use
-on low-memory devices and supported kernels. A client timeout alone did
-not cancel the worker immediately. Retain a deadline and bounded admission
-independent of caller lifetime.
+Keep #1500 open. The actual rules worker passed the blocked UCI checks
+above, and the [native resolve worker](native-resolver-deadline.md) passed
+the reader deadline and early client timeout checks on 25.12.5 x86/64.
+Before packaging, enforce the handlers' input, reply and shared admission
+limits, define failure replies, verify supported target runtimes and
+measure resource use on low-memory devices. Retain a deadline and
+bounded admission independent of caller lifetime.
