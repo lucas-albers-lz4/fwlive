@@ -174,3 +174,27 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
   Otherwise, sleep until the reported refresh (or re-check
   `@coderabbitai rate limit`), then one `@coderabbitai review` — do not flip
   draft state to “retry” auto-review.
+
+### Long-running watch script
+
+`scripts/coderabbit-pr-watch.sh` spends at most **one review slot per hour**
+(shared plan quota across `CODERABBIT_WATCH_REPOS`, default fwlive then usrmanage).
+
+- **Done** means a `COMMENTED` review from `coderabbitai[bot]` on the **current
+  `headRefOid`** — not check `pass` / `skipping` alone.
+- **Drafts:** `gh pr ready` only; do **not** post `@coderabbitai review` on the
+  same head in the same pass (see “Never Ready + manual review” above).
+- **Queue:** rate-limit streak rotation, optional `CODERABBIT_WATCH_PRIORITY_PRS`,
+  post-trigger bot comments scoped to `triggered_at`.
+- **State / lock:** `~/.cache/fwlive/coderabbit-pr-watch.state` and
+  `coderabbit-pr-watch.lock` (single instance).
+- **Retries** require a fresh affirmative probe and the shared cooldown. After
+  Ready or three successful manual requests on a head, the watcher keeps
+  checking for completion but leaves further action to the operator. A new
+  commit starts a fresh queue entry.
+- **Operation** requires Bash, gh, flock and GNU coreutils. `--once` runs one
+  pass without sleeping through cooldown. Unreadable or exhausted queues
+  return a failure. Continuous mode retries after the polling interval.
+- **Tests** run offline via `scripts/fwlive-test.sh` with jq and ShellCheck.
+
+Restart the background watcher after changing the script.
