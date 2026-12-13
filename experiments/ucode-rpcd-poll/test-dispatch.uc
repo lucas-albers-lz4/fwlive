@@ -128,6 +128,56 @@ function check_recovered(h) {
 	check_recovered(h);
 }
 
+// The count and sample handlers share a dispatcher. Interleave the two
+// app checks, then answer the outstanding System Log checks in reverse.
+// Each grant is a decision for one synthetic session, never the pair.
+const roles = [
+	{ poll: false, log: false },
+	{ poll: true,  log: false },
+	{ poll: false, log: true },
+	{ poll: true,  log: true }
+];
+for (let count in roles) {
+	for (let sample in roles) {
+		const h = harness();
+		const sessions = [first, second];
+		const requests = [request(first), request(second)];
+		const pair = [count, sample];
+		for (let i in [0, 1])
+			pending(h.dispatch(requests[i], i == 1), requests[i]);
+
+		let next = 2;
+		const logChecks = [];
+		for (let i in [0, 1]) {
+			check_grant(h.calls[i], sessions[i], 'fwlive', 'poll');
+			h.calls[i].callback(0, { access: pair[i].poll });
+			if (pair[i].poll)
+				logChecks[i] = h.calls[next++];
+			assert(length(h.calls) == next, 'only an app grant can start a log check');
+		}
+
+		let reads = 0;
+		for (let i in [1, 0]) {
+			if (pair[i].poll) {
+				assert(!length(requests[i].replies), 'waiting for the same session log check');
+				check_grant(logChecks[i], sessions[i], 'log', 'read');
+				logChecks[i].callback(0, { access: pair[i].log });
+			}
+			if (pair[i].poll && pair[i].log) {
+				check_read(h.calls[next]);
+				h.calls[next++].callback(0, { value: i });
+				reads++;
+				equal(requests[i].replies, [{ value: i, full: i == 1 }], 'authorized reply');
+			} else {
+				equal(requests[i].replies, [{ error: 'poll_access_denied' }], 'single-session denial');
+			}
+			assert(length(h.calls) == next && length(h.rendered) == reads, 'only authorized reads render');
+		}
+		check_recovered(h);
+	}
+}
+print('PASS 16 interleaved count and sample role pairs\n');
+
 for (let stage in [0, 1]) {
 	for (let failure in [
 		{ code: 0, body: { access: false }, error: 'poll_access_denied' },
