@@ -587,6 +587,58 @@ A preflight run also rejected and preserved an existing adaptive state
 file. The fixture bundle SHA-256 was
 `0798957fdcdc6140ee092b0c50cec8afbe86210c538c3b2dc313d055305dbfc4`.
 
+### Bound the log reply before shell buffering (#1502)
+
+The disposable overlay replaces the direct logd read in the installed
+executable with a ucode collector. Run
+`sh reply-overlay.sh --disposable-qemu` from the extracted guest bundle
+on an isolated, idle 25.12.5 Q35 guest with fwlive installed. The
+harness temporarily configures a 1 MiB log ring, compares paired reads on
+the same captured window, and runs the five stock HTTP roles through the
+installed owner.
+
+The collector gives its immediate child an inherited, unlinked
+temporary file and a BusyBox ash file-size limit of 4 MiB plus one
+512-byte block. The extra block distinguishes overflow from a valid
+4 MiB reply. `system()` supervises the fixed source command for up to
+5.5 seconds and returns its exit status. The collector only publishes a
+size-checked successful reply. The installed modern caller accepts
+status 0. The host contract also exercises status 3 when explicitly
+permitted for the legacy file worker. A separately supervised BusyBox
+`cat` publishes the spool with a one-second deadline. A caller discards
+its capture if publication fails, including after a partial pipe write.
+
+Host tests check exact-cap and one-byte-over replies, ignored file-write
+errors, signal exits, status 3, EOF before exit, stalled direct sources,
+and a blocked output consumer. The 25.12.5 overlay matched the stock
+JSON byte for byte on these windows.
+
+| Rows | Serialized bytes |
+| ---: | ---: |
+| 50 | 6,666 |
+| 500 | 66,516 |
+| 2,000 | 264,217 |
+
+The authorized poll matched both the compact filter result and the full
+HTTP reply from the same adaptive seed. When logd stopped, the same
+authorized session received `log_read_failed`, feedback stayed intact,
+and the filter invocation count did not change. The other four roles,
+cleanup and guest poweroff passed. The bundle SHA-256 was
+`e69301e589c66368134ca375cef91c2cb5387702441d1eb9beca7fde700081c2`.
+
+The spool bounds the serialized bytes after the stock CLI formats the
+reply. The kernel file-size limit is per local producer, and the
+unlinked file is released with its descriptors. Upstream frame
+allocation, concurrent memory cost, whole-request deadline and
+cancellation across owner loss remain separate package checks.
+
+A native libubus callback could check the data blob before JSON
+formatting. The receive path already materializes the transport frame,
+and logd builds the non-streaming reply on the server. A later native
+reader would still need both a serialized-output limit and an outer
+worker deadline. [Pinned libubus receive path](https://github.com/openwrt/ubus/blob/24864e7840b3a02a9ef76284a373f6b2f00b8a9b/libubus-io.c#L224-L307) ·
+[Pinned logd reply path](https://github.com/openwrt/ubox/blob/6f78fa496bf36c55864a41e353df7d13f04b1077/log/logd.c#L85-L162)
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from
