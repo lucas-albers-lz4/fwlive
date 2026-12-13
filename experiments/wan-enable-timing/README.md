@@ -72,6 +72,53 @@ smoke aborted before a mutation because an empty default delta appeared after
 preflight; the guard now accepts an empty regular file but refuses a nonempty
 one or symlink. No file was removed as part of that adjustment.
 
+## Exact-master disposable guest repeat, 2026-12-13
+
+The repeat used a fresh OpenWrt 25.12.5 x86/64 Q35 guest at
+`r33051-f5dae5ece4`, with one KVM vCPU and 512 MiB RAM on an AMD Ryzen 7 5800X
+host. The guest booted from a private overlay on the official ext4 image after
+verification of the release manifest signature and image SHA-256.
+
+The existing guest harness and both control helpers were unchanged. The
+`before` lane used `12053d7ee2`, the `after` lane used `fa93f4e352`, and the
+`current` lane used only the helper from master
+`291339b590b6633bd7222f6ab5fa734cc6846d81`, including the #1527 and #1532
+selection guards. Each sample used native `/sbin/uci` and fresh private UCI
+config, override, delta and marker paths. Both fixtures started with the WAN
+zone's `log` option absent. The small fixture contained one WAN zone. The
+quoted fixture added 32 LAN zones and quoted rule and zone text. Two smoke
+rounds preceded ten serial measurements per case in the existing fixed order.
+
+| Revision | Fixture | Lock median / max ms | Enable median / max ms | Stock reload median / max ms | Locked UCI calls |
+| --- | --- | ---: | ---: | ---: | ---: |
+| before | small | 40 / 40 | 80 / 90 | 50 / 50 | 53 |
+| before | quoted | 60 / 60 | 145 / 150 | 55 / 60 | 53 |
+| after | small | 50 / 50 | 100 / 110 | 50 / 60 | 73 |
+| after | quoted | 80 / 90 | 170 / 180 | 50 / 60 | 73 |
+| current | small | 40 / 50 | 110 / 110 | 60 / 60 | 72 |
+| current | quoted | 80 / 90 | 170 / 180 | 50 / 60 | 72 |
+
+The [60 measured samples](guest-results-2026-12-13.txt) use `/proc/uptime`
+centiseconds with 10 ms precision. The maxima are sample maxima. Both current
+fixtures used one fewer locked UCI call than the same-run `after` controls.
+The quoted fixture had the same lock, Enable and reload timing summaries as
+that control. Enable includes the real `/etc/init.d/firewall reload`, measured
+separately against the unchanged stock guest firewall. The fixture configs
+stayed isolated from that reload. Both historical control lanes ran faster in
+this guest than in the previous guest, so wall-time comparisons use same-run
+controls.
+
+The guard passed for the stock configs and default UCI delta. The final
+SHA-256 values matched setup for both `/etc/config/firewall`
+(`7ec1d9cd5cf448cf26e1360b9fb23f59f60c40cd40a65da6a7d8a162b61af2c5`)
+and `/etc/config/network`
+(`89e79432ae89ea6a6b5ce23396a4ca71b51cfb3cb532939fb1ac48aff19a64f9`).
+The `system` and `session` ubus objects were present at both checks. The
+temporary harness files were removed before clean shutdown, and the private
+overlay was discarded. Representative low-power hardware, lock contention,
+concurrent writer timing and reload cost for the quoted fixture remain
+unmeasured.
+
 To repeat only on an explicitly authorized disposable matching guest, copy
 `guest-run.sh`, `guest-sample.sh`, `guest-guard.sh` and the three extracted helper revisions
 as `before.sh`, `after.sh` and `current.sh` into a new private `/tmp/fw1507`.
