@@ -64,6 +64,6 @@ case "$result" in *'"ok":true'*'"changed":true'*) ;; *) echo "FAIL: $result" >&2
 calls=$(wc -l <"$WORK/calls")
 # The commit gate, pinned operation identity, and post-marker selection check
 # add bounded reads to the whole-firewall WAN path. The quoted 32-LAN fixture
-# measures 73; keep one call of headroom for the supported native variants.
+# measures 72 after #1530. Keep the existing ceiling for native variants.
 [ "$calls" -le 74 ] || { echo "FAIL: ${1:-unset} Enable used $calls locked UCI calls (limit 74)" >&2; exit 1; }
 echo "native ${1:-unset} Enable: $calls locked UCI calls"

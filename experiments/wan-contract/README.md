@@ -11,7 +11,7 @@ FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh
 
 ## Passing transaction cases
 
-The default suite covers 18 cases. Reloads are stubs and uninstall calls
+The default suite covers 22 cases. Reloads are stubs and uninstall calls
 the restore helper directly. The suite uses a deterministic callback to
 place edits at specific transaction boundaries.
 
@@ -25,6 +25,26 @@ place edits at specific transaction boundaries.
   for both toggles, including newer masks committed during a failed reload.
 - After a failed restore reload, keep the marker and allow a successful
   retry without changing the already restored firewall configuration.
+
+## Enable selection regression (#1530)
+
+```sh
+FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --enable-reorder
+```
+
+The same-name replacement keeps the original ordinal but changes both
+network and device. The tests move the replacement into place at the first
+identity read or immediately before lock acquisition. A third case puts
+an already-enabled replacement in that position. All three must refuse
+without staging changes, creating a baseline or generation, or reloading.
+A fourth case keeps the identity stable and changes only the log mask
+during the lock wait. Enable must use the new mask (6 → 7) and restore 6.
+
+On `3459a06` the replacement changed from 4 to 5 while the original WAN
+remained at 2. With the correction, all 22 cases passed under dash and
+BusyBox ash and on a disposable OpenWrt 25.12.5 Q35 guest with private UCI
+paths and stubbed reloads. Small and quoted 32-LAN fixtures used 72 locked
+UCI calls each. This measures calls inside the lock only.
 
 ## Disable selection regression (#1490)
 
