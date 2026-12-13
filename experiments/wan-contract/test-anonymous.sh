@@ -106,9 +106,10 @@ echo "PASS lifecycle $scenario"
 scenario=mixed-binding
 reset_fixture 2
 sed "s/^config zone 'wide'/config zone/" "$dir/original" >"$dir/config/firewall"
-cp "$dir/config/firewall" "$dir/before"
-run unsupported_fixture enable
-cmp "$dir/before" "$dir/config/firewall"
-[ ! -e "$dir/generation" ] && [ ! -e "$dir/reloads" ] || fail 'unexpected side effects'
+run true enable
+check_anonymous 0 3 1 1
+anonymous_marker 2
+run true restore
+check_anonymous 0 2 2 2
 marker absent
 echo "PASS lifecycle $scenario"

@@ -37,27 +37,50 @@ function pending(dir, ctx) {
 	return type(changes) != 'object' || length(keys(changes)) || lstat(dir + '/delta/firewall')?.size;
 }
 
-// Restrict selection to the two lab layouts. Anonymous cfg IDs are
-// transaction-local and can be reused for a different zone after reorder.
+// Match the CLI representation used by the shell's six-line marker.
+// Keep a missing binding empty even when selection uses a fallback.
+function field(value) {
+	if (value === null)
+		return '';
+	if (type(value) == 'array')
+		value = join(' ', value);
+	if (type(value) != 'string' || index(value, chr(0)) >= 0 || match(value, /[\r\n]/))
+		return null;
+	return value;
+}
+
 function selectZone(ctx) {
 	const all = ctx.get_all('firewall');
-	if (type(all) != 'object' || length(keys(all)) != 2)
+	if (type(all) != 'object')
 		return null;
-	let wan, lan;
+	let wan, binding;
+	const names = [];
 	for (let key in keys(all)) {
 		const zone = all[key];
-		if (zone['.type'] !== 'zone' || zone['.name'] !== key ||
-		    type(zone.network) != 'array' || length(zone.network) != 1 || zone.network[0] !== zone.name)
+		if (zone['.type'] !== 'zone')
+			continue;
+		if (zone['.name'] !== key || !match(key, /^[a-zA-Z0-9_]+$/) ||
+		    type(zone['.index']) != 'int' || type(zone['.anonymous']) != 'bool')
 			return null;
-		if (zone.name === 'wan' && zone.device === 'eth9')
+		const anonymous = zone['.anonymous'];
+		const name = zone.name ?? (anonymous ? '' : key);
+		const network = field(zone.network);
+		if (type(name) != 'string' || field(name) === null || network === null)
+			return null;
+		push(names, name);
+		// Precedence follows config order, including an earlier renamed
+		// zone on wan6 ahead of a later literal wan. Ignore non-zone rows.
+		const effective = network || name;
+		if (name !== 'wan' && index(' ' + effective + ' ', ' wan ') < 0 &&
+		    index(' ' + effective + ' ', ' wan6 ') < 0)
+			continue;
+		if (!wan || zone['.index'] < wan['.index']) {
 			wan = zone;
-		else if (zone.name === 'lan')
-			lan = zone;
+			binding = { name, network, device: field(zone.device), section: anonymous ? '-' : key };
+		}
 	}
-	if (!wan || !lan || wan['.anonymous'] !== lan['.anonymous'])
-		return null;
-	const id = wan['.name'], anonymous = wan['.anonymous'];
-	if (anonymous ? !match(id, /^cfg[0-9a-f]+$/) : (id !== 'wide' || lan['.name'] !== 'local'))
+	if (!wan || !length(binding.name) || binding.device === null ||
+	    length(filter(names, (name) => name === binding.name)) != 1)
 		return null;
 	const raw = exists(wan, 'log') ? wan.log : '';
 	if (exists(wan, 'log') && (type(raw) != 'string' || !match(raw, /^[0-9]{1,10}$/)))
@@ -65,7 +88,7 @@ function selectZone(ctx) {
 	// Keep ordinal, generated ID and all non-log fields in the in-flight
 	// snapshot. Only the stable binding belongs in a persistent marker.
 	delete wan.log;
-	return { id, raw, section: anonymous ? '-' : id, identity: sprintf('%J', wan) };
+	return { id: wan['.name'], raw, binding, identity: sprintf('%J', wan) };
 }
 
 function matches(ctx, identity, raw) {
@@ -109,7 +132,7 @@ export function inspectFixture(dir) {
 		return { error: 'writer_not_empty' };
 	if (!matches(writer, zone.identity, zone.raw))
 		return { error: 'wan_zone_identity_changed' };
-	return { previous: zone.raw, identity: zone.identity, section: zone.section, id: zone.id, original, writer };
+	return { previous: zone.raw, identity: zone.identity, binding: zone.binding, id: zone.id, original, writer };
 };
 
 function stage(dir, view, target, afterStage) {

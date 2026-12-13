@@ -1,7 +1,7 @@
 # Direct libuci transaction experiment (#1505)
 
 This host experiment checks one part of the WAN writer. It sets or clears
-bit zero in the two-zone fixtures from [the WAN contract](README.md).
+bit zero in the private fixtures from [the WAN contract](README.md).
 The lifecycle suite also sources the shipped helper with private paths and
 a stub reload. Neither suite reloads a firewall or installs a package.
 Keep the shipped shell writer as the sole owner of the live transaction.
@@ -33,10 +33,8 @@ The host must have no concurrent writers to these paths.
 
 1. Load the operator view from private `config`, `overrides` and `delta`
    directories. Refuse pending changes, including non-empty delta files
-   with no parsed records. Require either the named sections `wide` and
-   `local` or two anonymous zones, in either order. Require exactly one
-   WAN and one LAN with the fixture bindings. Accept an
-   absent log option or a scalar of one to ten decimal digits. Reject
+   with no parsed records. Select the first matching zone in configuration
+   order, ignoring other section types. Accept an absent log option or a scalar of one to ten decimal digits. Reject
    lists and malformed effective values. Host libuci discarded a quoted
    empty option on load, so both CLI and cursor saw it as absent.
 2. Use `cursor.set` or `cursor.delete`, then `cursor.save` in an exclusive
@@ -60,11 +58,28 @@ refusal of unsupported masks, stale writer state and unparsed staging.
 Removing the post-stage pending check or the binding and configuration
 check separately caused the corresponding interleaving test to fail.
 
+## Selection in mixed configurations
+
+The selector follows the shell's first-match rule. It accepts the effective
+name `wan` or a space-delimited network token `wan` or `wan6`. A named
+section without a name uses its section ID. An omitted network falls back
+to the effective name for selection only. The V2 marker keeps the actual
+network and device fields, including empty fields and space-joined lists.
+
+The host cases compare the complete effective firewall configuration via
+the CLI before Enable, while enabled and after restore. They include
+defaults, a rule named `wan`, forwarding, a `wan60` near miss, an implicit
+named WAN, mixed named and anonymous zones, scalar and list networks,
+and a renamed `wan6` candidate before a later zone named `wan`. The first
+candidate needs a unique effective name. An unnamed anonymous candidate
+or a duplicate selected name stops the request. If there is no candidate
+the lab returns `unsupported_fixture` and the shell reports `no_wan_zone`.
+
 ## Identity across reorders
 
 A new operation can find the WAN after the zones swap positions. The
-six-line marker stores `wide` for the named WAN and `-` for the anonymous
-one. The two forms cannot use each other's markers. Both shell and ucode
+six-line marker stores the named section ID or `-` for an anonymous
+zone. The two forms cannot use each other's markers. Both shell and ucode
 restored a padded mask saved by the other after an anonymous reorder.
 
 Within an operation, the direct writer pins the current section ID,
@@ -72,7 +87,8 @@ position and non-log fields. A generated UCI ID can refer to the LAN
 after a reorder. Both set and delete tests swap zones with equal masks
 after saving a private delta and check the reordered file byte for byte.
 During an unlocked reload, a reorder or a changed WAN input policy blocks
-compensation. A raced restore retains the marker for a fresh operation.
+compensation. The same applies when a different zone becomes the first
+match without changing the original WAN. A raced restore retains the marker for a fresh operation.
 
 ## Lock, reload and restore
 
@@ -99,7 +115,7 @@ configuration only. A failed removal reload leaves the off mask and marker
 for retry. Successful cleanup checks ownership again before unlinking
 the matching marker.
 
-The host run passed 41 lifecycle cases, a state-file suite and 19 overlap
+The host run passed 53 lifecycle cases, a state-file suite and 21 overlap
 cases per shell. These include restoring in both directions between shell
 and ucode, lock contention and a second client acting while the first
 waits at reload. Removing the generation check let the older failed
@@ -119,7 +135,8 @@ and package commit are not atomic. The harness controls the order of
 operations and assumes one writer owns the scratch directory. It does
 not simulate all interleavings or an interrupted process.
 
-Mixed layouts, extra sections and general WAN selection need coverage
-before this can run the full `native.sh` contract. Lock
+The host fixture limits the firewall file to 4096 bytes and refuses
+multiline binding fields. It does not reproduce the shell's fallback
+scan for unusual CLI output or prove parity on arbitrary files. Lock
 retries, real reloads, interrupted writes, package transitions and timing
 on an installed device remain unverified for this writer.
