@@ -655,6 +655,55 @@ reader would still need both a serialized-output limit and an outer
 worker deadline. [Pinned libubus receive path](https://github.com/openwrt/ubus/blob/24864e7840b3a02a9ef76284a373f6b2f00b8a9b/libubus-io.c#L224-L307) ·
 [Pinned logd reply path](https://github.com/openwrt/ubox/blob/6f78fa496bf36c55864a41e353df7d13f04b1077/log/logd.c#L85-L162)
 
+### Installed poll owner-loss check (#1502)
+
+The lab launcher binds over the installed executable and delegates the
+existing RPC interface to a copy of the packaged owner. For poll, that
+owner uses an explicit exec inside the reply capture, so the collector
+is its direct child. The launcher attaches a parent-death signal at
+each edge from rpcd to the poll owner, collector and fixed log source.
+It also guards the direct publisher. The installed session and source
+authorization checks still precede the collector. [Linux parent-death
+signal semantics](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)
+
+Build the launcher with the pinned 25.12.5 x86/64 SDK and mount the
+`owner/` directory at `/src` and an output directory at `/out`.
+
+```sh
+docker run --rm --network=none --entrypoint /bin/sh \
+  -v "$PWD/experiments/ucode-rpcd-poll/owner:/src:ro" -v "$out:/out" \
+  ghcr.io/openwrt/sdk@sha256:e916b7cc555890bdc4725c926e139b888294f0c8f56561b88d8da3a6348616a2 \
+  /src/build.sh
+```
+
+Stage the lab bundle and launcher on an isolated, disposable 25.12.5
+x86/64 Q35 guest with the v0.1.61-r2 APK. From the extracted
+`/tmp/fw1502` bundle run
+`sh owner-overlay.sh --disposable-qemu /path/to/guard`. The runner
+checks the stock method signatures and logging status, exercises the
+existing five-role poll fixture, and then performs the stop and
+recovery check over loopback HTTP.
+
+The fixture paused the guest's logd and observed the old rpcd, poll
+owner, collector and ubus client in the same request's parent chain.
+That chain was gone at the first check after stopping rpcd, while the
+original logd was still paused. A new rpcd and fresh authorized
+session recovered after logd continued. The control built from the
+same launcher with parent-signal setup omitted left the owner,
+collector and source alive after the two-second check even though
+rpcd had exited. Both runs used the same packaged interface and
+checked for restoration of the original executable, role configuration
+and method signatures. The lifecycle fixture removes the adaptive state
+and lock it created after its tracked workers exit.
+
+The host test checks the argument and parent guards, fixed byte
+publication, and termination of a blocked publisher when its parent
+exits. The stripped launcher was 14,368 bytes on x86/64. Arm64 and
+PowerPC SDK builds also succeeded. The installed lifecycle proof covers
+the direct modern poll chain on the exercised x86/64 guest. Legacy
+source supervision, arbitrary descendant trees, remote logd
+cancellation and device resource measurements remain separate checks.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

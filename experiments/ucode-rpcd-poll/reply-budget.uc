@@ -36,11 +36,15 @@ export function captureReply(command, deadline, allowFileLimit) {
 	return { file, status };
 };
 
-export function publishReply(reply) {
+export function publishReply(reply, guardedPublish) {
 	// cat reopens the validated spool by its inherited descriptor. Its
 	// exit status covers writes and the independent timeout covers a
 	// blocked consumer. A failed caller discards its partial capture.
-	const status = system(['/bin/busybox', 'cat', '/proc/self/fd/' + reply.file.fileno()], PUBLISH_MS);
+	const fd = reply.file.fileno();
+	const command = guardedPublish
+		? [...guardedPublish, fd]
+		: ['/bin/busybox', 'cat', '/proc/self/fd/' + fd];
+	const status = system(command, PUBLISH_MS);
 	reply.file.close();
 	return status === 0;
 };

@@ -1,0 +1,105 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Run from the extracted bundle on an isolated disposable Q35 guest.
+set -eu
+[ "$#" = 2 ] && [ "$1" = --disposable-qemu ] || exit 1
+[ "$(id -u)" = 0 ]
+[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
+[ "$PWD" = /tmp/fw1502 ]
+
+target=/usr/libexec/rpcd/fwlive
+owner=/tmp/fw1502-owner
+guard=$2
+[ -f "$target" ] && [ ! -L "$target" ] || exit 1
+[ -f "$guard" ] && [ ! -L "$guard" ] || exit 1
+[ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
+[ "$(awk -v target="$target" '$5 == target { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
+
+signatures() {
+	listing=$(ubus -v list fwlive) || return 1
+	printf '%s\n' "$listing" | sed -n '/^[[:space:]]/p'
+}
+
+wait_owner() {
+	for _ in 1 2 3 4 5; do
+		if owner_signatures=$(signatures 2>/dev/null) &&
+			[ "$(printf '%s\n' "$owner_signatures" | wc -l)" -eq 6 ] &&
+			owner_status=$(ubus -t 1 call fwlive logging_status 2>/dev/null); then
+			return 0
+		fi
+		sleep 1
+	done
+	return 1
+}
+
+identity() {
+	ucode -S -e '
+		import { stat } from "fs";
+		const info = stat(ARGV[0]);
+		if (!info) exit(1);
+		printf("%d:%d:%d", info.dev.major, info.dev.minor, info.inode);
+	' "$1"
+}
+
+before=$(sha256sum "$target" /etc/config/rpcd /etc/config/system /usr/share/rpcd/acl.d/luci-app-fwlive.json)
+wait_owner
+original_signatures=$owner_signatures
+original_status=$owner_status
+umask 077
+mkdir "$owner"
+mount_identity=''
+cleanup() {
+	status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	restored=0
+	if [ -n "$mount_identity" ] && [ "$(identity "$target")" = "$mount_identity" ]; then
+		umount "$target" || exit 1
+		/etc/init.d/rpcd restart || restored=1
+	fi
+	wait_owner || restored=1
+	[ "$before" = "$(sha256sum "$target" /etc/config/rpcd /etc/config/system /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ] || restored=1
+	[ "$owner_signatures" = "$original_signatures" ] && [ "$owner_status" = "$original_status" ] || restored=1
+	rm -f "$owner/guard" "$owner/fwlive.sh"
+	rmdir "$owner" || restored=1
+	if [ "$restored" = 0 ]; then
+		echo 'PASS original fwlive executable, configuration, ACL and signatures restored'
+	else
+		status=1
+	fi
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+cp "$guard" "$owner/guard"
+awk '
+	/^LIBEXEC_DIR=/ {
+		print "LIBEXEC_DIR=/usr/libexec"
+		path++
+		next
+	}
+	$0 == "\tLC_ALL=C exec ucode -S \"$status_dir/fwlive-logging-status-worker.uc\"" {
+		print "\tLC_ALL=C exec ucode -S /usr/libexec/fwlive-logging-status-worker.uc"
+		status++
+		next
+	}
+	$0 == "\t\tubus -t 5 call log read \"{\\\"lines\\\":$3,\\\"stream\\\":false}\"" {
+		print "\t\texec /tmp/fw1502-owner/guard collector \"$$\" \"$3\""
+		changes++
+		next
+	}
+	{ print }
+	END { if (path != 1 || status != 1 || changes != 1) exit 1 }
+' "$target" >"$owner/fwlive.sh"
+chmod 700 "$owner/guard" "$owner/fwlive.sh"
+mount_identity=$(identity "$owner/guard")
+mount -o bind "$owner/guard" "$target"
+[ "$(identity "$target")" = "$mount_identity" ]
+/etc/init.d/rpcd restart
+wait_owner
+[ "$owner_signatures" = "$original_signatures" ]
+[ "$owner_status" = "$original_status" ]
+sh roles.sh --disposable-qemu --installed-reply-budget
+sh owner-lifecycle.sh --disposable-qemu
