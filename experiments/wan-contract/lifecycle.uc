@@ -1,59 +1,62 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Disposable named fixture only. No rpcd method, system UCI or real reload.
-import { checkFixture, inspectFixture, toggleFixture } from './direct.uc';
-import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+// Disposable host fixture only. No rpcd method, system UCI or real reload.
+import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
+import { withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 
 function begin(dir, action) {
-	let baseline = readBaseline(dir);
-	if (action == 'restore' && baseline === null)
+	if (action == 'restore' && !hasBaseline(dir))
 		return { changed: false };
 
 	const view = inspectFixture(dir);
 	if (view.error)
 		return view;
-	const previous = view.previous;
-	const off = previous & ~1;
-	const target = action == 'enable' ? (off | 1) : off;
-	const changed = previous != target;
+	const previous = view.previous, identity = view.identity, binding = view.binding;
+	let baseline = readBaseline(dir, binding);
+	if (action == 'restore' && baseline === null)
+		return { error: 'restore_raced' };
+	const off = toggleTarget(previous, false);
+	const target = action == 'enable' ? toggleTarget(previous, true) :
+	               (action == 'restore' && previous !== off ? baseline : off);
+	const changed = previous !== target;
 	// Restore never replays old operator bits. Explicit Disable intentionally
 	// clears just bit zero even when an operator has changed the other bits.
-	if (action == 'restore' && off != baseline)
+	if (action == 'restore' && decimal(off) != decimal(baseline))
 		return { error: 'baseline_value_mismatch' };
-	if (action == 'enable' && changed && baseline !== null && baseline != off)
+	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
 	// Even a restore retry without a UCI write supersedes older intent.
 	const generation = bumpGeneration(dir);
 	if (action == 'enable' && baseline === null) {
-		saveBaseline(dir, off);
+		saveBaseline(dir, off, binding);
 		baseline = off;
 	}
 	if (changed) {
-		const result = toggleFixture(dir, action == 'enable', null, previous);
+		const result = writeFixture(dir, previous, target, identity);
 		if (result.error)
 			return result;
 	}
 	if (!changed && (action == 'enable' || baseline === null))
 		return { changed: false };
 
-	return { changed, generation, previous, target, baseline, reload: true };
+	return { changed, generation, previous, target, baseline, identity, binding, reload: true };
 }
 
 function stillOwned(dir, plan) {
 	// A shell restore can retire the marker without changing generation.
-	if (readGeneration(dir) !== plan.generation || readBaseline(dir) !== plan.baseline)
+	if (readGeneration(dir) !== plan.generation || readBaseline(dir, plan.binding) !== plan.baseline)
 		return false;
 	const view = inspectFixture(dir);
-	return !view.error && view.previous === plan.target;
+	return !view.error && view.identity === plan.identity && view.previous === plan.target;
 }
 
 function compensate(dir, plan) {
 	if (!stillOwned(dir, plan))
 		return false;
 	bumpGeneration(dir);
-	const reverted = toggleFixture(dir, !!(plan.previous & 1), null, plan.target);
+	const reverted = writeFixture(dir, plan.target, plan.previous, plan.identity);
 	return reverted.changed === true;
 }
 
@@ -81,9 +84,9 @@ function finish(dir, action, plan, succeeded, onRetry) {
 			// must not claim the marker has been retired.
 			if (action == 'restore')
 				return { error: 'restore_raced' };
-			return { changed: plan.changed, retained: readBaseline(dir) !== null };
+			return { changed: plan.changed, retained: hasBaseline(dir) };
 		}
-		dropBaseline(dir, plan.baseline);
+		dropBaseline(dir, plan.baseline, plan.binding);
 		return { changed: plan.changed };
 	}, onRetry);
 }

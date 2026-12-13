@@ -38,23 +38,72 @@ const result = withLock(dir, () => {
 		assert(unlink(dir + '/generation'));
 	}
 
-	assert(readBaseline(dir) === null);
-	for (let mask in [2, 4, 6]) {
-		assert(saveBaseline(dir, mask) && readBaseline(dir) === mask);
-		reject(() => saveBaseline(dir, mask));
-		reject(() => dropBaseline(dir, mask == 2 ? 4 : 2));
-		assert(dropBaseline(dir, mask) && readBaseline(dir) === null);
+	const binding = { name: 'wan', network: 'wan', device: 'eth9', section: 'wide' };
+	for (let invalid in [null, 'wide', {}, { name: 'wan', section: '-' }]) {
+		reject(() => readBaseline(dir, invalid));
+		reject(() => saveBaseline(dir, '2', invalid));
 	}
-	reject(() => saveBaseline(dir, 3));
+	for (let field in ['name', 'network', 'device', 'section']) {
+		for (let value in [2, null, 'x\ry', 'x\ny', 'x' + chr(0) + 'y']) {
+			const bad = { ...binding };
+			bad[field] = value;
+			reject(() => saveBaseline(dir, '2', bad));
+		}
+	}
+	reject(() => saveBaseline(dir, '2', { ...binding, name: '' }));
+	for (let section in ['', '@zone[0]', 'a-b', '--', 'a.b', 'a b'])
+		reject(() => saveBaseline(dir, '2', { ...binding, section }));
+
+	const anonymous = { name: 'internet', network: 'wan wan6', device: 'eth9 ppp+', section: '-' };
+	assert(saveBaseline(dir, '02', anonymous));
+	const expected = 'FWLIVE_WAN_LOG_BASELINE_V2\ninternet\nwan wan6\neth9 ppp+\n-\n02\n';
+	assert(readfile(dir + '/baseline') === expected, 'anonymous marker spelling');
+	for (let changed in [{ ...anonymous, name: 'external' }, { ...anonymous, network: 'wan6 wan' },
+	                    { ...anonymous, device: 'eth9  ppp+' }, { ...anonymous, section: 'wide' }]) {
+		reject(() => readBaseline(dir, changed));
+		reject(() => dropBaseline(dir, '02', changed));
+		assert(readfile(dir + '/baseline') === expected, 'removed another binding');
+	}
+	assert(readBaseline(dir, anonymous) === '02' && dropBaseline(dir, '02', anonymous));
+	const empty = { name: 'wan', network: '', device: '', section: 'WAN_12' };
+	assert(saveBaseline(dir, '', empty) && readBaseline(dir, empty) === '');
+	assert(readfile(dir + '/baseline') === 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\n\n\nWAN_12\n\n');
+	assert(dropBaseline(dir, '', empty));
+
+	assert(readBaseline(dir, binding) === null);
+	const prefix = 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth9\nwide\n';
+	for (let mask in ['', '0', '2', '4', '6', '08', '0000000000', '0000000010', '4294967296', '9999999998']) {
+		assert(saveBaseline(dir, mask, binding) && readBaseline(dir, binding) === mask);
+		assert(readfile(dir + '/baseline') === prefix + mask + '\n', 'baseline spelling changed');
+		reject(() => saveBaseline(dir, mask, binding));
+		reject(() => dropBaseline(dir, mask === '' ? '0' : '', binding));
+		if (mask === '08')
+			reject(() => dropBaseline(dir, '8', binding));
+		assert(dropBaseline(dir, mask, binding) && readBaseline(dir, binding) === null);
+	}
+	for (let mask in [null, 2, false])
+		reject(() => saveBaseline(dir, mask, binding));
+	for (let mask in ['1', '03', '9999999999', '00000000000', '-2', '+2', '2 ', ' 2', '2.0',
+	                  '2\n', '2\r', '2' + chr(0), '2' + chr(0) + '4', '０']) {
+		reject(() => saveBaseline(dir, mask, binding));
+		put('baseline', prefix + mask + '\n');
+		reject(() => readBaseline(dir, binding));
+		assert(unlink(dir + '/baseline'));
+	}
+	for (let data in [prefix, prefix + '2', prefix + '2\nextra\n']) {
+		put('baseline', data);
+		reject(() => readBaseline(dir, binding));
+		assert(unlink(dir + '/baseline'));
+	}
 	put('baseline.legacy', '2\n');
-	reject(() => saveBaseline(dir, 2));
+	reject(() => saveBaseline(dir, '2', binding));
 	assert(unlink(dir + '/baseline.legacy'));
 	put('baseline', 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan\neth8\nwide\n2\n');
-	reject(() => readBaseline(dir));
-	reject(() => dropBaseline(dir, 2));
+	reject(() => readBaseline(dir, binding));
+	reject(() => dropBaseline(dir, '2', binding));
 	assert(unlink(dir + '/baseline'));
 	assert(symlink('missing', dir + '/baseline'));
-	reject(() => saveBaseline(dir, 2));
+	reject(() => saveBaseline(dir, '2', binding));
 	assert(unlink(dir + '/baseline'));
 	return 42;
 });
