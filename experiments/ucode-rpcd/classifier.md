@@ -32,7 +32,10 @@ visible. The C-locale awk span still includes it, and ucode follows awk.
 
 The typed worker rejects embedded NUL before entering the native regex
 engine. The generated awk JSON decoder can drop NUL, so this case has a
-separate ucode test. The worker leaves input transport, poll limits, reply
-construction, and summary aggregation with their existing owners. These
-tests cover boolean decisions only. The shipped scripts and packages do
+separate ucode test. The optional second argument to
+`createClassifier(spec, observe)` receives the normalized message, first
+action in lowercase (or an empty string), and rule label for each positive
+decision. The [poll experiment](../ucode-rpcd-poll/README.md) aggregates
+these values per sample and tests summary parity separately. The classifier
+tests above cover boolean decisions only. The shipped scripts and packages do
 not load this module.

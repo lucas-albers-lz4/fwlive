@@ -67,8 +67,30 @@ function withoutRuleHint(message, actionWords) {
 	return message;
 }
 
+// Use the same normalized message and rule lexer as the decision path.
+// The generated filter omits default zone labels from native rule rankings.
+function summaryRule(message) {
+	const timestamp = match(message, /^\[[[:space:]]*[0-9.]+\][[:space:]]*/);
+	if (timestamp)
+		message = substr(message, length(timestamp[0]));
+	if (match(message, /^fw4:/i))
+		return 'fw4';
+	const native = timestamp && match(message, NATIVE_HINT);
+	if (native) {
+		const label = rtrim(substr(native[0], 0, length(native[0]) - length(native[4])), ' \t');
+		if (match(label, /^((drop|reject) [A-Za-z0-9_.-]+ (in|out|forward)|drop [A-Za-z0-9_.-]+ invalid ct state):$/))
+			return '';
+		return rtrim(label, ':');
+	}
+	const token = match(message, TOKEN_HINT);
+	if (token)
+		return token[1];
+	const colon = match(message, COLON_HINT);
+	return colon && lc(colon[1]) != 'kernel' && lc(colon[1]) != 'iptables' ? colon[1] : '';
+}
+
 // spec is trusted experiment configuration serialized directly from core.
-export function createClassifier(spec) {
+export function createClassifier(spec, observe) {
 	const glue = regexp('(' + join('|', spec.glueKeys) + ')=');
 	const trimAtom = '(' + join('|', spec.trimWhitespace) + ')';
 	const trimStart = regexp('^' + trimAtom + '+');
@@ -98,10 +120,14 @@ export function createClassifier(spec) {
 			return false;
 
 		const actionText = replace(withoutRuleHint(message, spec.actionWords), KV_SPAN, '$1');
-		const facts = { message, action: !!match(actionText, actions), hint: !!match(message, hints) };
+		const action = match(actionText, actions);
+		const facts = { message, action: !!action, hint: !!match(message, hints) };
 		for (let predicate in predicates)
-			if (predicate(facts))
+			if (predicate(facts)) {
+				if (observe)
+					observe(message, action ? lc(action[2]) : '', summaryRule(message));
 				return true;
+			}
 		return false;
 	};
 };

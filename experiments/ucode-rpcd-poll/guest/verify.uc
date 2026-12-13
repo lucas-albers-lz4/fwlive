@@ -4,9 +4,34 @@
 import { stdin } from 'fs';
 
 const role = ARGV[0];
-const result = json(stdin.read(65536)).result;
+const input = json(stdin.read(262144));
+const sample = ARGV[1] == 'sample' || ARGV[1] == 'parallel';
+const result = sample ? input[0].result : input.result;
 assert(result?.[0] === 0 && type(result[1]) == 'object', 'HTTP method did not succeed');
 const data = result[1];
+
+// Compare complete typed replies without writing guest logs to stdout.
+function same(a, b) {
+	if (type(a) != type(b))
+		return false;
+	if (type(a) == 'array') {
+		if (length(a) != length(b))
+			return false;
+		for (let i = 0; i < length(a); i++)
+			if (!same(a[i], b[i]))
+				return false;
+		return true;
+	}
+	if (type(a) == 'object') {
+		if (length(keys(a)) != length(keys(b)))
+			return false;
+		for (let k, v in a)
+			if (!(k in b) || !same(v, b[k]))
+				return false;
+		return true;
+	}
+	return a === b;
+}
 
 if (ARGV[1] == 'login') {
 	const grants = data.acls.ubus;
@@ -14,15 +39,27 @@ if (ARGV[1] == 'login') {
 		const methods = grants[object] ?? [];
 		return index(methods, method) >= 0 || index(methods, '*') >= 0;
 	}
-	assert(allows('fw1502', 'count'), 'probe grant missing');
+	assert(allows('fw1502', 'count') && allows('fw1502', 'sample'), 'probe grant missing');
 	assert(allows('fwlive', 'poll') == (role == 'app' || role == 'both' || role == 'writer'), 'poll scope');
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])
 		assert(allows('fwlive', method) == (role == 'writer'), 'WAN scope');
+} else if (sample && role == 'both') {
+	if (ARGV[1] == 'parallel' && same(data, { error: 'poll_busy' })) {
+		print('busy\n');
+		exit(0);
+	}
+	assert(type(data.log) == 'array' && length(data.log) > 0 &&
+	       length(data.log) < data.messages_received && data.messages_received <= 50, 'bad filtered window');
+	assert(type(data.summary) == 'object' && same(data, input[1]), 'sample differs from installed shell');
+	if (ARGV[1] == 'parallel')
+		print('match\n');
 } else {
-	assert(length(keys(data)) == 1, 'unexpected response fields');
-	if (role == 'both')
+	assert(length(keys(data)) == (role == 'both' ? 2 : 1), 'unexpected response fields');
+	if (role == 'both') {
 		assert(type(data.count) == 'int' && data.count > 0 && data.count <= 50, 'expected bounded count');
-	else
+		assert(type(data.firewall) == 'int' && data.firewall > 0 && data.firewall < data.count,
+		       'expected firewall and non-firewall rows');
+	} else
 		assert(data.error === 'poll_access_denied', 'expected explicit denial');
 }
