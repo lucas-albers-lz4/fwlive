@@ -95,9 +95,16 @@ done
 for role in app writer; do
 	"${verify_installed[@]}" "$role" installed-poll <<< '{"result":[0,{"log":[],"error":"poll_access_denied"}]}'
 done
-installed_sample='{"result":[0,{"log":[{"msg":"selected"}],"messages_received":2}]}'
+selected='{"log":[{"msg":"first"},{"msg":"second"}],"messages_received":250,"summary":{}}'
+printf '[%s,%s]' "$selected" "$selected" | "${verify_installed[@]}" both installed-filter
+if printf '[%s,%s]' "$selected" '{"log":[],"messages_received":250,"summary":{}}' |
+	"${verify_installed[@]}" both installed-filter >/dev/null 2>&1; then
+	echo 'FAIL installed filter verifier accepted a changed compact reply' >&2
+	exit 1
+fi
+installed_sample='{"result":[0,{"log":[{"msg":"first"},{"msg":"second"}],"messages_received":250,"summary":{},"adaptive":1,"effective_limit":250,"truncated":1,"shed":{"level":"hot","limit":250}}]}'
 printf '[%s,%s]' "$installed_sample" "$installed_sample" | "${verify_installed[@]}" both installed-poll
-if printf '[%s,%s]' "$installed_sample" '{"result":[0,{"log":[],"messages_received":2}]}' |
+if printf '[%s,%s]' "$installed_sample" '{"result":[0,{"log":[{"msg":"first"},{"msg":"second"}],"messages_received":250,"summary":{},"adaptive":1,"effective_limit":250,"truncated":0}]}' |
 	"${verify_installed[@]}" both installed-poll >/dev/null 2>&1; then
 	echo 'FAIL installed poll verifier accepted a changed reply' >&2
 	exit 1

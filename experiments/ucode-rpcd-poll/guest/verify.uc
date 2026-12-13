@@ -29,12 +29,24 @@ function same(a, b) {
 	return a === b;
 }
 
+if (ARGV[1] == 'installed-filter') {
+	const native = input[0], baseline = input[1];
+	assert(native?.messages_received === 250 && length(native.log) === 2 &&
+	       type(native.summary) == 'object' && same(native, baseline),
+	       'expected matching compact filter replies for the captured window');
+	exit(0);
+}
+
 if (ARGV[1] == 'installed-poll') {
 	if (role == 'both') {
 		const reply = input[0], baseline = input[1];
 		const result = reply?.result;
-		assert(result?.[0] === 0 && type(result[1]?.log) == 'array' && length(result[1].log) > 0,
-		       'native filter returned no selected rows');
+		assert(result?.[0] === 0 && result[1]?.messages_received === 250 &&
+		       type(result[1]?.log) == 'array' && length(result[1].log) === 2,
+		       'native filter returned an unexpected window');
+		assert(result[1].adaptive === 1 && result[1].effective_limit === 250 &&
+		       result[1].truncated === 1 && same(result[1].shed, { level: 'hot', limit: 250 }),
+		       'installed poll did not use the seeded hot plan');
 		assert(baseline?.result?.[0] === 0 && same(result, baseline.result),
 		       'native filter differs from installed shell');
 	} else if (role == 'app' || role == 'writer') {

@@ -42,6 +42,8 @@ paused_log=''
 filter=/usr/libexec/fwlive-log-filter.sh
 filter_hash=''
 filter_mount_id=''
+adaptive_state=/var/run/fwlive-state.json
+adaptive_seeded=0
 filter_identity() {
 	ucode -S -e '
 		import { stat } from "fs";
@@ -64,6 +66,9 @@ if [ "$installed_filter" = 1 ]; then
 	filter_hash=$(sha256sum "$filter")
 	signatures=$(fwlive_signatures)
 	[ "$(printf '%s\n' "$signatures" | wc -l)" -eq 6 ]
+	for file in "$adaptive_state" "$adaptive_state.lock" /var/run/fwlive-adaptive-off; do
+		[ ! -e "$file" ] && [ ! -L "$file" ]
+	done
 fi
 # The disposable guest has one logd. Check the process start time as well
 # as its name and PID before sending either signal.
@@ -103,7 +108,12 @@ cleanup() {
 		fi
 		[ "$(sha256sum "$filter")" = "$filter_hash" ] || failed=1
 		if [ "$failed" = 0 ]; then
-			rm -f "$work/native-filter" "$work/filter.calls" || failed=1
+			for file in adaptive-seed log-window native-filter native-input native-output filter.calls adaptive-after; do
+				rm -f "$work/$file" || failed=1
+			done
+		fi
+		if [ "$adaptive_seeded" = 1 ]; then
+			rm -f "$adaptive_state" "$adaptive_state.lock" || failed=1
 		fi
 	fi
 	resume_logd || failed=1
@@ -310,31 +320,56 @@ logd_deadline() {
 	echo 'PASS three delayed log reads and same-session recovery with retained hot feedback'
 }
 if [ "$installed_filter" = 1 ]; then
+	# Seed the hot plan for both lanes. Only this idle fixture uses the state
+	# paths, which were absent when the harness started.
+	printf '%s\n' '{"duration_ms":900,"limit":250,"bucket":"hot","warm_halved":0,"shed":1,"completed_cs":1,"recovery_limit":0}' >"$work/adaptive-seed"
 	for role in both neither app logs writer; do
 		login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-$role\",\"password\":\"$password\"}")
 		printf '%s' "$login" | ucode -S verify.uc "$role" installed-login
 		sid=$(printf '%s' "$login" | jsonfilter -e '@.result[1].ubus_rpc_session')
 		[ "${#sid}" = 32 ]
-		prepare_request "$sid" fwlive poll '{"addresses":["50"]}'
+		prepare_request "$sid" fwlive poll '{"addresses":["500"]}'
 		if [ "$role" = both ]; then
-			awk 'BEGIN { for (i=1; i<=60; i++) print "idle", i }' | logger -t fw1502
-			logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+			awk 'BEGIN { for (i=1; i<=260; i++) print "idle", i }' | logger -t fw1502
+			logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP SPT=12345 DPT=443'
+			logger -t fw4 'REJECT IN=wan OUT= SRC=192.0.2.2 DST=198.51.100.2 PROTO=UDP SPT=23456 DPT=53'
 			sleep 1
+			window=$(ubus -t 2 call log read '{"lines":250,"stream":false}')
+			printf '%s' "$window" >"$work/log-window"
+			expected_filter=$(FWLIVE_SUMMARY=1 "$filter" /tmp <"$work/log-window")
+			adaptive_seeded=1
+			cp "$work/adaptive-seed" "$adaptive_state"
 			expected=$(fetch)
+			[ -s "$adaptive_state" ] && ! cmp -s "$work/adaptive-seed" "$adaptive_state" || exit 1
+			[ "$(ubus -t 2 call log read '{"lines":250,"stream":false}')" = "$window" ]
 			cat >"$work/native-filter" <<EOF
 #!/bin/sh
+set -eu
 printf '%s\n' invoked >>'$work/filter.calls'
-exec ucode -S /tmp/fw1502/ucode-rpcd-poll/filter-stdin.uc /tmp/fw1502/spec.json
+cat >'$work/native-input'
+status=0
+ucode -S /tmp/fw1502/ucode-rpcd-poll/filter-stdin.uc /tmp/fw1502/spec.json \
+	<'$work/native-input' >'$work/native-output' || status=\$?
+cat '$work/native-output'
+exit "\$status"
 EOF
 			chmod 700 "$work/native-filter"
 			filter_mount_id=$(filter_identity "$work/native-filter")
 			mount -o bind "$work/native-filter" "$filter"
 			[ "$(filter_identity "$filter")" = "$filter_mount_id" ]
+			cp "$work/adaptive-seed" "$adaptive_state"
 			response=$(fetch)
+			[ -s "$adaptive_state" ] && ! cmp -s "$work/adaptive-seed" "$adaptive_state" || exit 1
+			cp "$adaptive_state" "$work/adaptive-after"
+			cmp -s "$work/log-window" "$work/native-input"
+			printf '[%s,%s]' "$(cat "$work/native-output")" "$expected_filter" | ucode -S verify.uc both installed-filter
 			printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both installed-poll
+			sha256sum "$work/adaptive-seed" "$work/log-window"
+			echo 'PASS matched adaptive seed, captured log window, compact filter and full HTTP reply'
 		else
 			fetch | ucode -S verify.uc "$role" installed-poll
 		fi
+		cmp -s "$adaptive_state" "$work/adaptive-after"
 		[ "$(cat "$work/filter.calls")" = invoked ]
 		echo "PASS $role installed poll and WAN scope"
 	done
