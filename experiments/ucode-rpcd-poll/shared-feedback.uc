@@ -33,9 +33,11 @@ function publish(path, state) {
 	const file = open(temp, 'wx', 0600);
 	if (!file)
 		return false;
-	const written = file.write(data) === length(data) && file.flush();
+	// fs.flush() reports opposite success values on two host builds.
+	// Close, then verify every byte before replacing the last good state.
+	const written = file.write(data) === length(data);
 	file.close();
-	if (written && rename(temp, path))
+	if (written && readfile(temp, length(data) + 1) === data && rename(temp, path))
 		return true;
 	unlink(temp);
 	return false;

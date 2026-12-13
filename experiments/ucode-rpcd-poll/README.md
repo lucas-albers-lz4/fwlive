@@ -78,7 +78,9 @@ lock while reading or classifying logs. After a successful sample, the
 worker takes a nonblocking exclusive lock on the separate lock file,
 retrying up to ten times with 5 ms sleeps. It rereads the latest state,
 applies `recordPoll` to the retained plan and publishes any update by
-flushing and renaming a sibling temporary file. Only a lock holder can
+closing a sibling temporary file, comparing its complete contents to the
+serialized state and renaming it. The readback avoids relying on inconsistent
+`flush()` results across ucode builds. Only a lock holder can
 reclaim a temporary file left by a previous writer. A busy lock skips
 feedback and preserves the sample. There is no unlocked write fallback.
 

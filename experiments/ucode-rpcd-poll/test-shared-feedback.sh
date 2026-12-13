@@ -60,6 +60,13 @@ poll "$dir/empty" none
 verify no-clock '.effective_limit == 250 and .shed.level == "hot"'
 cmp "$dir/hot" "$dir/state"
 
+# A publication failure must preserve both the reply and the old state.
+mkdir "$dir/state.new"
+poll "$dir/empty" 100
+verify unavailable '.effective_limit == 250 and .shed.level == "hot"'
+cmp "$dir/hot" "$dir/state"
+rmdir "$dir/state.new"
+
 # Model a writer exiting between its first write and the atomic rename.
 printf '{"partial":' > "$dir/state.new"
 # Skip feedback on lock contention. Still serve the snapshot and release
