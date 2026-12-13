@@ -119,6 +119,23 @@ These are controlled overlaps, not a sustained load test or a real reload.
 `enable_wan_logging`, `disable_wan_logging` and `restore_wan_log_baseline`.
 Respect the isolated UCI and state paths. The race hooks currently intercept
 the shell writer's identity read, `uci set` and `flock -n 9` calls. An adapter using direct
-libuci will need equivalent hooks at those boundaries. Timed lock waits,
+libuci will need equivalent hooks at those boundaries. Longer lock waits,
 stress under independent clients and actual package installation, upgrade,
 downgrade and removal remain open under #1505.
+
+## Timed lock contention (#1505)
+
+```sh
+FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --lock-wait
+```
+
+Six host cases exercise Enable, Disable and uninstall restore with a
+one-second retry budget. The fixture holds a separate open description
+of the real lock file. At the first retry it checks the committed file,
+UCI delta, marker, generation and reload count, then sleeps one second.
+It either retains the lock through timeout or releases it before the
+second attempt. A successful retry must commit the expected mask, leave
+no staged edits, update the marker appropriately and reload exactly once.
+
+This tests retry behavior with a controlled handoff. It does not measure
+latency, run independent clients or exercise package-manager dispatch.
