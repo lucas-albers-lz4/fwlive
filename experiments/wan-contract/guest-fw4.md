@@ -27,7 +27,7 @@ unlocked reload callback and checks that a separate descriptor can
 acquire the lock. It mounts the resulting file over the guest firewall
 file, runs `fw4 check` and `/etc/init.d/firewall reload`, inspects the running nftables
 chain, then removes the mount before acknowledging the callback.
-A failed check aborts the worker. The exit trap attempts to unmount
+An unexpected check result aborts the worker. The exit trap attempts to unmount
 and reload the original configuration. The worker receives the service
 outcome through a file published by rename after unmount.
 
@@ -65,22 +65,32 @@ retired the marker. The test checks generations, both staging areas,
 the complete CLI view and the running rule count. A separate interruption
 test sent TERM just after moving the state file. The state file returned,
 the bind mount was gone, the original file checksum and WAN rule passed,
-and the recovery sequence ran successfully again.
+and the recovery sequence ran successfully again. A second test forced
+unmount to fail during that interruption. Cleanup still restored the
+state file byte for byte, stopped before reloading the mounted input,
+and left the temporary directory intact. The lab operator then unmounted
+the file and reloaded the original configuration.
 
 ### A zero service status can hide rejection
 
-The final diagnostic uses a separate copy of the original on-mask
-configuration with a deliberately invalid nftables include. The guest
-is still running the off-mask rules. On 25.12.5, `fw4 check` failed and
-the service emitted a syntax error naming the include, yet returned 0.
-The running chain stayed off. The diagnostic records the observed exit
-code, checks that the rule stayed absent, then reloads the unmodified
-original. It does not send a fabricated failure to the writer.
+The last Enable case adds a deliberately invalid nftables include to a
+copy of the committed on-mask file. The original private commit remains
+unchanged. The harness mounts this faulty copy and runs `fw4 check`.
+Rejection skips the service call and sends the failed result back to
+the writer. The writer rolled back Enable, retained the saved marker
+and recovered on a fresh restore. The WAN log rule stayed absent.
 
-The shipped shell helper relies on the service status. This result limits
-what a successful return can establish. Before packaging a new writer,
-test how it handles a rejected ruleset when the service returns success.
-The explicit failure cases above cover nonzero status only.
+The diagnostic then submits the same rejected input to the service
+independently of the writer. On 25.12.5 the service emitted a syntax
+error naming the include, yet returned 0. The running chain stayed off.
+The harness reports the actual status and checks the rule count before
+reloading the unmodified original.
+
+The shipped shell helper relies on the service status. Preflight caught
+this particular rejection in the lab. The check and reload are separate
+operations, so a change between them or a runtime failure can still
+leave the applied state uncertain. Verifying the applied state remains
+a packaging gate.
 
 The harness runs the service outside ucode. It does not install the writer,
 exercise rpcd or measure packet delivery.

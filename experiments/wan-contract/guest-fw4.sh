@@ -30,8 +30,8 @@ dir=$(mktemp -d /tmp/fw1505.XXXXXXXX)
 readonly dir
 restore_state() {
 	if [ -f "$dir/fw4.state" ]; then
-		[ ! -e "$state" ] && [ ! -L "$state" ] || exit 1
-		mv "$dir/fw4.state" "$state" || exit 1
+		[ ! -e "$state" ] && [ ! -L "$state" ] || return 1
+		mv "$dir/fw4.state" "$state" || return 1
 	fi
 }
 dirty=0
@@ -43,8 +43,12 @@ cleanup() {
 		kill "$worker" 2>/dev/null || :
 		wait "$worker" || :
 	fi
-	if [ "$mounting" = 1 ] && ! unmounted; then umount "$live" || exit 1; fi
-	restore_state
+	# Attempt both repairs even if one fails. Never reload a still-mounted
+	# fixture or discard a state file that could not be put back.
+	failed=0
+	if [ "$mounting" = 1 ] && ! unmounted; then umount "$live" || failed=1; fi
+	restore_state || failed=1
+	[ "$failed" = 0 ] || exit 1
 	if [ "$dirty" = 1 ]; then
 		fw4 reload || exit 1
 		rules 1 || exit 1
@@ -89,16 +93,23 @@ refuse_reload() {
 	[ "$rc" = 1 ]
 	grep -Fq 'firewall does not appear to be loaded' "$dir/error"
 }
-# Independent diagnostic. The active log rule is absent and the original
-# file would re-enable it. A syntax rejection must leave the chain off.
-probe_status() {
+# Append a faulty include only to the mount source. The writer must be
+# able to compensate its own still-identical private commit.
+reject_preflight() {
 	printf 'not_a_valid_statement\n' >"$dir/invalid.nft"
-	cp "$dir/original" "$dir/probe"
+	cp "$dir/config/firewall" "$dir/probe"
 	printf "\nconfig include\n\toption type 'nftables'\n\toption path '%s'\n" \
 		"$dir/invalid.nft" >>"$dir/probe"
 	mount_config "$dir/probe"
-	if fw4 check >"$dir/error" 2>&1; then exit 1; fi
+	rc=0
+	fw4 check >"$dir/error" 2>&1 || rc=$?
+	[ "$rc" != 0 ]
 	grep -Fq "$dir/invalid.nft" "$dir/error"
+	grep -Fq 'syntax error' "$dir/error"
+}
+# Replay the same rejected input through the service independently.
+probe_status() {
+	mount_config "$dir/probe"
 	rc=0
 	/etc/init.d/firewall reload >"$dir/error" 2>&1 || rc=$?
 	grep -Fq "$dir/invalid.nft" "$dir/error"
@@ -131,14 +142,18 @@ reload_case() {
 	else
 		cmp "$dir/expected-off" "$dir/committed"
 	fi
-	mount_config "$dir/config/firewall"
-	fw4 check
-	dirty=1
-	rc=0
-	case "$outcome" in
-		rollback|retain) refuse_reload ;;
-		*) /etc/init.d/firewall reload || rc=$?; [ "$rc" = 0 ] ;;
-	esac
+	if [ "$outcome" = preflight ]; then
+		reject_preflight
+	else
+		mount_config "$dir/config/firewall"
+		fw4 check
+		dirty=1
+		rc=0
+		case "$outcome" in
+			rollback|retain) refuse_reload ;;
+			*) /etc/init.d/firewall reload || rc=$?; [ "$rc" = 0 ] ;;
+		esac
+	fi
 	rules "$expected"
 	release_config
 	if [ "$rc" = 0 ]; then echo ok; else echo failed; fi >"$dir/status"
@@ -147,10 +162,10 @@ reload_case() {
 	worker=
 	[ ! -s "$dir/writer/firewall" ] && [ ! -s "$dir/delta/firewall" ] || exit 1
 	case "$outcome" in
-		rollback|retain)
+		rollback|retain|preflight)
 			[ "$(jsonfilter -i "$dir/result" -e '@.error')" = firewall_reload_failed ]
-			rolled=false
-			if [ "$outcome" = rollback ]; then rolled=true; fi
+			rolled=true
+			if [ "$outcome" = retain ]; then rolled=false; fi
 			[ "$(jsonfilter -i "$dir/result" -e '@.rolledBack')" = "$rolled" ] ;;
 		retry) [ "$(jsonfilter -i "$dir/result" -e '@.changed')" = false ] ;;
 		success) [ "$(jsonfilter -i "$dir/result" -e '@.changed')" = true ] ;;
@@ -201,7 +216,17 @@ fi
 native show firewall >"$dir/restored"
 cmp "$dir/off" "$dir/restored"
 [ ! -e "$dir/baseline" ]
-if [ "$recovery" = 1 ]; then probe_status; fi
+if [ "$recovery" = 1 ]; then
+	reload_case enable 0 preflight
+	native show firewall >"$dir/reverted"
+	cmp "$dir/off" "$dir/reverted"
+	cmp "$dir/saved" "$dir/baseline"
+	[ "$(cat "$dir/generation")" = 10 ]
+	reload_case restore 0 retry
+	[ ! -e "$dir/baseline" ]
+	[ "$(cat "$dir/generation")" = 11 ]
+	probe_status
+fi
 cmp "$live" "$dir/original"
 fw4 reload
 rules 1
