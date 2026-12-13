@@ -2,7 +2,8 @@
 
 Use a fresh disposable Q35 x86/64 VM on the [25.12.5 image used for the
 experiment](../ucode-lifetime.md). The harness restarts rpcd several times.
-It installs a temporary local ubus object, takes two file locks and binds a
+It installs a temporary local ubus object, takes two admission locks, briefly locks the real firewall config for the
+rules tests and binds a
 silent UDP listener to 127.0.0.2 port 53. Use an isolated guest with no
 other users. Do not run it on a router serving traffic.
 
@@ -39,7 +40,7 @@ does not already exist.
 tar -C "$out" -cf - . | ssh "$guest" \
   'mkdir -m 700 /tmp/fw1500 && cd /tmp/fw1500 && tar xf -'
 ssh "$guest" 'cd /tmp/fw1500 && ./measure.sh'
-timeout 90 ssh "$guest" 'cd /tmp/fw1500 && ./run.sh --disposable-qemu'
+timeout 110 ssh "$guest" 'cd /tmp/fw1500 && ./run.sh --disposable-qemu'
 ```
 
 The measurement script checks the 4 MiB cap and runs five batches of 100
@@ -55,7 +56,14 @@ compares the raw direct and supervised replies, then parses the ubus
 reply and compares the full object in its original key order. Keep the
 firewall stable during the run.
 
-Look for the rules parity result, four lifecycle PASS lines and the cleanup confirmation. The exit trap stops
+The first two lifecycle cases hold an exclusive flock on a read-only
+descriptor for /etc/config/firewall. They check the unmodified rules worker
+waiting on its UCI child, then check that the original tree disappears
+while a separate lock attempt still fails. The harness explicitly unlocks
+before comparing a fresh rules call with the direct baseline. This requires
+a disposable, idle guest with no other configuration users.
+
+Look for rules parity, six lifecycle PASS lines and the cleanup confirmation. The exit trap stops
 the receiver, removes its plugin link and checks that the system and session
 objects return without the probe. Discard the VM after testing, including
 after an interrupted run.
