@@ -11,7 +11,7 @@ FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh
 
 ## Passing transaction cases
 
-The default suite covers 14 cases. Reloads are stubs and uninstall calls
+The default suite covers 18 cases. Reloads are stubs and uninstall calls
 the restore helper directly. The suite uses a deterministic callback to
 place edits at specific transaction boundaries.
 
@@ -28,12 +28,8 @@ place edits at specific transaction boundaries.
 
 ## Disable selection regression (#1490)
 
-Run this acceptance check separately from the passing baseline. It exits
-nonzero on the shipped helper in repository snapshot `8687f6f`. The last
-change to `fwlive-logging.sh` was `4bdefe1` (#1489). Both commits contain
-the same helper blob (`4b1b01f82e23d3e2ebf6e5d6d836e525c7d4cd5a`).
-Keep that failure visible until the writer is corrected, then include this
-case in the passing suite.
+All three reorder cases run in the default suite and in the native UCI checks
+in `scripts/fwlive-test.sh`. To run them in isolation use the following command.
 
 ```sh
 FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --disable-reorder
@@ -44,20 +40,25 @@ starts at 5. The fixture moves LAN to the first anonymous zone after
 Disable selects WAN but before the lock is acquired. Both zones have
 the filter bit set. The expected result is `wan_zone_identity_changed`,
 LAN 5, WAN 3, an unchanged post-reorder configuration, marker and generation,
-an empty staging area and no reload. The current helper reports success
-and changes LAN to 4 while WAN stays at 3.
+an empty staging area and no reload.
 
-The host tests use the [documented native UCI build](../../docs/developer/build-and-test.md).
-Both dash and BusyBox ash reproduced the failure. A test-only adapter
-that refused after the preamble passed the check for unchanged state.
-That control only validates the test. The production correction is separate.
+Two more cases move a replacement WAN into the same ordinal, keeping
+the name `wan` but changing the network and device. One edit occurs at
+lock acquisition and the other at the first operation identity read after
+selection. Disable must refuse both. The default suite also verifies that a named section
+`wan` with no explicit name or network can still be disabled.
+
+Using the [documented native UCI build](../../docs/developer/build-and-test.md),
+both dash and BusyBox ash reproduced the original failure on repository
+snapshot `8687f6f` (helper revision `4bdefe1`, #1489). The old helper
+reported success and changed LAN to 4 while WAN stayed at 3.
 
 ## Future adapters
 
 `FWLIVE_WAN_CONTRACT_ADAPTER` may name a shell adapter implementing
 `enable_wan_logging`, `disable_wan_logging` and `restore_wan_log_baseline`.
 Respect the isolated UCI and state paths. The race hooks currently intercept
-the shell writer's `uci set` and `flock -n 9` calls. An adapter using direct
+the shell writer's identity read, `uci set` and `flock -n 9` calls. An adapter using direct
 libuci will need equivalent hooks at those boundaries. Timed lock waits,
 stress under independent clients and actual package installation, upgrade,
 downgrade and removal remain open under #1505.

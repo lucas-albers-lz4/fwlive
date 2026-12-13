@@ -58,28 +58,63 @@ setup_enabled() {
 	rm -f "$WORK/reloads"
 }
 
-# Standalone acceptance test for #1490. A second administrator commits
-# the reorder between selection and acquisition of the fwlive-only lock.
-if [ "${1:-}" = --disable-reorder ]; then
-	scenario=disable-reorder
+[ "$#" = 0 ] || { [ "$#" = 1 ] && [ "$1" = --disable-reorder ]; } || exit 2
+
+# Isolate the hooks in a subshell. A second administrator commits the
+# #1490 reorder at identity capture or while waiting for the logging lock.
+check_disable_reorder() (
+	scenario="$1"
+	rm -f "$WORK/reordered"
 	reset_fixture
-	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" 		"$WORK/config/firewall" >"$WORK/anonymous"
+	sed -e 's/^config zone .*/config zone/' -e "s/option log '4'/option log '5'/" \
+		"$WORK/config/firewall" >"$WORK/anonymous"
 	mv "$WORK/anonymous" "$WORK/config/firewall"
 	setup_enabled
 	[ "$(native get 'firewall.@zone[0].log')" = 3 ] || fail 'unexpected WAN baseline'
 	cp "$FWLIVE_WAN_LOG_GENERATION_FILE" "$WORK/generation"
-	flock() {
-		if [ "$*" = '-n 9' ] && [ ! -e "$WORK/reordered" ]; then
-			native reorder 'firewall.@zone[1]=0' || return 1
-			native commit firewall || return 1
-			cp "$WORK/config/firewall" "$WORK/reordered" || return 1
+	move_zone() {
+		if [ "$scenario" != disable-reorder ]; then
+			# Keep the selected name and ordinal but replace the bindings.
+			native set 'firewall.@zone[0].name=oldwan' || return 1
+			native set 'firewall.@zone[0].network=oldwan' || return 1
+			native set 'firewall.@zone[1].name=wan' || return 1
+			native set 'firewall.@zone[1].network=wan6' || return 1
+			native set 'firewall.@zone[1].device=eth8' || return 1
 		fi
-		command flock "$@"
+		native reorder 'firewall.@zone[1]=0' || return 1
+		native commit firewall || return 1
+		cp "$WORK/config/firewall" "$WORK/reordered"
 	}
+	if [ "$scenario" = disable-before-capture ]; then
+		# The first type check selects WAN. Move it at the second check,
+		# the first UCI read of the operation capture.
+		uci() {
+			if [ "$*" = '-q get firewall.@zone[0]' ] && [ ! -e "$WORK/reordered" ]; then
+				if [ -e "$WORK/selected" ]; then
+					move_zone || return 1
+				else
+					: >"$WORK/selected"
+				fi
+			fi
+			native "$@"
+		}
+	else
+		flock() {
+			if [ "$*" = '-n 9' ] && [ ! -e "$WORK/reordered" ]; then
+				move_zone || return 1
+			fi
+			command flock "$@"
+		}
+	fi
 	result=$(disable_wan_logging)
-	[ -f "$WORK/reordered" ] || fail 'lock hook did not run'
-	[ "$(native get 'firewall.@zone[0].name')" = lan ] || fail 'LAN did not move'
-	[ "$(native get 'firewall.@zone[1].name')" = wan ] || fail 'WAN did not move'
+	[ -f "$WORK/reordered" ] || fail 'reorder hook did not run'
+	if [ "$scenario" != disable-reorder ]; then
+		[ "$(native get 'firewall.@zone[0].name')" = wan ] || fail 'replacement WAN did not move'
+		[ "$(native get 'firewall.@zone[0].device')" = eth8 ] || fail 'device did not change'
+	else
+		[ "$(native get 'firewall.@zone[0].name')" = lan ] || fail 'LAN did not move'
+		[ "$(native get 'firewall.@zone[1].name')" = wan ] || fail 'WAN did not move'
+	fi
 	lan=$(native get 'firewall.@zone[0].log')
 	wan=$(native get 'firewall.@zone[1].log')
 	[ "$lan" = 5 ] && [ "$wan" = 3 ] || fail "expected LAN=5 WAN=3, got LAN=$lan WAN=$wan, reply=$result"
@@ -90,9 +125,25 @@ if [ "${1:-}" = --disable-reorder ]; then
 	assert_clean_delta 'staged state changed'
 	[ ! -e "$WORK/reloads" ] || fail 'unexpected reload'
 	echo "PASS $scenario"
-	exit 0
-fi
-[ "$#" -eq 0 ] || exit 2
+)
+check_disable_reorder disable-reorder
+check_disable_reorder disable-rebind
+check_disable_reorder disable-before-capture
+[ "${1:-}" != --disable-reorder ] || exit 0
+
+# A named section without option name uses its section ID as its name.
+scenario=disable-implicit-name
+reset_fixture
+native rename firewall.wide=wan
+native delete firewall.wan.name
+native delete firewall.wan.network
+native set firewall.wan.log=3
+native commit firewall
+result=$(disable_wan_logging)
+case "$result" in *'"ok":true,"changed":true'*) ;; *) fail "unexpected reply: $result" ;; esac
+[ "$(native get firewall.wan.log)" = 2 ] || fail 'implicit WAN mask not updated'
+assert_clean_delta 'implicit WAN left staged state'
+echo "PASS $scenario"
 
 for scenario in enable-pending disable-pending uninstall-pending; do
 	reset_fixture

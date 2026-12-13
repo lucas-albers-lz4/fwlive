@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- WAN Disable now stops if it cannot verify the selected zone or if the firewall configuration changes while it records the zone identity. This prevents a zone reorder from turning off logging on the wrong zone (#1490, #1527).
+
 ### Changed
 - Use native UCI for logging status on the 25.12 feed. Oversized firewall input reports no WAN while retaining independent diagnostics. The 23.05 and 24.10 feeds retain the shell reader (#1499).
 
