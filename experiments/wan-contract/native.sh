@@ -58,6 +58,12 @@ setup_enabled() {
 	rm -f "$WORK/reloads"
 }
 
+if [ "$#" -eq 1 ] && [ "$1" = --lock-wait ]; then
+	# shellcheck source=experiments/wan-contract/lock-wait.sh
+	. "$ROOT/experiments/wan-contract/lock-wait.sh"
+	exit 0
+fi
+
 if [ "$#" -eq 1 ] && [ "$1" = --prerm ]; then
 	# shellcheck source=experiments/wan-contract/prerm.sh
 	. "$ROOT/experiments/wan-contract/prerm.sh"
@@ -311,6 +317,7 @@ cp "$WORK/config/firewall" "$WORK/committed"
 # gets its own descriptor and must refuse before staging any real UCI change.
 exec 8>"$FWLIVE_WAN_LOG_LOCK_FILE"
 flock -n 8 || fail 'fixture could not hold lock'
+# shellcheck disable=SC2031 # The timed fixture runs in a separate mode and exits.
 old_wait=$WAN_LOG_LOCK_WAIT_SEC
 WAN_LOG_LOCK_WAIT_SEC=0
 result=$(enable_wan_logging)
