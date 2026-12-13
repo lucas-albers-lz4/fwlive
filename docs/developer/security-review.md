@@ -1,5 +1,15 @@
 # Security review state
 
+**2026-12-13 merged-PR security delta, #1491–#1532.** Reviewed the final
+`master` head at `f8c6890` and the 28 PRs numbered #1491 or higher that
+merged on December 12–13. #1493 and #1506 merged just before #1491 and were
+checked separately; the remaining 26 are in the `507b147^..f8c6890` tree
+delta. No new exploitable vulnerability was confirmed. The shipped changes
+are the native read-only logging-status worker and WAN toggle identity checks.
+The other runtime additions are under `experiments/` and are not registered
+as shipped methods. The ACL, LuCI renderers, generated classifier and release
+workflow did not change. See the dated coverage map for proof and limits.
+
 **2026-12-08 already-off WAN Disable extraction.** The logging lock is
 released at the existing call site before the completion helper checks the
 marker and retries the firewall reload. The helper keeps the cleanup attempt
@@ -1497,6 +1507,25 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-13 merged-PR delta at `f8c6890` (#1491–#1532)
+
+| Surface | Proof class | Result and limit |
+|---|---|---|
+| Shipped rpcd status and ACL | `host` + `manual`; prior `lab` remains dated 2026-12-11 | Traced `logging_status` dispatch to the direct ucode worker, its 32 MiB address-space ceiling, 256 KiB effective UCI preflight, metadata recheck and 64 KiB reply cap. The 23.05/24.10 preparation still selects the shell path. The ACL retains separate read/write scopes and no `ubus log.read`. The four package-input boundary tests and rpcd security suite passed on this head. The native UCI parity suite was not rerun locally because this host has no native `uci`; #1499 records installed 25.12 and legacy-package checks. The stamp is best effort against same-size in-place edits, and rpcd's deadline does not bound every filesystem wait. |
+| Shipped WAN Enable/Disable and uninstall marker | `host` + `manual`; earlier `lab` evidence remains scoped to its original head | Reviewed #1527/#1532 pre-lock capture, original selection/canonical ID checks, post-lock rechecks, and the pinned write ID at commit. The zone-baseline suite and ShellCheck passed on this head. No caller-controlled value was added to a command string, no new temporary path was introduced, and read/write method ownership is unchanged. The native libuci and installed race lanes were not rerun locally; the accepted privileged-writer race and indistinguishable same-value edits remain limits. |
+| Ucode rules, poll, DNS, classifier and worker-lifetime experiments | `manual` + selective `host`; prior `lab` rows below retain their dates | Traced fixed command strings, same-session dual poll grants, request/log/reply byte caps, validated numeric address inputs, and worker-slot release. The RPC contract, slot-accounting, bounded poll contract and resolve host tests passed. The optional native `resolv` stdin case skipped because that module is absent on this host. The experiment files are not shipped or registered under the `fwlive` ACL. The existing rules-process cleanup, trusted ingress, installed legacy grants and platform resource limits remain activation gates, not claims of deployed protection. |
+| Test and tooling changes (#1493, #1506) | `host` + `manual` | The QEMU argument fixture places stub `pgrep`/`pkill` ahead of the host tools; its lifecycle test passed. The standalone logging suite has a two-minute outer timeout and the runner avoids a duplicate run. Neither change adds a router or release trust boundary. |
+| LuCI text rendering and release workflow spot checks | `host` + `manual` | No files in either surface changed in this PR range. The LuCI-accurate `E()` harness passed. A source sink scan found only empty-string `innerHTML` clears; no nonempty HTML assignment. The workflow remains SHA pinned and uses environment variables for event input. These spot checks do not renew the earlier full-pass proof dates. |
+
+**Non-findings:** no new HTML sink, `ubus log.read` grant, unquoted log-to-command
+path, or secret-mount path was found in the merged delta. The existing
+root-managed UCI and privileged-writer limits are unchanged. **Next:** full
+surface re-pass remains deferred under the skill gate: no cross-surface class
+finding emerged, and the shipped root paths already have host plus earlier
+guest evidence. At the next `v*` tag, recheck release pins and full usign;
+before packaging experimental RPC methods, prove the documented installed
+authorization, byte, deadline and process-tree boundaries.
+
 ### 2026-12-02 scoped review at [`8f997ae8be`](https://github.com/lucas-albers-lz4/fwlive/tree/8f997ae8bef4685ea9ff8e5a350b04e2a4d3e1e7)
 
 | Surface | Evidence | Result |
@@ -1812,12 +1841,12 @@ change. This scoped smoke review is not a full security audit.
 | ID | Severity | Issue | Summary |
 |----|----------|-------|---------|
 | Private-2026-10-01 | Low | Maintainer private draft reporting | Independently validated finding; details and advisory identifier retained privately pending review. |
-| #1398 | Low | [SDK pin fallback](https://github.com/lucas-albers-lz4/fwlive/issues/1398) | Image-ID-only fallback leaves a mutable tag selected on success. Require a repository digest and validate cached pins before any SDK secret mount. |
 
 ## Verified findings (closed in this ledger)
 
 | ID | Severity | Issue | Summary | Verified |
 |----|----------|-------|---------|----------|
+| #1398 | Low | [SDK pin fallback](https://github.com/lucas-albers-lz4/fwlive/issues/1398) | Require a repository digest before any SDK secret mount | Issue closed; #1408 is recorded in the release-pipeline coverage row above. |
 | #1096 | Low | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1096) | Validate the release tag before checkout and repository installation | PR #1167 merged; tracker closed as completed. Tag validation host tests passed again on 2026-12-02. |
 | #1095 | Medium | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1095) | Private acquired mounts checked against their owned loop source before cleanup | 2026-10-01 — stubbed host failure/concurrency fixtures, PR #1112; privileged mount races excluded |
 | #1090 | Medium | [Issue](https://github.com/lucas-albers-lz4/fwlive/issues/1090) | Protected staging paths compared after physical-path normalization | 2026-10-01 — read-only host guard fixtures, PR #1111; privileged path replacement excluded |
