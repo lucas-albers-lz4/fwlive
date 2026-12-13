@@ -2070,15 +2070,24 @@ exec /usr/bin/awk "$@"
 				const args = shell === 'busybox'
 					? busyboxRpcdArgs(RPCD, ['call', 'rules'], { env })
 					: [RPCD, 'call', 'rules'];
+				// Exercise the empty marker seen between shell redirection and printf.
+				if (stage === 'tsv')
+					fs.writeFileSync(startedFile, '');
 				child = spawn(shell === 'dash' ? '/bin/dash' : 'busybox', args, {
 					env,
 					detached: true, stdio: 'ignore'
 				});
 				const deadline = Date.now() + 3000;
-				while (!fs.existsSync(startedFile) && Date.now() < deadline)
+				let marker = '';
+				while (Date.now() < deadline) {
+					if (fs.existsSync(startedFile)) {
+						marker = fs.readFileSync(startedFile, 'utf8');
+						if (marker.endsWith('\n')) break;
+					}
 					await new Promise((resolve) => setTimeout(resolve, 10));
-				assert.ok(fs.existsSync(startedFile), `${shell}: ${stage} must start`);
-				const helperPid = Number(fs.readFileSync(startedFile, 'utf8').trim());
+				}
+				assert.match(marker, /^[1-9]\d*\n$/, `${shell}: ${stage} must publish its PID`);
+				const helperPid = Number(marker);
 				const paths = fs.readFileSync(pathsFile, 'utf8').trim().split('\n');
 				assert.equal(paths.length, stage === 'tsv' ? 2 : 1, 'the selected phase must create its actual temporaries');
 				const exited = new Promise((resolve, reject) => {
