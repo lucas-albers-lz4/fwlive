@@ -312,7 +312,7 @@ live logd, forwarding under load and low-power hardware remain unmeasured.
 
 Use a disposable, isolated, single-user Q35 x86/64 OpenWrt 25.12.5 guest with
 stock LuCI, rpcd-mod-ucode and the 0.1.61-r2 package installed. This test
-temporarily changes rpcd logins and restarts rpcd twice. Use a fresh guest
+temporarily changes rpcd logins and normally restarts rpcd twice. Use a fresh guest
 with no active users. Discard the overlay if cleanup is interrupted.
 
 The host bundle script requires Node.js and tar. It exports the current
@@ -349,6 +349,38 @@ limit 50, no truncation or shedding). Use an idle guest because a changing log w
 mismatch. No log messages are printed by the harness. After each run it
 checks rpcd, firewall and application ACL hashes and removal of the
 temporary object.
+
+### Shared feedback across rpcd restart (#1503)
+
+Append `--shared` after `--disposable-qemu` to use a private state file in
+the harness work directory for full samples. The test performs one extra
+rpcd restart. It uses the temporary object above and the real log service.
+No HTTP argument selects the state path, window or timing mode.
+
+The five login roles run first. The dispatcher reads the latest snapshot
+only after both grants succeed. Count requests and denied samples must
+leave the state unchanged. An independent ucode process checks the measured
+state and injects a 901 ms sample with a 25-row plan. This deliberately
+creates a hot decision. The harness restarts rpcd, checks that its PID
+changed and logs in again. Both subsequent samples must match the installed
+shell filter on a 25-row logd read and report the reduced cap and hot state.
+
+During the first sample the harness holds the publication lock. The guest
+dispatcher makes a single nonblocking lock attempt and returns the sample
+without changing the hot state. The second sample runs after unlock.
+A separate process validates the new snapshot. Its duration comes from
+the monotonic dispatcher clock with 10 ms resolution, so it cannot equal
+the injected 901 ms. State I/O itself remains synchronous. The host tests
+also check that invalid snapshots prevent a read and that publication
+failure preserves a successful reply.
+
+Two runs on disposable OpenWrt 25.12.5 Q35 passed, including cleanup.
+The last samples measured 10 ms and 0 ms. A zero value means both clock
+reads fell in the same tick. These timings cover the deferred log read
+through rendering and the reply size check. They exclude HTTP, login
+and state publication. This checks rpcd restart only. Reboot persistence,
+end-to-end deadlines, pre-decode ubus limits and package integration
+remain open.
 
 ### Concurrent requests and recovery
 

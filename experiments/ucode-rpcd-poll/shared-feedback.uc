@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Host lab only. The harness provisions a private directory with a stable
+// Disposable lab only. The harness provisions a private directory with a stable
 // lock file and a separate, atomically replaced state file.
 import { lstat, open, readfile, rename, unlink } from 'fs';
 import { MAX_LINES } from './poll-contract.uc';
@@ -52,7 +52,7 @@ export function sharedFeedback(dir) {
 	return {
 		// Planning can read either complete generation. No lock spans log I/O.
 		snapshot: () => snapshot(path),
-		complete: function(plan, ms) {
+		complete: function(plan, ms, tryOnce) {
 			if (type(ms) != 'int' || ms < 0)
 				return 'no-clock';
 
@@ -69,6 +69,8 @@ export function sharedFeedback(dir) {
 						         publish(path, next) ? 'published' : 'unavailable';
 						break;
 					}
+					if (tryOnce)
+						break;
 					if (attempt < 10)
 						sleep(5);
 				}

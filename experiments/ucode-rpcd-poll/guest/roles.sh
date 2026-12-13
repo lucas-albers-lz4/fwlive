@@ -4,7 +4,7 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] || exit 2
 case "${2:-}" in
-	''|--parallel|--recovery|--logd-outage) measure='' ;;
+	''|--shared|--parallel|--recovery|--logd-outage) measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -65,7 +65,7 @@ cleanup() {
 	echo "$objects" | grep -qx session || failed=1
 	echo "$objects" | grep -qx fwlive || failed=1
 	if echo "$objects" | grep -qx fw1502; then failed=1; fi
-	for file in "$work/request" "$work"/status.*; do
+	for file in "$work/state" "$work/lock" "$work/state.new" "$work/request" "$work"/status.*; do
 		if [ -f "$file" ]; then rm "$file" || failed=1; fi
 	done
 	if [ "$failed" != 0 ]; then
@@ -92,6 +92,19 @@ done
 if [ "${2:-}" = --recovery ]; then
 	install_file "$modules/recovery.uc" <recovery.uc
 	install_file "$plugin" <recovery-count.uc
+elif [ "${2:-}" = --shared ]; then
+	printf null >"$work/state"
+	: >"$work/lock"
+	install_file "$modules/shared-feedback.uc" <shared-feedback.uc
+	# Keep install_file in the parent shell so cleanup sees both paths.
+	wrapper=$(sed "s|@WORK@|$work|" shared.uc)
+	entry=$(sed 's/fw1502[.]dispatch/fw1502.shared/' count.uc)
+	install_file "$modules/shared.uc" <<EOF
+$wrapper
+EOF
+	install_file "$plugin" <<EOF
+$entry
+EOF
 else
 	install_file "$plugin" <count.uc
 fi
@@ -203,6 +216,7 @@ for role in neither app logs both writer; do
 		expected=$(ubus call log read '{"lines":50,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
 	fi
 	for method in count sample; do
+		if [ "${2:-}" = --shared ]; then previous=$(cat "$work/state"); fi
 		prepare_request "$sid" fw1502 "$method" '{}'
 		if [ "${2:-}" = --recovery ] && [ "$role" = both ] && [ "$method" = sample ]; then
 			for step in 500 failed malformed hot 277 500; do
@@ -234,6 +248,9 @@ for role in neither app logs both writer; do
 				printf '%s' "$response" | ucode -S verify.uc "$role" count
 			fi
 			i=$((i + 1))
+			if [ "${2:-}" = --shared ] && { [ "$method" = count ] || [ "$role" != both ]; }; then
+				[ "$(cat "$work/state")" = "$previous" ]
+			fi
 			if [ "$calls" -gt 1 ]; then
 				case "$i" in 1|10|50|100|200|300|400|500) report_memory "$i" ;; esac
 			fi
@@ -271,3 +288,32 @@ for role in neither app logs both writer; do
 	fi
 	echo "PASS $role count, sample and WAN scope"
 done
+
+if [ "${2:-}" = --shared ]; then
+	# An independent process observes the first sample and publishes a hot plan.
+	ucode -S probe.uc "$work" seed
+	old_pid=$(pidof rpcd)
+	/etc/init.d/rpcd restart
+	sleep 2
+	ubus list fw1502 | grep -qx fw1502
+	[ "$(pidof rpcd)" != "$old_pid" ]
+	login=$(rpc 00000000000000000000000000000000 session login "{\"username\":\"fw1502-both\",\"password\":\"$password\"}")
+	printf '%s' "$login" | ucode -S verify.uc both login
+	sid=$(printf '%s' "$login" | jsonfilter -e '@.result[1].ubus_rpc_session')
+	[ "${#sid}" = 32 ]
+	prepare_request "$sid" fw1502 sample '{}'
+	awk 'BEGIN { for (i=1; i<=30; i++) print "idle", i }' | logger -t fw1502
+	logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 PROTO=TCP'
+	expected=$(ubus call log read '{"lines":25,"stream":false}' | /usr/libexec/fwlive-log-filter.sh)
+	previous=$(cat "$work/state")
+	(
+		flock -n 8
+		response=$(fetch)
+		printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both shared
+		[ "$(cat "$work/state")" = "$previous" ]
+	) 8<>"$work/lock"
+	response=$(fetch)
+	printf '[%s,%s]' "$response" "$expected" | ucode -S verify.uc both shared
+	ucode -S probe.uc "$work" published
+	echo 'PASS shared hot cap after rpcd restart, contention and measured feedback'
+fi
