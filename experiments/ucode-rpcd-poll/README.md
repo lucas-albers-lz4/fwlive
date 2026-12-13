@@ -539,16 +539,23 @@ fixture exercises the existing one-second ubus read deadline.
 
 ### Native filter behind the installed poll method (#1502)
 
-On a fresh disposable OpenWrt 25.12.5 Q35 guest with fwlive installed, run
+On a disposable OpenWrt 25.12.5 Q35 guest with fwlive installed and fresh
+adaptive state, run
 `sh roles.sh --disposable-qemu --installed-filter` from the extracted
 `/tmp/fw1502` bundle. This mode uses the existing `fwlive.poll` method
-and stock roles. It does not register the separate `fw1502` object.
-Record the six method signatures before and after the run. Compare the
-successful HTTP reply to the original shell filter on the same idle log
-window, then check the four other role combinations and confirm they do
-not invoke the native filter. The harness uses a temporary bind mount and
-checks the original filter, firewall, rpcd configuration and packaged ACL
-after cleanup. Discard the guest after the run.
+and five stock-role combinations. Both authorized calls ask for 500 rows
+and start from the same hot state, which plans a 250-row read. The harness
+captures that logd window, verifies it stays stable across the shell call,
+and checks that the native filter receives those exact bytes.
+
+The comparison checks the compact filter reply against the installed
+shell filter on the captured input. A separate check compares the full
+HTTP replies, including the hot-plan metadata. Each authorized call
+publishes a validated adaptive feedback record. The four denied roles leave the state and
+native invocation count unchanged. After unmounting the fixture filter,
+the harness removes its adaptive files and verifies the six method
+signatures and the installed filter, firewall, rpcd and ACL hashes.
+Discard the guest after the run.
 
 The native worker reads the serialized logd body. It validates all rows
 before classification, preserves order, and returns a compact reply in
@@ -571,6 +578,14 @@ The executable poll owner still performs authorization, selects the
 source, and retains adaptive feedback. The shell still receives the logd
 body before the worker reads it. These checks do not bound ubus decoding
 or show a native replacement for the legacy file and CGI paths.
+
+The matched-state repeat used a network-disabled overlay of the same
+25.12.5 Q35 guest with the v0.1.61-r1 APK. Two selected rows in the
+250-row window produced matching compact and full HTTP replies. All
+five roles, the single native invocation, cleanup and poweroff passed.
+A preflight run also rejected and preserved an existing adaptive state
+file. The fixture bundle SHA-256 was
+`0798957fdcdc6140ee092b0c50cec8afbe86210c538c3b2dc313d055305dbfc4`.
 
 ### Routed forwarding smoke
 
