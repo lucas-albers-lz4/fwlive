@@ -231,9 +231,9 @@ echo "PASS lifecycle $scenario"
 
 # Each raw off value must survive both directions of marker exchange.
 # Expected targets are literals to avoid shell octal and word-size effects.
-for raw in '' 0 08 0000000010 9999999998; do
+for raw in '' 0 00 08 0000000010 9999999998; do
 	case "$raw" in
-		''|0) on=1 ;;
+		''|0|00) on=1 ;;
 		08) on=9 ;;
 		0000000010) on=11 ;;
 		9999999998) on=9999999999 ;;

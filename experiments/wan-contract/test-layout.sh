@@ -132,6 +132,13 @@ for layout in unnamed duplicate; do
 	esac
 	native commit firewall
 	cp "$dir/config/firewall" "$dir/before"
+	shell_action enable >"$dir/shell-response"
+	jq -es 'length == 1 and (.[0] | .ok == false and .error == "baseline_snapshot_failed")' \
+		"$dir/shell-response" >/dev/null || fail "unexpected shell reply $(cat "$dir/shell-response")"
+	cmp "$dir/before" "$dir/config/firewall"
+	[ ! -s "$dir/delta/firewall" ] || fail 'shell left pending changes'
+	[ ! -e "$dir/generation" ] && [ ! -e "$dir/reloads" ] || fail 'shell side effects'
+	marker absent
 	run unsupported_fixture enable
 	run unsupported_fixture disable
 	cmp "$dir/before" "$dir/config/firewall"
