@@ -1857,8 +1857,14 @@ function makeWanUciStub(stubDir, mutationMarker, logValue) {
 marker="${mutationMarker}"
 log_value="${log}"
 case "$*" in
-	'-q show firewall')
-		printf "firewall.@zone[0]=zone\\nfirewall.@zone[0].name='wan'\\n"
+	'-q show firewall'|'-q show firewall.@zone[0]'|'-q -X show firewall.@zone[0]'|'-q show firewall.cfg01ab'|'-q -X show firewall.cfg01ab')
+		# Disable captures the section identity before attempting the lock.
+		section=cfg01ab
+		[ "$*" != '-q show firewall' ] || section='@zone[0]'
+		printf "firewall.%s=zone\\nfirewall.%s.name='wan'\\nfirewall.%s.network='wan'\\n" "$section" "$section" "$section"
+		if [ -n "$log_value" ]; then
+			printf "firewall.%s.log='%s'\\n" "$section" "$log_value"
+		fi
 		;;
 	'-q get firewall.@zone[0]')
 		printf 'zone\\n'
