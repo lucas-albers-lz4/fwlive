@@ -242,3 +242,35 @@ no staged edits, update the marker appropriately and reload exactly once.
 
 This tests retry behavior with a controlled handoff. It does not measure
 latency, run independent clients or exercise package-manager dispatch.
+
+## Direct writer on an OpenWrt guest (#1505)
+
+Use only a disposable x86/64 Q35 guest running OpenWrt 25.12.5 with
+luci-app-fwlive 0.1.61-r1 installed. The test checks the installed shell
+helper digest before sourcing it. Require a clean default UCI staging
+area, no firewall writers, a private root-owned working directory and
+the lab layout (LAN at zone 0 with input ACCEPT, WAN at zone 1 on
+networks wan and wan6, no WAN device). The firewall file must fit the
+4096-byte fixture limit. Discard the overlay after testing.
+
+Copy `guest-direct.sh`, `direct.uc`, `state.uc`, `lifecycle.uc` and
+`test-lifecycle.uc` from this directory into `/tmp/fw-direct` in the
+guest. Run from the guest console or the lab management connection.
+
+```sh
+cd /tmp/fw-direct
+sh guest-direct.sh --disposable-qemu
+```
+
+On 25.12.5 r33051-f5dae5ece4, ucode 2026.01.16~85922056-r2 and
+libuci20250120 2025.12.02~66127cd7-r1, both writers enabled mask 3
+from 002 on a private copy of the guest firewall. Each restored the
+other's exact six-line marker to the padded mask. The CLI view of every
+section matched the expected configuration after each change. A pending
+LAN edit survived refusal byte for byte. Simulated reload failure restored
+002 and retained its marker. The guest firewall file was unchanged.
+
+The installed helper uses relocated state, a private UCI wrapper and
+stubbed backend and reload functions. This exercises the guest runtime
+and file formats. It does not install the experimental writer, mutate
+live UCI, reload fw4, exercise rpcd or verify package transitions.
