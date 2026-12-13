@@ -186,6 +186,8 @@ An early client timeout still requires the worker deadline.
 Keep #1500 open. The actual rules worker passed the blocked UCI checks
 above, and the [native resolve worker](native-resolver-deadline.md) passed
 the reader deadline and early client timeout checks on 25.12.5 x86/64.
+The [shared admission experiment](shared-admission/README.md) then ran
+both workers under the same two-slot pool on that image.
 Before packaging, enforce the handlers' input, reply and shared admission
 limits, define failure replies, verify supported target runtimes and
 measure resource use on low-memory devices. Retain a deadline and
