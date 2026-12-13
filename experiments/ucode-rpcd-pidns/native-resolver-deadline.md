@@ -1,7 +1,7 @@
 # Native PTR reader deadline on OpenWrt
 
 On 2026-12-13, two runs on one disposable OpenWrt 25.12.5 x86/64 Q35
-guest exercised the unchanged `fw1504.resolve` callback from
+guest exercised the `fw1504.resolve` callback pinned to the tree at
 `291339b590b6633bd7222f6ab5fa734cc6846d81`. The reader deadline was
 3 seconds and the worker's native DNS lookup budget was 5 seconds.
 The only build change was the reader deadline. The native
@@ -26,9 +26,12 @@ found no process in the recorded namespace. The rpcd PID stayed the
 same through each case and recovery. After removing the silent
 marker, the full reply matched the baseline bytes. The duplicate IPv4
 address appeared once, and both `127.0.0.1` and `::1` resolved to
-`localhost.lan`. Each run removed the temporary object and verified
-that `system` and `session` were available after restarting rpcd.
-The guest was powered down after the repeat.
+`localhost.lan`. These runs used the stock image with the optional resolver
+module and a dedicated deadline harness. After removing the temporary object
+and restarting rpcd, that harness verified the stock `system` and `session`
+objects. The earlier linked fixture used a guest with the fwlive package
+installed and checked `session` and `fwlive` during cleanup. The stock guest
+was powered down after the repeat.
 
 The separate [rules worker test](ucode-lifetime.md#installed-rules-worker-under-uci-lock-contention)
 observed reader deadline and restart cleanup while the actual worker was
@@ -76,8 +79,8 @@ rpcd timeout was tested with the [dedicated nft probe](ucode-lifetime.md#results
    `silent` marker to direct queries only to the guest's `127.0.0.2:53`
    listener. Run the original six-address test request from
    [`run.sh`](../ucode-rpcd/guest-resolve/run.sh) with local `ubus` client
-   deadlines of 6 seconds and then 1 second. The full original harness
-   expects a different reader deadline. For each case, record the reader
+   deadlines of 6 seconds and then 1 second. Use the request body from that
+   harness and the checks below for this stock-image run. For each case, record the reader
    and worker PIDs and worker namespace once the listener sees a query.
    Check the first slot using a nonblocking lock attempt from another
    process. In the 1-second case check that the same processes, namespace
@@ -86,8 +89,9 @@ rpcd timeout was tested with the [dedicated nft probe](ucode-lifetime.md#results
    recorded namespace, the lock can be reacquired, and rpcd's PID has
    stayed the same.
    Remove the silent marker and compare the next known PTR reply to the
-   baseline. Remove the probe link, stop the receiver, restore rpcd and
-   power down the guest when finished.
+   baseline. Remove the probe link, stop the receiver, restart rpcd and
+   verify the `system` and `session` objects are present before powering
+   down the guest.
 
 ## x86/64 release inventory
 
