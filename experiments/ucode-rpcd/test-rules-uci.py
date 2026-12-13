@@ -63,7 +63,8 @@ exit "$NFT_STATUS"
 
     def capture(self, config, limit=None):
         # Some builds also consult the default savedir despite -t.
-        self.assertFalse(os.path.lexists("/tmp/.uci/firewall"), "ambient UCI delta")
+        for delta in ("/tmp/.uci/firewall", "/var/run/uci/firewall"):
+            self.assertFalse(os.path.lexists(delta), f"ambient UCI delta at {delta}")
         (self.work / "config/firewall").write_text(config)
 
         def cap_output():
