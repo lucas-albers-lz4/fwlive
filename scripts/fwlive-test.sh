@@ -479,6 +479,12 @@ echo "== fwlive rules map (nft) ==" >&2
 echo "== fwlive RPC contract ==" >&2
 "$NODE" tests/fwlive-rpc-contract.test.js
 "$NODE" tests/fwlive-ucode-slot-accounting.test.js
+if [[ -n "${UCODE_BIN:-}" ]]; then
+	FWLIVE_UCODE="$UCODE_BIN" FWLIVE_UCODE_LIB="${UCODE_MODULE_DIR:-}" \
+		python3 tests/fwlive-poll-request-budget.test.py
+else
+	echo "SKIP: native poll request budget (set UCODE_BIN)" >&2
+fi
 
 echo "== fwlive linkcheck classifier ==" >&2
 python3 tests/fwlive-linkcheck-classify.test.py
