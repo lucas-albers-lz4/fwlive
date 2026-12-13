@@ -257,7 +257,7 @@ the lab layout (LAN at zone 0 with input ACCEPT, WAN at zone 1 on
 networks wan and wan6, no WAN device). The firewall file must fit the
 4096-byte fixture limit. Discard the overlay after testing.
 
-Copy `guest-direct.sh`, `direct.uc`, `state.uc`, `lifecycle.uc` and
+Copy `guest-direct.sh`, `direct.uc`, `state.uc`, `lock.uc`, `lifecycle.uc` and
 `test-lifecycle.uc` from this directory into `/tmp/fw-direct` in the
 guest. Run from the guest console or the lab management connection.
 

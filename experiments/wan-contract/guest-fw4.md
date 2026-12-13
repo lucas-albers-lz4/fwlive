@@ -13,7 +13,7 @@ a `forward_wan` chain containing a jump to `drop_to_wan` and one
 [private writer fixture](direct.md). Both default UCI staging and
 override paths for the firewall must be absent.
 
-Copy `guest-fw4.sh`, `test-lifecycle.uc`, `lifecycle.uc`, `state.uc` and
+Copy `guest-fw4.sh`, `test-lifecycle.uc`, `lifecycle.uc`, `state.uc`, `lock.uc` and
 `direct.uc` to a new root-owned mode 0700 directory in the guest. Run
 the following there as root.
 

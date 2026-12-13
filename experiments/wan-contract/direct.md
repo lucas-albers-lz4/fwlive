@@ -154,17 +154,48 @@ bound scheduler delay or measure throughput.
 
 Four cases use the shell's full five-retry budget. They hold through
 timeout, release before the final Enable attempt, supersede rollback and
-hand off restore cleanup. The host and 25.12.5 x86/64 guest both reported
-`Resource temporarily unavailable` on lock contention. The fs module
-provides error text only. The fixture stops on any other message, so
-localization or other libc wording can cause an early refusal. This
-remains a portability gate before packaging.
+hand off restore cleanup. The fs module reports localized error text. When
+a lock fails with retries remaining, the writer saves that error before
+doing any further file operations. It takes a lock on an unlinked
+temporary file in the private directory and opens a second description
+through `/proc/self/fd`. The second description must fail while the
+first holds the lock and succeed after release. Only a match with this
+locally observed error allows a retry. A successful first attempt and a
+zero retry budget skip the probe.
 
-On a disposable OpenWrt 25.12.5 x86/64 Q35 guest, the same four modes
-of `test-lock-retry.uc` with argument `5` ran against the private named
-fixture. Timeout left mask 2 with zero reloads. Handoff committed 3,
+An unavailable temporary file or procfs path stops retries. This is
+still a text comparison. Distinct errors with identical messages could
+cause an extra bounded wait. Only a successful lock on the original
+descriptor followed by its identity check can run the transaction.
+The state tests simulate different error wording and stop on a changed
+error during retry.
+
+### Repeat the lock checks on OpenWrt
+
+Use a disposable Q35 x86/64 overlay with no concurrent firewall writers,
+pending firewall changes or runtime override. Copy `guest-lock.sh`,
+`lock.uc`, `state.uc`, `test-state.uc`, `direct.uc`, `lifecycle.uc`,
+`test-lifecycle.uc` and `test-lock-retry.uc` into a fresh root-owned
+mode 0700 directory at `/tmp/fw-probe`. Run as root inside the guest
+and discard the overlay after the test.
+
+```sh
+cd /tmp/fw-probe
+sh guest-lock.sh --disposable-qemu
+```
+
+| OpenWrt | Guest ucode | State suite and four five-retry cases |
+| --- | --- | --- |
+| 23.05.5 | 2024-07-11-1a8a0bcf-3 | Passed |
+| 24.10.8 | 2025.07.18~3f64c808-r1 | Passed |
+| 25.12.5 | 2026.01.16~85922056-r2 | Passed |
+
+The state suite ran under a 16-descriptor limit and repeated the probe
+32 times. The transaction cases used private named fixtures and stubbed
+reloads. Timeout left mask 2 with zero reloads. Handoff committed 3,
 a newer generation prevented rollback of 3, and restore cleanup left 2.
-The guest used ucode 2026.01.16~85922056-r2 and stub reloads.
+The live guest configuration remained byte-identical. These runs cover
+three builds. Alternate message wording was simulated in the state tests.
 
 ## Limits
 
@@ -177,5 +208,6 @@ not simulate all interleavings or an interrupted process.
 The host fixture limits the firewall file to 4096 bytes and refuses
 multiline binding fields. It does not reproduce the shell's fallback
 scan for unusual CLI output or prove parity on arbitrary files.
-Real reloads, interrupted writes, package transitions and timing
-on an installed device remain unverified for this writer.
+The [separate guest test](guest-fw4.md) checks real reloads outside the
+writer. Interrupted writes, package transitions and installed method
+timing remain unverified for this writer.

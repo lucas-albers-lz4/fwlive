@@ -4,6 +4,7 @@
 // Host lab only. The caller owns a private fixture directory and holds
 // withLock() across each state transition. Never replace the lock inode.
 import { lstat, lsdir, open, readfile, rename, unlink } from 'fs';
+import { acquire, contentionText } from './lock.uc';
 
 const MAX_GENERATION = 2147483646;
 const PREFIX = 'FWLIVE_WAN_LOG_BASELINE_V2\n';
@@ -24,23 +25,13 @@ function info(dir, name) {
 // setup error or the transaction itself. Unrecognized fs errors stop.
 export function withLock(dir, fn, onRetry, retries) {
 	retries = retries ?? (onRetry != null ? 1 : 0);
-	assert(type(retries) == 'int' && retries >= 0 && retries <= 5, 'invalid lock retry budget');
 	const entry = info(dir, 'lock');
 	assert(entry, 'expected existing fixture lock');
 	const lock = open(dir + '/lock', 'r+');
 	assert(lock, 'cannot open fixture lock');
 	let result;
 	try {
-		let acquired = lock.lock('xn');
-		for (let attempt = 1; !acquired && attempt <= retries; attempt++) {
-			if (lock.error() !== 'Resource temporarily unavailable')
-				break;
-			if (onRetry != null)
-				onRetry(attempt);
-			sleep(1000);
-			acquired = lock.lock('xn');
-		}
-		if (acquired) {
+		if (acquire(lock, retries, onRetry, () => contentionText(dir))) {
 			const current = info(dir, 'lock');
 			assert(current && current.inode === entry.inode &&
 			       current.dev.major === entry.dev.major && current.dev.minor === entry.dev.minor,
