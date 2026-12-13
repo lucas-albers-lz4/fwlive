@@ -44,6 +44,10 @@ if (ARGV[1] == 'login') {
 	assert(allows('log', 'read') == (role == 'logs' || role == 'both'), 'stock System Log scope');
 	for (let method in ['enable_wan_logging', 'disable_wan_logging'])
 		assert(allows('fwlive', method) == (role == 'writer'), 'WAN scope');
+} else if (ARGV[1] == 'outage' && role == 'both') {
+	assert(same(data, { error: 'poll_unavailable' }),
+	       'expected a logd failure without partial data');
+	printf('logd unavailable: %s\n', data.error);
 } else if (ARGV[1] == 'forwarding' && role == 'both') {
 	assert(!('error' in data) && type(data.log) == 'array' && type(data.messages_received) == 'int' &&
 	       length(data.log) <= data.messages_received && data.messages_received <= 50, 'invalid moving window');
