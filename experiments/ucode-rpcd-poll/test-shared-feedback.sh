@@ -104,6 +104,33 @@ verify published '.effective_limit == 500 and .truncated == 0 and (has("shed") |
 [[ ! -e "$dir/state.new" ]]
 echo 'PASS independent poll workers, atomic feedback, overlap, contention, disabled mode and hot recovery'
 
+# A real monotonic sample. Start the delay only after the worker opens the
+# FIFO. Do not assume any upper bound on scheduler latency or the next poll.
+printf null > "$dir/state"
+"${worker[@]}" "$dir/held" --shared "$dir" measured < "$dir/request" > "$dir/reply" 2> "$dir/status" &
+timed=$!
+exec 7>"$dir/held"
+sleep 1
+cat "$dir/empty" >&7
+exec 7>&-
+wait "$timed"
+verify published '.effective_limit == 500 and .truncated == 0'
+jq -e '.duration_ms >= 990 and .duration_ms % 10 == 0 and .bucket == "hot" and .limit == 250' "$dir/state" >/dev/null
+cp "$dir/state" "$dir/measured"
+for failure in missing bad; do
+	poll "$dir/$failure" measured
+	[[ ! -s "$dir/status" ]]
+	jq -e '. == {error:"poll_read_failed",log:[]}' "$dir/reply" >/dev/null
+	cmp "$dir/measured" "$dir/state"
+done
+poll "$work/log.json" measured
+[[ ! -s "$dir/status" ]]
+jq -e '. == {error:"poll_reply_too_large",log:[]}' "$dir/reply" >/dev/null
+cmp "$dir/measured" "$dir/state"
+poll "$dir/empty" measured
+verify published '.effective_limit == 250 and .truncated == 1 and .shed.level == "hot"'
+echo 'PASS measured monotonic poll delay, failed reads and retained hot plan across workers'
+
 # A bad initial snapshot must stop the worker before it emits a sample.
 # Use valid JSON plus whitespace so the byte cap alone rejects the last case.
 printf '%1024s' "$(cat "$dir/hot")" > "$dir/state"
