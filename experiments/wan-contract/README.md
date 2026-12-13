@@ -11,7 +11,7 @@ FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh
 
 ## Passing transaction cases
 
-The default suite covers 15 cases. Reloads are stubs and uninstall calls
+The default suite covers 17 cases. Reloads are stubs and uninstall calls
 the restore helper directly. The suite uses a deterministic callback to
 place edits at specific transaction boundaries.
 
@@ -28,8 +28,8 @@ place edits at specific transaction boundaries.
 
 ## Disable selection regression (#1490)
 
-This case is part of the default suite and the native UCI checks in
-`scripts/fwlive-test.sh`. To run it in isolation use the following command.
+Both reorder cases run in the default suite and in the native UCI checks
+in `scripts/fwlive-test.sh`. To run the pair in isolation use the following command.
 
 ```sh
 FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh --disable-reorder
@@ -41,6 +41,11 @@ Disable selects WAN but before the lock is acquired. Both zones have
 the filter bit set. The expected result is `wan_zone_identity_changed`,
 LAN 5, WAN 3, an unchanged post-reorder configuration, marker and generation,
 an empty staging area and no reload.
+
+The second case moves a replacement WAN into the same ordinal, keeping
+the name `wan` but changing the network and device. Disable must refuse
+that change too. The default suite also verifies that a named section
+`wan` with no explicit name or network can still be disabled.
 
 Using the [documented native UCI build](../../docs/developer/build-and-test.md),
 both dash and BusyBox ash reproduced the original failure on repository

@@ -2227,6 +2227,15 @@ wan_log_toggle_preamble() {
 			wan_log_error_json "$zone_json" nf_log_missing
 			return 1
 		fi
+	else
+		# Pin Disable before waiting. A new WAN can take the old ordinal
+		# and name while changing the network or device bindings.
+		_disable_selected_name="$WAN_ZONE_FOUND_NAME"
+		if ! wan_log_operation_capture "$zone" \
+			|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ]; then
+			wan_log_error_json "$zone_json" wan_zone_identity_changed
+			return 1
+		fi
 	fi
 	# Locked critical section: read->compute->stage->commit for firewall.<zone>.log.
 	# The log bit is re-read AFTER acquiring the lock so the target is computed
@@ -2359,13 +2368,11 @@ enable_wan_logging() {
 }
 
 disable_wan_logging() {
-	wan_log_toggle_preamble || return 0
-	# The pre-lock ordinal may now select another zone, even another WAN.
-	# Keep the selected name and bind the mask read and write to one id.
 	WAN_LOG_DISABLE_IDENTITY_READY=0
-	_disable_selected_name="$WAN_ZONE_FOUND_NAME"
-	if ! wan_log_operation_capture "$zone" \
-		|| [ "$WAN_LOG_OPERATION_NAME" != "$_disable_selected_name" ]; then
+	wan_log_toggle_preamble || return 0
+	# Verify both the selected section and its bindings under the lock.
+	if ! wan_log_operation_matches "$zone" \
+		|| ! wan_log_operation_selection_matches "$zone"; then
 		release_wan_log_lock
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
