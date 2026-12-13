@@ -1,9 +1,9 @@
 # Security review state
 
 **2026-12-13 merged-PR security delta, #1491–#1532.** Reviewed the final
-`master` head at `f8c6890` and the 28 PRs numbered #1491 or higher that
+`master` head at `f8c6890` and the 29 PRs numbered #1491 or higher that
 merged on December 12–13. #1493 and #1506 merged just before #1491 and were
-checked separately; the remaining 26 are in the `507b147^..f8c6890` tree
+checked separately; the remaining 27 are in the `507b147^..f8c6890` tree
 delta. No new exploitable vulnerability was confirmed. The shipped changes
 are the native read-only logging-status worker and WAN toggle identity checks.
 The other runtime additions are under `experiments/` and are not registered
