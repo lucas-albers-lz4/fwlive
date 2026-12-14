@@ -212,7 +212,7 @@ export function inspectUci(uci, recovery, expected) {
 	return { previous: zone.raw, identity: zone.identity, binding: zone.binding, id: zone.id, original, writer };
 };
 
-function stage(uci, view, target, afterStage) {
+function stage(uci, view, target, hooks) {
 	const previous = view.previous, original = view.original, writer = view.writer;
 	assert(type(target) == 'string' && (target === '' || match(target, /^[0-9]{1,10}$/)) &&
 	       (decimal(target) & ~1) == (decimal(previous) & ~1), 'invalid mask transition');
@@ -222,8 +222,8 @@ function stage(uci, view, target, afterStage) {
 	const remove = target === '', id = view.id;
 	const ok = remove ? writer.delete('firewall', id, 'log') : writer.set('firewall', id, 'log', target);
 	assert(ok && writer.save('firewall'), 'stage failed');
-	if (afterStage)
-		afterStage();
+	if (hooks?.afterStage)
+		hooks.afterStage();
 
 	// Check the actual saved delta, not the writer's cached view. Never
 	// revert or commit an ambiguous delta, even in the private savedir.
@@ -245,10 +245,16 @@ function stage(uci, view, target, afterStage) {
 
 	// Libuci cannot make the last check and commit an atomic comparison.
 	assert(staged.commit('firewall'), 'commit failed');
-	const verified = load(uci, uci.observer);
-	if (pending(uci, verified) || !matches(verified, view.identity, target) || lstat(uci.writer + '/firewall')?.size)
-		return { error: 'commit_unverified' };
-	return { changed: true };
+	if (hooks?.afterCommit)
+		hooks.afterCommit();
+	try {
+		const verified = load(uci, uci.observer);
+		if (!pending(uci, verified) && matches(verified, view.identity, target) && !lstat(uci.writer + '/firewall')?.size)
+			return { changed: true };
+	} catch (e) {
+		// A failed read-back still follows a successful commit.
+	}
+	return { error: 'commit_unverified' };
 }
 
 // afterStage is a synchronous test callback. It receives no cursor or path.
@@ -258,17 +264,17 @@ export function toggleFixture(dir, enable, afterStage) {
 	const view = inspectUci(uci);
 	if (view.error)
 		return view;
-	return stage(uci, view, toggleTarget(view.previous, enable), afterStage);
+	return stage(uci, view, toggleTarget(view.previous, enable), { afterStage });
 };
 
 // Restore and rollback need the exact old spelling, including absence.
-export function writeUci(uci, expected, target, identity, afterStage) {
+export function writeUci(uci, expected, target, identity, hooks) {
 	const view = inspectUci(uci);
 	if (view.error)
 		return view;
 	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
-	return stage(uci, view, target, afterStage);
+	return stage(uci, view, target, hooks);
 };
 
 export function inspectFixture(dir) {

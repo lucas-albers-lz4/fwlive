@@ -219,5 +219,51 @@ else
 	bad "hyphen apk path: ${got_path:-<empty>}"
 fi
 
+# Matching noarch app alone must not mask a changed native runtime or a
+# translation missing from either build pass.
+mkdir -p "$TMP/openwrt-feed/"{luci-app-fwlive,fwlive-poll-runtime}
+printf '%s\n' optional-install-if-v1 > "$TMP/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+touch "$TMP/openwrt-feed/fwlive-poll-runtime/Makefile"
+TARGET=armsr-armv8
+sdk_matrix_root() { printf '%s' "$TMP"; }
+optional_artifacts="$TMP/out/aarch64_generic/$(sdk_matrix_version_label 25.12)/fwlive"
+mkdir -p "$optional_artifacts"
+for name in luci-app-fwlive fwlive-poll-runtime luci-i18n-fwlive-{de,ru,zh-cn}; do
+	printf '%s\n' "$name" > "$optional_artifacts/$name-1-r1.apk"
+done
+SDK_MATRIX_DIGEST_CACHE_DIR="$TMP/sdk-digests"
+mkdir -p "$SDK_MATRIX_DIGEST_CACHE_DIR"
+if verify_one 25.12 > "$TMP/optional-no-pin.log" 2>&1; then
+	bad "reproducibility accepted a marked cell without an initial SDK digest"
+fi
+grep -q 'Missing or invalid build SDK digest' "$TMP/optional-no-pin.log" || bad "missing initial SDK digest was not diagnosed"
+optional_pin="ghcr.io/openwrt/sdk@sha256:$(printf '1%.0s' {1..64})"
+printf '%s\n' "$optional_pin" > "$SDK_MATRIX_DIGEST_CACHE_DIR/armsr-armv8_$(sdk_matrix_version_label 25.12)"
+sdk_matrix_feeds_ready() { return 1; }
+if verify_one 25.12 > "$TMP/optional-not-ready.log" 2>&1; then
+	bad "reproducibility accepted a marked cell without prepared SDK state"
+fi
+grep -q 'Missing prepared build SDK state' "$TMP/optional-not-ready.log" || bad "missing prepared SDK state was not diagnosed"
+sdk_matrix_feeds_ready() { :; }
+sdk_matrix_make() { [[ "$SDK_MATRIX_IMAGE" == "$optional_pin" ]]; }
+verify_one 25.12 > "$TMP/optional-stable.log" 2>&1 || bad "complete reproducible optional set failed"
+copy_calls=0
+sdk_matrix_copy_out() {
+	copy_calls=$((copy_calls + 1))
+	if [[ "$copy_calls" -eq 2 ]]; then
+		printf 'changed runtime\n' > "$optional_artifacts/fwlive-poll-runtime-1-r1.apk"
+	fi
+}
+if verify_one 25.12 > "$TMP/optional-changed.log" 2>&1; then
+	bad "reproducibility accepted a changed native runtime"
+fi
+grep -q 'optional APKs differ' "$TMP/optional-changed.log" || bad "runtime mismatch was not diagnosed"
+rm "$optional_artifacts/luci-i18n-fwlive-ru-1-r1.apk"
+if verify_one 25.12 > "$TMP/optional-missing.log" 2>&1; then
+	bad "reproducibility accepted a missing translation"
+fi
+grep -q 'reproducibility artifact: luci-i18n-fwlive-ru' "$TMP/optional-missing.log" || bad "missing translation was not diagnosed"
+ok "optional reproducibility inventories the runtime and all three translations"
+
 [ "$fail" = "0" ] || exit 1
 echo "verify-reproducible-target-arch: ok"

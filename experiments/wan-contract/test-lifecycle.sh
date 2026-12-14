@@ -166,6 +166,33 @@ check 6 2 2
 marker absent
 echo "PASS lifecycle $scenario"
 
+scenario=post-commit-enable-race
+reset_fixture 2
+run firewall_commit_raced enable race-ok
+check 7 1 1
+marker 2
+[ ! -e "$dir/reload-intent" ] || fail 'successful raced reload left an intent'
+echo "PASS lifecycle $scenario"
+
+scenario=post-commit-disable-reload-failure
+reset_fixture 2
+run true enable
+result=$(invoke disable race-fail) || fail 'adapter failed'
+printf '%s\n' "$result" | jq -e '. == {error: "firewall_reload_failed", rolledBack: false}' >/dev/null || fail 'unexpected raced reload failure'
+check 7 2 2
+marker 2
+jq -e '.action == "disable" and .generation == 2 and .target == "2"' "$dir/reload-intent" >/dev/null || fail 'failed raced reload lost its intent'
+echo "PASS lifecycle $scenario"
+
+scenario=post-commit-restore-race
+reset_fixture 2
+run true enable
+run firewall_commit_raced restore race-ok
+check 7 2 2
+marker 2
+[ ! -e "$dir/reload-intent" ] || fail 'successful raced restore left an intent'
+echo "PASS lifecycle $scenario"
+
 scenario=restore-retry
 reset_fixture 4
 run true enable

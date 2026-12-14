@@ -273,10 +273,10 @@ feed_index_guest_opkg_version() {
 	printf '%s\n' "$got"
 }
 
-# Usage: feed_index_guest_apk_query_pkgver FILE
+# Usage: feed_index_guest_apk_query_pkgver FILE [PACKAGE [ARCH]]
 # FILE is output of FEED_INDEX_GUEST_APK_CMD. Never host apk / sdk apk.
 feed_index_guest_apk_query_pkgver() {
-	local src="${1:-}"
+	local src="${1:-}" package="${2:-$FEED_INDEX_PKG}" arch="${3:-}"
 	[[ -n "$src" && -f "$src" ]] || {
 		echo "feed-index: apk query output not found: ${src:-}" >&2
 		return 1
@@ -287,8 +287,7 @@ feed_index_guest_apk_query_pkgver() {
 	}
 	python3 -c '
 import json, sys
-want = sys.argv[1]
-path = sys.argv[2]
+want, path, arch = sys.argv[1:4]
 try:
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -312,6 +311,9 @@ for pkg in pkgs:
     ver = str(pkg.get("version") or pkg.get("pkgver") or "").strip()
     if name != want:
         continue
+    if arch and pkg.get("arch") != arch:
+        sys.stderr.write("feed-index: unexpected architecture for %s in apk query\n" % want)
+        sys.exit(1)
     if not ver:
         sys.stderr.write("feed-index: empty pkgver for %s in apk query\n" % want)
         sys.exit(1)
@@ -319,5 +321,5 @@ for pkg in pkgs:
     sys.exit(0)
 sys.stderr.write("feed-index: %s missing from apk query\n" % want)
 sys.exit(1)
-' "$FEED_INDEX_PKG" "$src"
+' "$package" "$src" "$arch"
 }

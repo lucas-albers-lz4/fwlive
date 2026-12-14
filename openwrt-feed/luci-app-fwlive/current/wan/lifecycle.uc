@@ -6,7 +6,7 @@ import { fixtureUci, installedUci, observeUci, inspectUci, decimal, toggleTarget
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
-function begin(uci, state, action, afterStage, expected) {
+function begin(uci, state, action, hooks, expected) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
@@ -61,7 +61,9 @@ function begin(uci, state, action, afterStage, expected) {
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
 	saveReloadIntent(state, plan);
 	if (changed) {
-		const result = writeUci(uci, previous, target, identity, afterStage);
+		const result = writeUci(uci, previous, target, identity, hooks);
+		if (result.error === 'commit_unverified')
+			return { ...plan, commitUnverified: true };
 		if (result.error)
 			return result;
 	}
@@ -124,14 +126,29 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}, onRetry, retries);
 }
 
-function transact(uci, state, action, reload, onRetry, retries, afterStage, expected) {
+function transact(uci, state, action, reload, onRetry, retries, hooks, expected) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
 	try {
-		const plan = withLock(state, () => begin(uci, state, action, afterStage, expected), onRetry, retries);
+		const plan = withLock(state, () => begin(uci, state, action, hooks, expected), onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
 		const succeeded = reload() === true;
+		if (plan.commitUnverified) {
+			// Reload the committed state, but do not roll back or retire a
+			// baseline when another writer may own the current value.
+			if (!succeeded)
+				return { error: 'firewall_reload_failed', rolledBack: false };
+			try {
+				withLock(state, () => {
+					if (readGeneration(state) === plan.generation)
+						clearReloadIntent(state, plan.generation);
+				}, onRetry, retries);
+			} catch (e) {
+				// Leave an intent that could not be retired safely.
+			}
+			return { error: 'firewall_commit_raced' };
+		}
 		if (!succeeded || action == 'restore')
 			return finish(uci, state, action, plan, succeeded, onRetry, retries);
 		try {
@@ -145,8 +162,8 @@ function transact(uci, state, action, reload, onRetry, retries, afterStage, expe
 	}
 };
 
-export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage) {
-	return transact(fixtureUci(dir), state, action, reload, onRetry, retries, afterStage);
+export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage, afterCommit) {
+	return transact(fixtureUci(dir), state, action, reload, onRetry, retries, { afterStage, afterCommit });
 };
 
 export function transactInstalled(action, reload, expected) {
@@ -158,8 +175,8 @@ export function transactInstalled(action, reload, expected) {
 	}
 };
 
-export function transactFixture(dir, action, reload, onRetry, retries, afterStage) {
-	return transactWithState(dir, fixtureState(dir), action, reload, onRetry, retries, afterStage);
+export function transactFixture(dir, action, reload, onRetry, retries, afterStage, afterCommit) {
+	return transactWithState(dir, fixtureState(dir), action, reload, onRetry, retries, afterStage, afterCommit);
 };
 
 // The real transaction revalidates the paths and binding under the lock.
