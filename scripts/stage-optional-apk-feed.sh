@@ -5,10 +5,20 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/feed-publish.sh
 source "$root/scripts/lib/feed-publish.sh"
 
-if [[ $# -ne 4 ]]; then
-	echo "usage: $0 BUILD_ROOT NEW_OUTPUT_DIR APK_PRIVATE_KEY APK_PUBLIC_KEY" >&2
+usage() {
+	echo "usage: $0 [--trial-revisions APP_RELEASE RUNTIME_RELEASE] BUILD_ROOT NEW_OUTPUT_DIR APK_PRIVATE_KEY APK_PUBLIC_KEY" >&2
 	exit 2
+}
+trial_app=
+trial_runtime=
+if [[ "${1:-}" == --trial-revisions ]]; then
+	[[ $# -eq 7 ]] || usage
+	trial_app="$2"
+	trial_runtime="$3"
+	[[ "$trial_app" =~ ^[1-9][0-9]*$ && "$trial_runtime" =~ ^[1-9][0-9]*$ ]] || usage
+	shift 3
 fi
+[[ $# -eq 4 ]] || usage
 build="$(realpath -e -- "$1")"
 [[ ! -e "$2" && ! -L "$2" ]] || exit 2
 output="$(realpath -m -- "$2")"
@@ -29,7 +39,9 @@ public="$(realpath -e -- "$4")"
 
 version=25.12
 label="$(sdk_matrix_version_label "$version")"
-pkg_version="$(feed_publish_pkg_version)"
+app_version="$(feed_publish_apk_recipe_version "$root/openwrt-feed/luci-app-fwlive/Makefile" "$trial_app")"
+runtime_version="$(feed_publish_apk_recipe_version "$root/openwrt-feed/fwlive-poll-runtime/Makefile" "$trial_runtime")"
+pkg_version="${app_version%-r*}"
 app_dir="$build/x86_64/$label/fwlive"
 feed_publish_resolve_artifacts "$label" "$pkg_version" "$app_dir" || exit 1
 app_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
@@ -86,7 +98,7 @@ docker run --rm --pull never --network none --platform linux/amd64 \
 			"$apk" adbdump --allow-untrusted --format json /metadata/archive.adb >"/metadata/$archive.json"
 		done
 	' sh '${name}-${version}-${arch}.apk'
-python3 "$root/scripts/lib/feed-apk-profile.py" "$cell" "$meta" <"$meta/all.json"
+python3 "$root/scripts/lib/feed-apk-profile.py" "$cell" "$meta" "$app_version" "$runtime_version" <"$meta/all.json"
 install -m 0644 -- "$meta/packages.adb" "$cell/"
 install -m 0644 -- "$keys/fwlive-feed.rsa.pub" "$stage/"
 mv -T --no-clobber -- "$stage" "$output"
