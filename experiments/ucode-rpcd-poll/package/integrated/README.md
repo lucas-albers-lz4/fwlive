@@ -72,7 +72,39 @@ module, downgraded to r2, and verified the original rpcd executable, LuCI
 view, six signatures, WAN status, ACL and configuration hashes. The guest
 powered down after fixture exit zero.
 
-The unresolved production gates include upgrades between two packages with
-live admission pools, frontend handling of a typed admission miss, and
-resource sizing on other devices. This package and its fixture are private
-lab artifacts.
+## Drained upgrade and rollback between lab APKs
+
+From a disposable networkless OpenWrt 25.12.5 x86/64 Q35 guest with r2
+installed, mount a read-only fixture volume at `/mnt/fixture`. Place the
+two lab APKs, r2 APK, `guest-transition.sh` and the [poll admission
+check](../../guest/admission-check.sh) at the fixture root. Record their
+checksums in `SHA256SUMS`. From the fixture root run
+`sh ./guest-transition.sh --disposable-qemu` and power down the guest.
+
+The fixture installs r1503. On both r1503 and r1504, it admits two real
+same-session Poll calls and verifies the third returns `poll_busy`. A
+stock rpcd stop removes both pinned worker chains and releases the original
+slots before replacement. The harness resumes the pinned logd, confirms
+that the interrupted calls completed without successful replies, and
+replaces the APK. After restart, a fresh authorized session reads a real
+firewall log row through the installed owner. The reverse transition uses
+the same procedure. The checks compare the stock ACL and configuration
+through both APK actions, verify that peer files match the installed
+version, and restore the exact r2 owner and UI bytes at the end.
+
+The one-CPU 128 MiB guest drained both workers in one centisecond in each
+direction before running the package action. Both transitions and final
+r2 restoration passed. The networkless guest exited zero and powered down.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| r1503 APK | `47149d07abf9afc1446163ca4bf799a236a3d19718ecbb77c756f068009edcf6` |
+| r1504 APK | `a1053e345546c4de09a647434a0c3dc8eb2a860495598ff0b9aaf5c363ccada8` |
+| r2 APK | `9af4b7dca443443cbedb5a571edca46ef58a2a938568f150195428cbef1e39a2` |
+| Fixture image | `dcfe33a339d907922321ae740b6b9f194b22d8bd82d97b62f0d83233c9b643ea` |
+| Guest transcript | `92b7dc38566c3570d6caf27cd437e856a838ccd15be5c15e843469bc7bd7704b` |
+
+Public activation still needs a package-managed drain or an alternative
+upgrade design, browser acceptance of a typed admission miss, and resource
+sizing on representative devices. This observation uses an explicit
+service stop before both package replacements.
