@@ -1,0 +1,65 @@
+# Installed rules and PTR worker experiment
+
+This opt-in 25.12.5 x86/64 Q35 experiment starts from the private
+[r1503 poll admission APK](../../ucode-rpcd-poll/package/README.md). It
+binds a private copy of that APK's installed shell companion and changes
+only the `rules` and `resolve` dispatch arms. The single installed rpcd
+entry point, six method signatures, polling and WAN methods, and stock
+ACL are the starting point. The two peer slots live under the separate
+root-owned `/tmp/fw1504` directory.
+
+Both arms use their existing fwlive read grant through stock rpcd. The
+resolver keeps the installed adaptive load check. The fixed readers use
+the existing PID namespace and output caps from the
+[shared admission experiment](../shared-admission/README.md). The owner
+keeps the slot descriptor across reader execution and publication. The
+adapter accepts only a completed reader stdout stream. A failed reader or
+an admission miss returns `rules_unavailable` or `resolve_unavailable` in
+the corresponding method envelope. A completed rules reply retains its
+UCI data when nft enrichment fails. A whole-reader expiry can provide only
+an empty unavailable response because it has no published snapshot.
+
+## Disposable guest
+
+1. Install the local r1503 APK on the stock 25.12.5 x86/64 Q35 overlay with
+   one CPU, 128 MiB RAM and networking disabled. Install the official
+   optional resolver module using the signed index and local versioned APK
+   from the [pinned resolver proof](../native-resolver-deadline.md#reproduce-in-a-disposable-guest).
+2. Follow the [shared admission build](../shared-admission/README.md) for
+   the 5-second `reader-rules`, 3-second `reader-resolve`, and inert loopback
+   `fixture`. Stage those, `rules.uc`, `worker`, `resolve-stdin.uc`, and
+   `resolve.uc` with `guest-check.sh`, `dispatch.sh`, and `stage.sh` in a
+   fresh, root-owned mode-`0700` `/tmp/fw1504`. Set the three native
+   executables, the rules script, and the resolver launcher to `0700`.
+3. From `/tmp/fw1504`, run `sh guest-check.sh --disposable-qemu`. It verifies
+   the pinned package payload, compares the app reader and a log-only role
+   through stock loopback HTTP, and protects its temporary login and bind
+   mount. It uses an exclusive lock on the unchanged firewall file and the
+   existing 127.0.0.2 DNS receiver for controlled local work. It then restores
+   the original installed binary, companion, and configuration checks.
+
+## Observations
+
+The final 128 MiB replay matched the stock rules envelope and known
+nonempty rules map semantically. It also matched the stock PTR reply for
+`127.0.0.1`, a duplicate of that address, and `::1`. The log-only role
+received stock HTTP JSON-RPC denial for both methods. A private `nft` shim
+that exits immediately exercised a completed `no_backend` reply with
+nonempty UCI labels and targets.
+
+With an ordinary UCI file lock and the silent loopback DNS receiver,
+the same session started both methods. The resolver HTTP client expired
+at 102 centiseconds while both namespace readers still held their distinct
+slot descriptors. The resolver namespace was gone and its exact slot was
+reusable at 306 centiseconds. The rules slot remained busy at that point.
+The rules client received the method-shaped unavailable reply at 503
+centiseconds. Subsequent calls verified the resolver's typed timeout reply,
+both original slot inodes available, and matching ordinary responses with
+the same session and rpcd. The fixture restored the original companion,
+ACL, status, signatures and configuration and the guest powered down.
+
+This run measures cleanup after the method deadlines. Stock rpcd-stop
+coverage for the private peer object remains separate from the installed
+companion. A method-shaped `rules_unavailable` reply currently contains
+an empty map. Browser snapshot retention on a whole-reader expiry and
+worker package activation remain open.
