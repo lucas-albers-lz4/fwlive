@@ -88,8 +88,8 @@ The 96 MiB and 128 MiB Q35 runs included four observed concurrent workers.
 At 64 MiB the prepared guest lost stock services before the workload. The
 lab establishes no 64 MiB runtime result. [Mixed-workload runs](https://github.com/lucas-albers-lz4/fwlive/pull/1568)
 
-Keep representative embedded measurements and WAN lock duration under
-#1500 and #1507.
+Keep mixed-workload measurements under #1496 and WAN lock duration under
+#1507.
 
 ## Installed prototype evidence
 
@@ -119,9 +119,11 @@ and uninstall. [Package hook](https://github.com/lucas-albers-lz4/fwlive/pull/15
    Compare all six RPC signatures, split session grants, source routing
    and exact rollback across supported package targets. Establish how
    the production package drains active work when replacing files.
-2. Measure CPU, peak memory, latency and forwarding on representative
-   low-memory equipment. Legacy targets keep their current source selection.
-3. Keep Rules and PTR activation under #1500 until the installed reader
+2. Measure CPU, peak memory, latency and forwarding on disposable QEMU
+   guests. Reuse the one-vCPU 96 MiB and 128 MiB profiles from the
+   mixed-workload tests and compare the installed candidate with stock
+   under the same load. Legacy targets keep their current source selection.
+3. Keep Rules and PTR activation under #1496 until the installed reader
    and resource budget pass the intended package targets. Qualify the
-   WAN writer and uninstall as one change under #1505. Physical WAN lock
-   duration and reload timing remain under #1507.
+   WAN writer and uninstall as one change under #1505. The WAN lock and
+   reload timing matrix is tracked in #1507.

@@ -1,0 +1,282 @@
+One KVM vCPU per OpenWrt 25.12.5 x86/64 Q35 guest.
+Timings are centiseconds.
+
+RAM 96 MiB, MemTotal 75172 KiB
+Serial SHA-256 e8a5a91400c79750b26b1f72eaaaa83e6e0eade91c2244d6a08eba3fdb7d0bf1
+sample revision fixture lock_cs enable_cs reload_cs locked_uci
+1 before small 3 9 5 53
+1 before quoted 6 14 5 53
+1 after small 4 10 6 73
+1 after quoted 8 16 5 73
+1 current small 4 9 4 72
+1 current quoted 7 17 6 72
+2 before small 3 9 6 53
+2 before quoted 6 14 5 53
+2 after small 4 10 5 73
+2 after quoted 8 16 5 73
+2 current small 4 11 6 72
+2 current quoted 7 16 5 72
+3 before small 3 8 5 53
+3 before quoted 6 14 5 53
+3 after small 4 10 6 73
+3 after quoted 8 15 4 73
+3 current small 4 10 5 72
+3 current quoted 7 17 6 72
+4 before small 3 8 5 53
+4 before quoted 6 13 4 53
+4 after small 5 10 5 73
+4 after quoted 8 16 5 73
+4 current small 4 10 5 72
+4 current quoted 7 17 6 72
+5 before small 3 8 5 53
+5 before quoted 6 13 4 53
+5 after small 4 10 6 73
+5 after quoted 8 16 4 73
+5 current small 4 10 5 72
+5 current quoted 7 17 6 72
+6 before small 3 8 5 53
+6 before quoted 6 14 5 53
+6 after small 4 10 6 73
+6 after quoted 8 16 5 73
+6 current small 4 10 5 72
+6 current quoted 7 17 6 72
+7 before small 3 8 5 53
+7 before quoted 6 14 5 53
+7 after small 5 9 4 73
+7 after quoted 8 16 5 73
+7 current small 4 10 5 72
+7 current quoted 8 17 5 72
+8 before small 3 9 6 53
+8 before quoted 6 14 5 53
+8 after small 5 8 3 73
+8 after quoted 8 15 4 73
+8 current small 4 10 5 72
+8 current quoted 8 16 4 72
+9 before small 3 9 6 53
+9 before quoted 6 14 5 53
+9 after small 4 10 6 73
+9 after quoted 8 15 4 73
+9 current small 4 10 5 72
+9 current quoted 7 16 5 72
+10 before small 3 8 5 53
+10 before quoted 6 13 4 53
+10 after small 4 10 6 73
+10 after quoted 8 16 5 73
+10 current small 4 10 5 72
+10 current quoted 8 17 5 72
+
+RAM 128 MiB, MemTotal 107940 KiB
+Serial SHA-256 5bcb2c63a1825b8bd8da007723898e47b8b04dc639da5f837dd521b38bcf413a
+sample revision fixture lock_cs enable_cs reload_cs locked_uci
+1 before small 3 9 5 53
+1 before quoted 6 14 5 53
+1 after small 4 9 5 73
+1 after quoted 8 16 5 73
+1 current small 4 10 5 72
+1 current quoted 7 17 6 72
+2 before small 3 9 6 53
+2 before quoted 6 13 4 53
+2 after small 4 10 6 73
+2 after quoted 8 16 5 73
+2 current small 4 9 4 72
+2 current quoted 7 16 4 72
+3 before small 3 8 5 53
+3 before quoted 6 14 5 53
+3 after small 4 9 5 73
+3 after quoted 8 16 5 73
+3 current small 4 10 5 72
+3 current quoted 7 17 6 72
+4 before small 3 9 5 53
+4 before quoted 6 14 5 53
+4 after small 4 10 6 73
+4 after quoted 8 16 5 73
+4 current small 4 10 5 72
+4 current quoted 7 17 6 72
+5 before small 4 8 4 53
+5 before quoted 6 14 5 53
+5 after small 4 9 5 73
+5 after quoted 8 16 5 73
+5 current small 4 9 4 72
+5 current quoted 7 16 5 72
+6 before small 3 9 6 53
+6 before quoted 6 14 5 53
+6 after small 4 10 6 73
+6 after quoted 8 16 5 73
+6 current small 4 9 4 72
+6 current quoted 7 16 5 72
+7 before small 3 9 6 53
+7 before quoted 6 14 5 53
+7 after small 4 10 6 73
+7 after quoted 8 16 5 73
+7 current small 4 10 5 72
+7 current quoted 8 17 5 72
+8 before small 3 8 5 53
+8 before quoted 6 14 5 53
+8 after small 4 10 6 73
+8 after quoted 8 15 4 73
+8 current small 4 9 4 72
+8 current quoted 7 17 6 72
+9 before small 3 8 5 53
+9 before quoted 5 14 5 53
+9 after small 4 10 6 73
+9 after quoted 8 16 5 73
+9 current small 4 9 4 72
+9 current quoted 7 16 5 72
+10 before small 3 9 6 53
+10 before quoted 6 13 4 53
+10 after small 5 10 5 73
+10 after quoted 8 15 4 73
+10 current small 4 10 5 72
+10 current quoted 7 16 5 72
+
+RAM 512 MiB, MemTotal 494436 KiB
+Serial SHA-256 0ae23668c8fce201c185cd050104107cd3dfb226eacde442389dedeeca9ade1b
+sample revision fixture lock_cs enable_cs reload_cs locked_uci
+1 before small 3 8 5 53
+1 before quoted 6 14 5 53
+1 after small 4 10 6 73
+1 after quoted 8 16 5 73
+1 current small 4 9 4 72
+1 current quoted 7 16 5 72
+2 before small 3 9 6 53
+2 before quoted 6 14 5 53
+2 after small 4 9 5 73
+2 after quoted 8 16 5 73
+2 current small 4 9 4 72
+2 current quoted 7 16 5 72
+3 before small 3 9 6 53
+3 before quoted 6 13 4 53
+3 after small 4 9 5 73
+3 after quoted 8 16 5 73
+3 current small 4 10 5 72
+3 current quoted 7 17 6 72
+4 before small 3 8 5 53
+4 before quoted 6 14 5 53
+4 after small 4 10 6 73
+4 after quoted 8 15 4 73
+4 current small 4 9 4 72
+4 current quoted 7 17 6 72
+5 before small 3 8 5 53
+5 before quoted 6 14 5 53
+5 after small 4 10 6 73
+5 after quoted 8 15 4 73
+5 current small 4 10 5 72
+5 current quoted 7 17 5 72
+6 before small 3 8 5 53
+6 before quoted 6 13 4 53
+6 after small 5 10 5 73
+6 after quoted 8 16 5 73
+6 current small 4 9 4 72
+6 current quoted 7 16 5 72
+7 before small 3 7 4 53
+7 before quoted 6 13 4 53
+7 after small 4 10 5 73
+7 after quoted 8 16 5 73
+7 current small 4 10 5 72
+7 current quoted 7 17 6 72
+8 before small 3 8 5 53
+8 before quoted 6 14 5 53
+8 after small 4 10 6 73
+8 after quoted 8 16 5 73
+8 current small 4 8 3 72
+8 current quoted 7 17 6 72
+9 before small 3 8 5 53
+9 before quoted 6 14 5 53
+9 after small 5 10 5 73
+9 after quoted 8 17 6 73
+9 current small 4 9 4 72
+9 current quoted 7 17 5 72
+10 before small 3 8 5 53
+10 before quoted 6 13 4 53
+10 after small 4 9 5 73
+10 after quoted 8 16 5 73
+10 current small 4 10 5 72
+10 current quoted 7 16 5 72
+
+RAM 96 MiB, MemTotal 75172 KiB
+Serial SHA-256 8691308df1a2a6a0f1e09bfb7b52f20dfc922f3444f5797872a0d0d3d2aec1c3
+sample fixture mode wait_cs lock_cs enable_cs reload_cs locked_uci
+1 small control 0 5 11 5 72
+1 small contended 100 4 111 6 72
+1 quoted control 0 8 17 5 72
+1 quoted contended 101 7 117 5 72
+2 small contended 100 4 111 5 72
+2 small control 0 4 10 5 72
+2 quoted contended 101 7 118 6 72
+2 quoted control 0 8 17 5 72
+3 small control 0 4 10 5 72
+3 small contended 100 4 111 6 72
+3 quoted control 0 8 17 5 72
+3 quoted contended 101 7 118 6 72
+4 small contended 100 4 110 5 72
+4 small control 0 4 9 4 72
+4 quoted contended 101 7 117 5 72
+4 quoted control 0 8 15 3 72
+5 small control 0 4 11 6 72
+5 small contended 100 5 111 5 72
+5 quoted control 0 8 15 3 72
+5 quoted contended 101 7 117 5 72
+6 small contended 100 5 111 5 72
+6 small control 0 4 9 4 72
+6 quoted contended 100 7 118 6 72
+6 quoted control 0 8 16 4 72
+7 small control 0 4 9 4 72
+7 small contended 100 4 111 6 72
+7 quoted control 0 8 17 5 72
+7 quoted contended 100 7 117 5 72
+8 small contended 100 4 111 5 72
+8 small control 0 4 11 6 72
+8 quoted contended 101 7 117 5 72
+8 quoted control 0 8 17 5 72
+9 small control 0 4 11 6 72
+9 small contended 100 4 111 6 72
+9 quoted control 0 8 17 5 72
+9 quoted contended 101 7 118 6 72
+10 small contended 100 5 110 4 72
+10 small control 0 4 9 4 72
+10 quoted contended 101 7 118 6 72
+10 quoted control 0 8 18 6 72
+
+RAM 128 MiB, MemTotal 107940 KiB
+Serial SHA-256 1cef93e137244f6e1f0330e937b5508af72c82466a823d91c1ddd0316db634c7
+sample fixture mode wait_cs lock_cs enable_cs reload_cs locked_uci
+1 small control 0 10 18 5 72
+1 small contended 100 4 111 6 72
+1 quoted control 0 8 17 5 72
+1 quoted contended 101 7 116 4 72
+2 small contended 100 4 110 4 72
+2 small control 0 4 11 6 72
+2 quoted contended 101 7 116 4 72
+2 quoted control 0 8 17 5 72
+3 small control 0 4 11 6 72
+3 small contended 100 4 111 5 72
+3 quoted control 0 8 17 5 72
+3 quoted contended 101 7 118 6 72
+4 small contended 101 4 112 6 72
+4 small control 0 4 10 5 72
+4 quoted contended 100 8 117 5 72
+4 quoted control 0 8 17 5 72
+5 small control 0 4 10 5 72
+5 small contended 100 4 111 6 72
+5 quoted control 0 8 16 4 72
+5 quoted contended 101 7 117 5 72
+6 small contended 100 5 111 5 72
+6 small control 0 4 8 3 72
+6 quoted contended 100 8 118 6 72
+6 quoted control 0 8 17 5 72
+7 small control 0 4 11 6 72
+7 small contended 100 5 111 5 72
+7 quoted control 0 8 17 5 72
+7 quoted contended 101 7 117 5 72
+8 small contended 100 4 110 5 72
+8 small control 0 4 10 5 72
+8 quoted contended 101 7 118 6 72
+8 quoted control 0 8 16 4 72
+9 small control 0 4 11 6 72
+9 small contended 100 4 110 5 72
+9 quoted control 0 8 17 5 72
+9 quoted contended 101 7 117 5 72
+10 small contended 100 5 111 5 72
+10 small control 0 4 10 5 72
+10 quoted contended 101 7 117 5 72
+10 quoted control 0 8 17 5 72
