@@ -16,7 +16,8 @@ def package(name, architecture, **fields):
     return {"name": name, "version": "1-r1", "arch": architecture, "hashes": "acd1", **fields}
 
 
-def check(packages, passes, *, spec=SPEC, wrong_filename=False, swap=False, wrong_digest=False):
+def check(packages, passes, *, spec=SPEC, wrong_filename=False, swap=False, wrong_digest=False,
+          app_version="1-r1", runtime_version="1-r1", error=None):
     with tempfile.TemporaryDirectory() as directory:
         stage = Path(directory) / "stage"
         metadata = Path(directory) / "metadata"
@@ -36,10 +37,12 @@ def check(packages, passes, *, spec=SPEC, wrong_filename=False, swap=False, wron
             (metadata / f"{filename}.json").write_text(json.dumps({"packages": [archive]}), encoding="utf-8")
         index = {"packages": packages, "pkgname-spec": spec}
         result = subprocess.run(
-            [sys.executable, str(VALIDATOR), stage, metadata],
+            [sys.executable, str(VALIDATOR), stage, metadata, app_version, runtime_version],
             input=json.dumps(index), text=True, capture_output=True, check=False,
         )
         assert (result.returncode == 0) == passes, (packages, result)
+        if error is not None:
+            assert error in result.stderr, result
 
 
 translations = [package(name, "noarch") for name in I18N]
@@ -55,6 +58,8 @@ check(optional, False, spec=None)
 check(optional, False, wrong_filename=True)
 check(optional, False, swap=True)
 check(optional, False, wrong_digest=True)
+check(optional, False, app_version="1-r2", error="app revision 1-r1 does not match expected 1-r2")
+check(optional, False, runtime_version="1-r2", error="runtime revision 1-r1 does not match expected 1-r2")
 check(optional[:-1], False)
 check(optional + [runtime[0]], False)
 check(hard_dependency + runtime, False)

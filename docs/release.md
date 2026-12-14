@@ -97,7 +97,7 @@ procedure, not an automatically enforced tag-push check.
    - Checks reproducible builds ([`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh))
    - Stages the signed feed and uploads release assets (one `.ipk` per opkg line, `.apk` for 25.12 — filenames include the OpenWrt line, e.g. `luci-app-fwlive_0.1.34_23.05_all.ipk`)
    - Verifies the published release package names and SHA-256 digests against the staged packages before deploying the feed to **`lucas-albers-lz4/fwlive-packages`** (GitHub Pages)
-   - Runs a QEMU feed smoke (`smoke-from-feed` job) installing from the live feed URL on tag pushes and `workflow_dispatch` (default cell **24.10**; `feed_smoke` / `smoke_version` inputs)
+   - Runs the `smoke-from-feed` QEMU installation from the live feed. The default cell is **25.12** for releases with the optional runtime and **24.10** for older tags. A manual dispatch can select a cell with `smoke_version`.
 
    On a same-tag rerun, existing published packages must match exactly before
    the feed can deploy. If Pages deployment fails after GitHub Release publication,

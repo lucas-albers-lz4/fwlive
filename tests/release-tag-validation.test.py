@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -68,6 +69,115 @@ class ReleaseTagValidation(unittest.TestCase):
         self.git("config", "user.name", "Fixture")
         self.git("commit", "--allow-empty", "-qm", "first")
         return self.git("rev-parse", "HEAD")
+
+    def test_optional_profile_build_reproducibility_and_smoke(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for helper in ("docker-sdk.sh", "verify-reproducible-build.sh", "validate-feed-smoke.sh"):
+            path = scripts / helper
+            path.write_text('#!/bin/sh\nprintf "%s" "${0##*/}"; [ "$#" -eq 0 ] || printf " %s" "$@"; printf "\\n"\n')
+            path.chmod(0o755)
+        self.init_repo()
+        lib = self.root / ".ci-sdk-copyout-tools/scripts/lib"
+        lib.mkdir(parents=True)
+        for helper in ("sdk-matrix.sh", "feeds-lock.sh", "feed-publish.sh", "sdk-secret-pin.sh"):
+            shutil.copy(WORKFLOW.parents[2] / "scripts/lib" / helper, lib / helper)
+
+        app = self.root / "openwrt-feed/luci-app-fwlive"
+        runtime = self.root / "openwrt-feed/fwlive-poll-runtime"
+        app.mkdir(parents=True)
+        runtime.mkdir()
+        (app / "Makefile").write_text("PKG_VERSION:=1.2.3\nPKG_RELEASE:=1\n")
+        (runtime / "Makefile").write_text("PKG_VERSION:=1\nPKG_RELEASE:=1\n")
+        marker = app / "apk-recipe-profile"
+        fetch = step("Fetch current release helpers", BUILD_STEPS)
+        self.assertIn("ref: ${{ github.workflow_sha }}", fetch)
+        self.assertIn("scripts/stage-optional-apk-feed.sh", fetch)
+        self.assertIn("scripts/lib/feed-apk-profile.py", fetch)
+
+        stock_build = [f"docker-sdk.sh build --target x86-64 --version {version}"
+                       for version in ("23.05", "24.10", "25.12")]
+        for profile, build_calls, verify_calls, smoke_call in (
+            ("stock", stock_build, ["verify-reproducible-build.sh"],
+             "validate-feed-smoke.sh --version 24.10"),
+            ("optional-install-if-v1", [*stock_build, "docker-sdk.sh build --target armsr-armv8 --version 25.12"],
+             ["verify-reproducible-build.sh", "verify-reproducible-build.sh --target armsr-armv8 --version 25.12"],
+             "validate-feed-smoke.sh --version 25.12 --expect-optional-profile"),
+        ):
+            with self.subTest(profile=profile):
+                if profile != "stock":
+                    marker.write_text(profile + "\n")
+                self.git("add", "openwrt-feed")
+                self.envfile.write_text("")
+                self.outputfile.write_text("")
+                result = self.run_guard("Select checked-out APK recipe")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.outputfile.read_text(), f"profile={profile}\n")
+                self.assertEqual(self.envfile.read_text(), f"FWLIVE_APK_RECIPE_PROFILE={profile}\n")
+                build_env = {"FWLIVE_APK_RECIPE_PROFILE": profile, "GITHUB_WORKSPACE": str(self.root),
+                             "SOURCE_DATE_EPOCH": "1700000000"}
+                build = self.run_guard("Build packages (23.05, 24.10, 25.12)", **build_env)
+                self.assertEqual(build.returncode, 0, build.stderr)
+                calls = [line for line in build.stdout.splitlines() if line.startswith("docker-sdk.sh ")]
+                self.assertEqual(calls, build_calls)
+                if profile != "stock":
+                    self.assertEqual(int((app / "Makefile").stat().st_mtime), 1700000000)
+                    self.assertEqual(int((runtime / "Makefile").stat().st_mtime), 1700000000)
+                    self.assertEqual(int(runtime.stat().st_mtime), 1700000000)
+                repro = self.run_guard("Verify reproducible builds", **build_env)
+                self.assertEqual(repro.returncode, 0, repro.stderr)
+                self.assertEqual(repro.stdout.splitlines(), verify_calls)
+                smoke = self.run_guard("Feed smoke (single reference cell)", job="smoke-from-feed",
+                                       APK_PROFILE=profile, SMOKE_VERSION="auto")
+                self.assertEqual(smoke.returncode, 0, smoke.stderr)
+                self.assertEqual(smoke.stdout.splitlines()[-1], smoke_call)
+
+        smoke = self.run_guard("Feed smoke (single reference cell)", job="smoke-from-feed",
+                               APK_PROFILE="optional-install-if-v1", SMOKE_VERSION="24.10")
+        self.assertEqual(smoke.returncode, 0, smoke.stderr)
+        self.assertTrue(smoke.stdout.endswith("--version 24.10\n"))
+        smoke = self.run_guard("Feed smoke (single reference cell)", job="smoke-from-feed",
+                               APK_PROFILE="optional-install-if-v1", SMOKE_VERSION="25.12.5")
+        self.assertEqual(smoke.returncode, 0, smoke.stderr)
+        self.assertTrue(smoke.stdout.endswith("--version 25.12.5 --expect-optional-profile\n"))
+        marker.write_text("invalid\n")
+        self.assertNotEqual(self.run_guard("Select checked-out APK recipe").returncode, 0)
+        self.assertIn('"${FWLIVE_PKG_VERSION}" feed-staging',
+                      script("Stage and verify release assets before deploy", BUILD_STEPS))
+
+    def test_only_marked_staging_uses_workflow_signer(self):
+        checkout = self.root / "scripts"
+        workflow = self.root / ".ci-sdk-copyout-tools/scripts"
+        (checkout / "lib").mkdir(parents=True)
+        (workflow / "lib").mkdir(parents=True)
+        runner = self.root / "runner-temp"
+        runner.mkdir()
+        original = {
+            "publish-packages.sh": "#!/bin/sh\nprintf 'tag publisher %s\\n' \"$1\"\n",
+            "stage-optional-apk-feed.sh": "tag stager\n",
+            "lib/feed-apk-profile.py": "tag validator\n",
+        }
+        reviewed = {
+            "publish-packages.sh": "#!/bin/sh\nprintf 'workflow publisher %s\\n' \"$1\"\n",
+            "stage-optional-apk-feed.sh": "workflow stager\n",
+            "lib/feed-apk-profile.py": "workflow validator\n",
+        }
+        for path in original:
+            (checkout / path).write_text(original[path])
+            (workflow / path).write_text(reviewed[path])
+        (checkout / "publish-packages.sh").chmod(0o755)
+
+        result = self.run_guard("Stage signed feed", FWLIVE_APK_RECIPE_PROFILE="stock", RUNNER_TEMP=str(runner))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "tag publisher feed-staging\n")
+        self.assertEqual(list(runner.iterdir()), [])
+        result = self.run_guard("Stage signed feed", FWLIVE_APK_RECIPE_PROFILE="optional-install-if-v1",
+                                RUNNER_TEMP=str(runner))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "workflow publisher feed-staging\n")
+        for path in original:
+            self.assertEqual((checkout / path).read_text(), reviewed[path])
+            self.assertEqual((runner / (Path(path).name + ".release-tag")).read_text(), original[path])
 
     def test_order_and_qualified_checkout(self):
         self.assertTrue(BUILD_STEPS[0].startswith("name: Resolve release tag\n"))

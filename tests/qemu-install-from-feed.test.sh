@@ -178,6 +178,15 @@ case "$last" in
 		fi
 		exit 0
 		;;
+	'apk --print-arch')
+		echo "${FWLIVE_STUB_APK_ARCH:-x86_64}"
+		;;
+	'apk query --installed --format json --fields name,version,arch fwlive-poll-runtime')
+		cat "${FWLIVE_STUB_RUNTIME_QUERY:?}"
+		;;
+	'test -x /usr/libexec/fwlive-poll-runtime/guard && test -f /usr/libexec/fwlive-poll-runtime/abi-1')
+		[[ "${FWLIVE_STUB_MISSING_GUARD:-0}" == 0 ]]
+		;;
 	'apk query --installed --format json --fields name,version luci-app-fwlive')
 		cat "${FWLIVE_STUB_APK_QUERY:?}"
 		exit 0
@@ -507,6 +516,53 @@ fi
 ok "apk add failure propagates"
 FWLIVE_STUB_FAIL_APK_ADD=0
 export FWLIVE_STUB_FAIL_APK_ADD
+
+# Marked smoke follows the app recipe's exact revision and checks that adding
+# only the noarch app selected the native companion.
+optional_root="$TMP/optional-apk"
+mkdir -p "$optional_root/scripts" "$optional_root/openwrt-feed/"{luci-app-fwlive,fwlive-poll-runtime}
+ln -s "$ROOT/scripts/lib" "$optional_root/scripts/lib"
+cp "$SCRIPT" "$optional_root/scripts/"
+printf 'PKG_VERSION:=0.1.45\nPKG_RELEASE:=3\n' >"$optional_root/openwrt-feed/luci-app-fwlive/Makefile"
+printf 'PKG_VERSION:=1\nPKG_RELEASE:=2\n' >"$optional_root/openwrt-feed/fwlive-poll-runtime/Makefile"
+printf 'optional-install-if-v1\n' >"$optional_root/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+sed 's/0.1.45-r1/0.1.45-r3/g' "$adbdump_fix" >"$TMP/adbdump.optional.json"
+sed 's/0.1.45-r1/0.1.45-r3/g' "$apk_query_fix" >"$TMP/apk-query.optional.json"
+export FWLIVE_INSTALL_SCRIPT="$optional_root/scripts/qemu-install-from-feed.sh"
+export FWLIVE_ADBDUMP_FIXTURE="$TMP/adbdump.optional.json"
+export FWLIVE_STUB_APK_QUERY="$TMP/apk-query.optional.json"
+export FWLIVE_STUB_RUNTIME_QUERY="$TMP/runtime-query.json"
+printf '%s\n' '[{"name":"fwlive-poll-runtime","version":"1-r2","arch":"x86_64"}]' >"$FWLIVE_STUB_RUNTIME_QUERY"
+run_install "$TMP/optional-pass.log" --version 25.12 --expect-version 0.1.45 --expect-optional-profile \
+	|| fail "optional native smoke failed: $(cat "$TMP/optional-pass.log")"
+grep -Fq 'Optional APK runtime 1-r2 installed for x86_64' "$TMP/optional-pass.log" \
+	|| fail "optional smoke must assert the native installed revision"
+if grep -Fq 'apk add fwlive-poll-runtime' "$FWLIVE_STUB_LOG"; then
+	fail "optional smoke must leave runtime selection to apk"
+fi
+if FWLIVE_STUB_MISSING_GUARD=1 run_install "$TMP/optional-guard.log" --version 25.12 --expect-version 0.1.45 --expect-optional-profile; then
+	fail "optional smoke must fail without a usable runtime guard"
+fi
+for invalid in '[]' '[{"name":"fwlive-poll-runtime","version":"1-r1","arch":"x86_64"}]' \
+	'[{"name":"fwlive-poll-runtime","version":"1-r2","arch":"aarch64_generic"}]'; do
+	printf '%s\n' "$invalid" >"$FWLIVE_STUB_RUNTIME_QUERY"
+	if run_install "$TMP/optional-fail.log" --version 25.12 --expect-version 0.1.45 --expect-optional-profile; then
+		fail "optional smoke accepted missing, stale or wrong-architecture runtime"
+	fi
+done
+printf '%s\n' '[{"name":"fwlive-poll-runtime","version":"1-r2","arch":"aarch64_generic"}]' >"$FWLIVE_STUB_RUNTIME_QUERY"
+FWLIVE_STUB_APK_ARCH=aarch64 run_install "$TMP/optional-arm.log" --version 25.12 --expect-version 0.1.45 --expect-optional-profile \
+	|| fail "optional native smoke did not recognize the ARM guest architecture"
+grep -Fq 'Optional APK runtime 1-r2 installed for aarch64_generic' "$TMP/optional-arm.log" \
+	|| fail "optional smoke must assert the installed ARM package architecture"
+if run_install "$TMP/optional-legacy.log" --version 24.10 --expect-version 0.1.45 --expect-optional-profile; then
+	fail "optional runtime smoke accepted a legacy feed cell"
+fi
+grep -Fq 'The optional runtime check requires the APK feed' "$TMP/optional-legacy.log" \
+	|| fail "optional smoke must report a legacy cell separately"
+ok "optional APK smoke requires the exact auto-selected native companion"
+unset FWLIVE_INSTALL_SCRIPT
+export FWLIVE_STUB_APK_QUERY="$apk_query_fix" FWLIVE_ADBDUMP_FIXTURE="$adbdump_fix"
 
 wrong_apk_root="$TMP/wrong-apk-index"
 mkdir -p "$wrong_apk_root/scripts"

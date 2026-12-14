@@ -22,6 +22,7 @@ FWLIVE_FEED_BASE_URL="${FWLIVE_FEED_BASE_URL:?set FWLIVE_FEED_BASE_URL (GitHub P
 VERSION="${OWRT_FWLIVE_VERSION:-24.10}"
 EXPECT_VERSION="${FWLIVE_EXPECT_PKG_VERSION:-}"
 RUN_SMOKE=1
+EXPECT_OPTIONAL=0
 
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 
@@ -32,6 +33,7 @@ Usage: qemu-install-from-feed.sh [options]
 Options:
   --version VERSION   23.05 | 24.10 | 25.12 (default: 24.10)
   --expect-version V  require the app index Version for this cell (23.05: V, 24.10/25.12: V-r1); locales must be present
+  --expect-optional-profile  require the checked-out recipe revision and native runtime on 25.12
   --no-smoke          skip qemu-smoke-fwlive.sh after install
   -h, --help
 
@@ -47,6 +49,7 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--version) VERSION="${2:?}"; shift 2 ;;
 		--expect-version) EXPECT_VERSION="${2:?}"; shift 2 ;;
+		--expect-optional-profile) EXPECT_OPTIONAL=1; shift ;;
 		--no-smoke) RUN_SMOKE=0; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) echo "unknown arg: $1" >&2; usage >&2; exit 1 ;;
@@ -73,6 +76,22 @@ qemu_feed_assert_url() {
 
 sdk_matrix_validate_version "$VERSION"
 feed_dir="$(feed_publish_feed_dir "$VERSION")"
+RECIPE_REVISION=
+if [[ "$EXPECT_OPTIONAL" == 1 ]]; then
+	[[ "$(sdk_matrix_package_format "$VERSION")" == apk ]] || {
+		echo "The optional runtime check requires the APK feed" >&2
+		exit 1
+	}
+	[[ "$(feed_publish_apk_recipe_profile "$ROOT")" == optional-install-if-v1 ]] || {
+		echo "Expected the optional APK recipe profile in the release checkout" >&2
+		exit 1
+	}
+	RECIPE_REVISION="$(feed_publish_apk_recipe_version "$ROOT/openwrt-feed/luci-app-fwlive/Makefile")"
+	[[ "${RECIPE_REVISION%-r*}" == "$EXPECT_VERSION" ]] || {
+		echo "Expected app version must match the selected release recipe" >&2
+		exit 1
+	}
+fi
 base="${FWLIVE_FEED_BASE_URL%/}"
 qemu_feed_assert_url "$base"
 opkg_key_url="${OPKG_FEED_PUBLIC_KEY_URL:-${base}/public.key}"
@@ -172,12 +191,20 @@ fetch_feed_index() {
 	}
 }
 
+expected_app_version() {
+	if [[ -n "$RECIPE_REVISION" && "$feed_dir" != 23.05 ]]; then
+		printf '%s\n' "$RECIPE_REVISION"
+	else
+		feed_index_expected_app_version "$EXPECT_VERSION" "$VERSION"
+	fi
+}
+
 assert_opkg_cell() {
 	local tmp="$1" want raw got release_want
 	fetch_feed_index "$tmp/Packages.gz" "${base}/${feed_dir}/Packages.gz" || return 1
 	want="$(feed_index_opkg_version "$tmp/Packages.gz")" || return 1
 	if [[ -n "$EXPECT_VERSION" ]]; then
-		release_want="$(feed_index_expected_app_version "$EXPECT_VERSION" "$VERSION")" || return 1
+		release_want="$(expected_app_version)" || return 1
 		feed_index_versions_match "$want" "$release_want" || return 1
 		feed_index_assert_i18n_present "$tmp/Packages.gz" ipk || return 1
 	fi
@@ -192,7 +219,7 @@ assert_apk_cell() {
 	fetch_feed_index "$tmp/packages.adb" "${base}/${feed_dir}/all/packages.adb" || return 1
 	want="$(feed_index_apk_pkgver "$tmp/packages.adb")" || return 1
 	if [[ -n "$EXPECT_VERSION" ]]; then
-		release_want="$(feed_index_expected_app_version "$EXPECT_VERSION" "$VERSION")" || return 1
+		release_want="$(expected_app_version)" || return 1
 		feed_index_versions_match "$want" "$release_want" || return 1
 		feed_index_assert_i18n_present "$tmp/packages.adb" apk || return 1
 	fi
@@ -200,6 +227,25 @@ assert_apk_cell() {
 	printf '%s\n' "$raw" >"$tmp/apk-query.json" || return 1
 	got="$(feed_index_guest_apk_query_pkgver "$tmp/apk-query.json")" || return 1
 	feed_index_versions_match "$got" "$want"
+}
+
+# A supported guest must auto-select the exact native runtime when only the
+# noarch app was requested. Check installed metadata and the guarded payload.
+assert_optional_runtime() {
+	local tmp="$1" want arch raw got
+	want="$(feed_publish_apk_recipe_version "$ROOT/openwrt-feed/fwlive-poll-runtime/Makefile")" || return 1
+	arch="$(ssh_run 'apk --print-arch')" || return 1
+	case "$arch" in
+		aarch64) arch=aarch64_generic ;;
+		x86_64 | aarch64_generic) ;;
+		*) echo "Unexpected optional APK smoke guest architecture: $arch" >&2; return 1 ;;
+	esac
+	raw="$(ssh_run 'apk query --installed --format json --fields name,version,arch fwlive-poll-runtime')" || return 1
+	printf '%s\n' "$raw" > "$tmp/runtime-query.json" || return 1
+	got="$(feed_index_guest_apk_query_pkgver "$tmp/runtime-query.json" fwlive-poll-runtime "$arch")" || return 1
+	feed_index_versions_match "$got" "$want" || return 1
+	ssh_run 'test -x /usr/libexec/fwlive-poll-runtime/guard && test -f /usr/libexec/fwlive-poll-runtime/abi-1' || return 1
+	printf 'Optional APK runtime %s installed for %s\n' "$got" "$arch" >&2
 }
 
 # Fail the smoke when the guest version does not match this cell's index.
@@ -216,6 +262,9 @@ assert_installed_matches_index() {
 			apk)
 				echo "→ assert apk query vs ${base}/${feed_dir}/all/packages.adb" >&2
 				assert_apk_cell "$tmp" || rc=$?
+				if [[ "$rc" -eq 0 && "$EXPECT_OPTIONAL" == 1 ]]; then
+					assert_optional_runtime "$tmp" || rc=$?
+				fi
 				;;
 			*)
 				echo "feed-index: unknown package format '$fmt'" >&2
