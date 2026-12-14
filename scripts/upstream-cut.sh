@@ -172,6 +172,7 @@ sed -i 's|include $(TOPDIR)/feeds/luci/luci.mk|include ../../luci.mk|' \
 
 # The feed owns both package-specific Poll preparations.
 rm -rf "$OUT/legacy" "$OUT/current"
+rm -f "$OUT/apk-recipe-profile"
 sed -Ei '/^-include \.\/(legacy|current)\/prepare\.mk$/d' "$OUT/Makefile"
 
 # Drop the monorepo feed-wiring header comment — it references files that do

@@ -941,6 +941,7 @@ for feed_dir in legacy current; do
 	! grep -Fq "./$feed_dir/prepare.mk" "$CUT_WORK/cut/Makefile" \
 		|| die "$feed_dir feed prepare hook remains in cut Makefile"
 done
+[ ! -e "$CUT_WORK/cut/apk-recipe-profile" ] || die "APK recipe profile leaked into cut"
 grep -qxF 'LEGACY_POLL_SERIES=' "$CUT_WORK/cut/root/usr/libexec/rpcd/fwlive" \
 	|| die "cut enables legacy polling"
 ok "cut Makefile is luci-shaped (include, no SOURCE_DATE_EPOCH, no docker-sdk)"

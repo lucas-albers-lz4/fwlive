@@ -7,15 +7,6 @@ cd /builder
 lab_sdk_target "${FWLIVE_LAB_APK_TARGET:-x86-64}"
 cp -an /cached/build_dir/. build_dir/
 cp -an /cached/staging_dir/. staging_dir/
-# The SDK image can retain host compiler links to its original build path.
-# Repair only unusable links before Lua host tools are rebuilt.
-for compiler in gcc g++; do
-	host="staging_dir/host/bin/$compiler"
-	if [ ! -x "$host" ]; then
-		[ -x "/usr/bin/$compiler" ] || exit 1
-		ln -sfn "/usr/bin/$compiler" "$host"
-	fi
-done
 cp /cached/.config .
 lab_sdk_check_config
 export STAGING_DIR="$PWD/staging_dir"
