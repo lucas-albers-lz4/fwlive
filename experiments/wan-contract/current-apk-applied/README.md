@@ -60,11 +60,12 @@ made three native restore calls; the reload record count was five, including
 both enables, one successful restore, the stub failure and the retry. Stock
 checks matched and the guest exited zero and powered down.
 
-A matching source archive snapshot SHA-256 was
-`43f20b86a4865ca6b0ca2cd08638044d910c4bb410a10518134e57e55a3175f7`;
+The archive was extracted and all nine inputs compared byte for byte with the
+rebased sources. Its SHA-256 was
+`3ed935487aaa7b6890693a35f2ef003a696710953cbea7ed25ce6f55fa99e315`;
 the mounted fixture image SHA-256 was
-`a9e374092780c0094c8813c7222402f6c275c0d4450ea779b354ea60736db296`,
+`801d8029c26923ea13dbe4143b7286f0efec6d041b8ed721bf3b16062a5ce961`,
 and the guest serial SHA-256 was
-`fb04e8a81702922bdecfb368b029ddff724fbc53a72253d3da5f7159b6f20cd4`.
+`4087ec5e99f1f77bc4eef5f0fbb429d77f96f7e3514336e0bf9303e9d24ae9d1`.
 The r1505/r1506 APK and baseline r2 hashes are recorded in the preceding
 fixture. The host serial contains the actual nft chain snapshots.
