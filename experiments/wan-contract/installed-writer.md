@@ -16,17 +16,25 @@ shape; successful restore emits no body and exits zero. Other errors,
 including pending changes, missing or ambiguous zones, marker errors, races,
 lock errors and failure to retire a baseline, remain intentionally unmapped.
 The reload-failure DTO does not expose the native rollback flag because the
-shell response does not expose it. State and rollback parity still need direct
-verification; matching DTOs alone cannot prove them.
+shell response does not expose it. The comparison below measures committed state separately from the response.
 
 `guest-installed-writer.sh --disposable-qemu EXPECTED_HELPER_SHA256` runs
 only from `/tmp/fw-direct`. Stage this script plus `installed-fixture.uc`,
 `installed-map.uc`, `direct.uc`, `lifecycle.uc`, `state.uc` and `lock.uc`
 in that directory on a fresh isolated guest with the package installed. The
 helper digest must be supplied independently for that package. The script
-compares normal, repeated and failed-reload fixture responses, return codes,
-private UCI state, baseline, generation and reload count, and verifies guest
-firewall, rpcd configuration and package ACL hashes at exit. It does not
+compares normal and repeated actions, failed Enable and Disable reloads,
+failed Restore and its retry. It verifies responses, exits, committed private
+UCI, marker and reload records, and all staging paths. An already-restored
+mask retains the native generation increment on retry to supersede older
+native intent. The shipped shell keeps its previous generation on that
+no-write retry. Both retire the marker on success and preserve the restored
+mask.
+
+An installed OpenWrt 25.12.5 Q35 run passed all eleven checks and the
+standalone mapping test. It verified original firewall, rpcd and package ACL
+hashes and powered down cleanly. The input archive SHA-256 was
+`b7d52db233948cc6c8b991b0c5574cfc910df89f05866d5e440dd8ff7531133e`. It does not
 exercise HTTP, rpcd ACL enforcement, live fw4 reload, or package lifecycle.
 The host-only mapping check is `ucode -S test-installed-map.uc`.
 
