@@ -944,6 +944,8 @@ done
 [ ! -e "$CUT_WORK/cut/apk-recipe-profile" ] || die "APK recipe profile leaked into cut"
 grep -qxF 'LEGACY_POLL_SERIES=' "$CUT_WORK/cut/root/usr/libexec/rpcd/fwlive" \
 	|| die "cut enables legacy polling"
+! grep -Fq '/usr/libexec/fwlive-wan-native' "$CUT_WORK/cut/Makefile" \
+	|| die "native WAN feed hook remains in cut Makefile"
 ok "cut Makefile is luci-shaped (include, no SOURCE_DATE_EPOCH, no docker-sdk)"
 
 if git -C "$ROOT" ls-files --error-unmatch \
