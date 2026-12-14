@@ -6,6 +6,7 @@ set -eu
 case "$#:${1:-}:${2:-}" in
 	2:--disposable-qemu:dedicated) pool=/tmp/fw1502-owner ;;
 	2:--disposable-qemu:shared) pool=/tmp/fw1504 ;;
+	2:--disposable-qemu:packaged-dedicated) pool=/usr/libexec/fwlive-poll-lab ;;
 	*) exit 1 ;;
 esac
 mode=$2
@@ -17,9 +18,15 @@ grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 
 owner_script=/tmp/fw1502-owner/fwlive.sh
 collector_script=/tmp/fw1502/guarded-reply.uc
+mount_count=1
+if [ "$mode" = packaged-dedicated ]; then
+	owner_script=$pool/fwlive.sh
+	collector_script=$pool/guarded-reply.uc
+	mount_count=0
+fi
 [ -x "$owner_script" ]
 [ -r "$collector_script" ]
-[ "$(awk '$5 == "/usr/libexec/rpcd/fwlive" { n++ } END { print n+0 }' /proc/self/mountinfo)" = 1 ]
+[ "$(awk '$5 == "/usr/libexec/rpcd/fwlive" { n++ } END { print n+0 }' /proc/self/mountinfo)" = "$mount_count" ]
 [ -d "$pool" ] && [ ! -L "$pool" ] || exit 1
 adaptive_state=/var/run/fwlive-state.json
 adaptive_lock=$adaptive_state.lock
@@ -319,12 +326,18 @@ sample "$sid" "FWLIVE_ADMISSION_BEFORE_${section}"
 prepare_request "$app_sid" fwlive poll '{"addresses":["50"]}'
 response=$(fetch)
 printf '%s' "$response" | assert_poll_error poll_access_denied
-peer_check
-cp "$work/rules" "$work/rules.idle"
-cp "$work/resolve" "$work/resolve.idle"
-check_peer_first
+if [ "$mode" = packaged-dedicated ]; then
+	slot_free "$pool/slot-one"
+	slot_free "$pool/slot-two"
+	echo 'PASS initial stock session, app-only denial and both installed slots free'
+else
+	peer_check
+	cp "$work/rules" "$work/rules.idle"
+	cp "$work/resolve" "$work/resolve.idle"
+	check_peer_first
+	echo 'PASS initial stock session, app-only denial and idle peer methods'
+fi
 saturation_state=$(state_identity)
-echo 'PASS initial stock session, app-only denial and idle peer methods'
 
 daemon=$(pidof rpcd)
 case "$daemon" in ''|*[!0-9]*|0|1) exit 1 ;; esac
@@ -336,28 +349,30 @@ case "$log_pid" in ''|*[!0-9]*|0|1) exit 1 ;; esac
 log_start=$(proc_start "$log_pid")
 case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
 
-# Retry the pinned resume independently if the initiating connection is interrupted.
-: >"$work/paused"
-(
-	trap - EXIT
-	trap '' HUP INT TERM
-	for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-		sleep 1
-		[ -f "$work/paused" ] || exit 0
+pause_logd() {
+	# Retry the pinned resume independently if the initiating connection is interrupted.
+	: >"$work/paused"
+	(
+		trap - EXIT
+		trap '' HUP INT TERM
+		for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+			sleep 1
+			[ -f "$work/paused" ] || exit 0
+		done
+		if [ "$(logd_state)" = T ] && [ -f "$work/paused" ]; then
+			kill -CONT "$log_pid"
+		fi
+	) </dev/null >/dev/null 2>&1 &
+	watchdog=$!
+	case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
+	kill -STOP "$log_pid"
+	pause_started=$(ticks)
+	until [ "$(logd_state)" = T ]; do
+		[ "$(( $(ticks) - pause_started ))" -lt 100 ]
+		ucode -e 'sleep(20)'
 	done
-	if [ "$(logd_state)" = T ] && [ -f "$work/paused" ]; then
-		kill -CONT "$log_pid"
-	fi
-) </dev/null >/dev/null 2>&1 &
-watchdog=$!
-case "$(logd_state)" in R|S) ;; *) exit 1 ;; esac
-kill -STOP "$log_pid"
-pause_started=$(ticks)
-until [ "$(logd_state)" = T ]; do
-	[ "$(( $(ticks) - pause_started ))" -lt 100 ]
-	ucode -e 'sleep(20)'
-done
-ubus list log | grep -qx log
+	ubus list log | grep -qx log
+}
 
 cmdline() { tr '\000' '\n' <"/proc/$1/cmdline" 2>/dev/null; }
 
@@ -449,30 +464,41 @@ check_saturation() {
 		! slot_free "$slot_one" && ! slot_free "$slot_two"
 }
 
-printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["50"]}]}\n' "$sid" >"$work/poll.request"
-launch=$(ticks)
-fetch "$work/poll.request" >"$work/interrupted-one" 2>/dev/null &
-client_one=$!
-fetch "$work/poll.request" >"$work/interrupted-two" 2>/dev/null &
-client_two=$!
-until chains=$(find_chains) && pin_chains "$chains"; do
-	[ "$(( $(ticks) - launch ))" -lt 100 ]
-	ucode -e 'sleep(20)'
-done
-chain_alive "$owner_one" "$collector_one" "$leaf_one"
-chain_alive "$owner_two" "$collector_two" "$leaf_two"
-trees_pinned=1
-slot_one=$(owner_slot "$owner_one")
-slot_two=$(owner_slot "$owner_two")
-[ "$slot_one" != "$slot_two" ]
-slot_one_inode=$(slot_identity "$slot_one")
-slot_two_inode=$(slot_identity "$slot_two")
-check_saturation
-printf 'PASS %s live poll chains rpcd=%s:%s trees=%s,%s,%s and %s,%s,%s\n' \
-	"$mode" "$daemon" "$daemon_start" "$owner_one" "$collector_one" "$leaf_one" \
-	"$owner_two" "$collector_two" "$leaf_two"
+launch_polls() {
+	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["50"]}]}\n' "$sid" >"$work/poll.request"
+	launch=$(ticks)
+	fetch "$work/poll.request" >"$work/interrupted-one" 2>/dev/null &
+	client_one=$!
+	fetch "$work/poll.request" >"$work/interrupted-two" 2>/dev/null &
+	client_two=$!
+	until chains=$(find_chains) && pin_chains "$chains"; do
+		[ "$(( $(ticks) - launch ))" -lt 100 ]
+		ucode -e 'sleep(20)'
+	done
+	chain_alive "$owner_one" "$collector_one" "$leaf_one"
+	chain_alive "$owner_two" "$collector_two" "$leaf_two"
+	trees_pinned=1
+	slot_one=$(owner_slot "$owner_one")
+	slot_two=$(owner_slot "$owner_two")
+	[ "$slot_one" != "$slot_two" ]
+	slot_one_inode=$(slot_identity "$slot_one")
+	slot_two_inode=$(slot_identity "$slot_two")
+	check_saturation
+	printf 'PASS %s live poll chains rpcd=%s:%s trees=%s,%s,%s and %s,%s,%s\n' \
+		"$mode" "$daemon" "$daemon_start" "$owner_one" "$collector_one" "$leaf_one" \
+		"$owner_two" "$collector_two" "$leaf_two"
+}
+
+pause_logd
+launch_polls
+busy_started=$(ticks)
 busy=$(fetch "$work/poll.request")
+busy_done=$(ticks)
 printf '%s' "$busy" | assert_poll_error poll_busy
+if [ "$mode" = packaged-dedicated ]; then
+	[ "$((busy_done - busy_started))" -lt 100 ]
+	printf 'PASS same-session third installed poll returned poll_busy in %s cs\n' "$((busy_done - busy_started))"
+fi
 prepare_request "$app_sid" fwlive poll '{"addresses":["50"]}'
 denied=$(fetch)
 printf '%s' "$denied" | assert_poll_error poll_access_denied
@@ -482,7 +508,7 @@ if [ "$mode" = shared ]; then
 	printf '%s' "$busy_rules" | assert_peer_busy
 	printf '%s' "$busy_resolve" | assert_peer_busy
 	echo 'PASS shared pool refused both peer methods while both installed poll slots were occupied'
-else
+elif [ "$mode" = dedicated ]; then
 	peer_check
 	cmp -s "$work/rules.idle" "$work/rules"
 	cmp -s "$work/resolve.idle" "$work/resolve"
@@ -491,6 +517,37 @@ fi
 check_saturation
 [ "$(state_identity)" = "$saturation_state" ]
 echo 'PASS third poll busy, app-only still denied and adaptive state unchanged'
+
+if [ "$mode" = packaged-dedicated ]; then
+	resume_logd
+	wait "$watchdog"
+	watchdog=''
+	wait "$client_one"
+	client_one=''
+	wait "$client_two"
+	client_two=''
+	for output in "$work/interrupted-one" "$work/interrupted-two"; do
+		ucode -S -e '
+			import { stdin } from "fs";
+			const result = json(stdin)?.result;
+			assert(result?.[0] == 0 && type(result?.[1]?.log) == "array" && !result[1].error);
+		' <"$output"
+	done
+	! any_worker_alive || exit 1
+	[ "$(slot_identity "$slot_one")" = "$slot_one_inode" ]
+	[ "$(slot_identity "$slot_two")" = "$slot_two_inode" ]
+	slot_free "$slot_one"
+	slot_free "$slot_two"
+	same_pid "$daemon" "$daemon_start"
+	sample "$sid" "FWLIVE_ADMISSION_SAME_SESSION_${section}"
+	slot_free "$slot_one"
+	slot_free "$slot_two"
+	printf 'PASS both original slot inodes returned and same-session retry succeeded on rpcd PID %s\n' "$daemon"
+
+	saturation_state=$(state_identity)
+	pause_logd
+	launch_polls
+fi
 
 stop=$(ticks)
 [ "$((stop - launch))" -lt 200 ]
@@ -540,7 +597,11 @@ case "$(logd_state)" in R|S|D) ;; *) exit 1 ;; esac
 new_sid=$(login)
 [ "$new_sid" != "$sid" ]
 sample "$new_sid" "FWLIVE_ADMISSION_RECOVERY_${section}"
-peer_check
+if [ "$mode" != packaged-dedicated ]; then peer_check; fi
 slot_free "$slot_one"
 slot_free "$slot_two"
-printf 'PASS fresh stock session and both peer methods recovered through rpcd PID %s\n' "$new_daemon"
+if [ "$mode" = packaged-dedicated ]; then
+	printf 'PASS fresh stock session recovered through rpcd PID %s\n' "$new_daemon"
+else
+	printf 'PASS fresh stock session and both peer methods recovered through rpcd PID %s\n' "$new_daemon"
+fi

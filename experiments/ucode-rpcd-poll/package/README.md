@@ -1,7 +1,7 @@
 # Installed poll collector APK experiment
 
 This experiment builds a private APK for OpenWrt 25.12.5 x86/64. The staged
-package keeps `PKG_VERSION=0.1.61` and uses lab release `1502`. It installs
+package keeps `PKG_VERSION=0.1.61` and uses lab release `1503`. It installs
 the guard as the single `/usr/libexec/rpcd/fwlive` executable. The original
 shell owner moves under `/usr/libexec/fwlive-poll-lab`, along with the guarded
 collector and serialized reply budget module. The staged directory, companion
@@ -15,7 +15,14 @@ existing owner-overlay lab, with only the executable and script paths
 substituted. The capture limit, read and publication deadlines, and parent
 checks follow those sources. The package copy keeps the stock ACL, stock WAN
 writer and package hooks, six method signatures, and stock package
-dependencies. Poll admission remains outside this first installed experiment.
+dependencies. The `1503` fixture uses the stock BusyBox `flock` command and the
+reviewed dedicated admission helper from #1566. Two package-owned
+`0600` files under the private directory supply the lock inodes. The
+existing modern same-session grants are checked before admission and
+before adaptive state or collection. A missing lock command or open
+failure returns `poll_admission_unavailable`. Occupied slots return
+`poll_busy`. The owner and its children retain the open descriptor until
+exit. The shared rules and resolver pool remains separate.
 
 ## Build locally
 
@@ -61,3 +68,15 @@ the stock HTTP role and reply checks and applies the existing owner-loss
 fixture to the installed paths. It verifies the original package again
 after downgrade, including hashes, signatures and status. The dedicated and
 shared slot comparison stays in the separate admission fixture.
+
+The packaged admission fixture runs from the same upgrade/downgrade
+check. It verifies two same-session HTTP polls hold different installed
+slots, times the third poll's `poll_busy` reply and checks app-only denial
+and adaptive state under load. It releases the ordinary local fixture
+hold, checks that the same inodes are available, and retries through the
+same session. A second pair exercises cleanup through a stock rpcd stop,
+with recovery through a fresh session. The downgrade stops rpcd before
+replacing/removing the package-owned lock inodes. This is a disposable
+candidate install from the stock package followed by rollback. Upgrade
+between live admission-enabled releases and low-memory production sizing
+remain separate.

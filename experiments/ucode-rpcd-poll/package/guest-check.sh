@@ -11,7 +11,11 @@ baseline=$(readlink -f "$2")
 candidate=$(readlink -f "$3")
 [ -s "$baseline" ] && [ -s "$candidate" ] || exit 2
 [ "${baseline##*/}" = luci-app-fwlive-0.1.61-r2.apk ]
-[ "${candidate##*/}" = luci-app-fwlive-0.1.61-r1502.apk ]
+case "${candidate##*/}" in
+	luci-app-fwlive-0.1.61-r1502.apk) release=1502 ;;
+	luci-app-fwlive-0.1.61-r1503.apk) release=1503 ;;
+	*) exit 2 ;;
+esac
 [ -f owner-lifecycle.sh ] && [ ! -L owner-lifecycle.sh ] || exit 2
 
 package=luci-app-fwlive
@@ -61,6 +65,11 @@ candidate_attempted=0
 baseline_restored=0
 
 restore_baseline() {
+	# Drain owners before replacing any package-owned admission inodes.
+	if [ "$release" -eq 1503 ]; then
+		if pidof rpcd >/dev/null; then /etc/init.d/rpcd stop || return 1; fi
+		[ -z "$(pidof rpcd || :)" ] || return 1
+	fi
 	apk --no-network --repositories-file /dev/null add --allow-untrusted --force-reinstall "$baseline" || return 1
 	/etc/init.d/rpcd restart || return 1
 	wait_owner || return 1
@@ -86,7 +95,7 @@ trap 'exit 1' HUP INT TERM
 
 candidate_attempted=1
 apk --no-network --repositories-file /dev/null add --allow-untrusted "$candidate"
-installed 1502
+installed "$release"
 /etc/init.d/rpcd restart
 wait_owner
 [ "$(sha256sum "$target")" != "$before_exec" ]
@@ -128,5 +137,16 @@ awk '
 	END { if (owner != 1 || collector != 1 || mount_check != 1) exit 1 }
 ' owner-lifecycle.sh >"$work/lifecycle.sh"
 sh "$work/lifecycle.sh" --disposable-qemu
+if [ "$release" -eq 1503 ]; then
+	# All package-owned admission data stays under the private owner directory.
+	ucode -S -e '''
+		import { lstat } from "fs";
+		for (let path in ["admission.sh", "slot-one", "slot-two"]) {
+			const file = lstat("/usr/libexec/fwlive-poll-lab/" + path);
+			assert(file?.type == "file" && file.uid == 0 && file.mode == 384);
+		}
+	'''
+	sh admission-check.sh --disposable-qemu packaged-dedicated
+fi
 restore_baseline
 echo 'PASS downgraded APK restored the original executable, signatures, state and ACL'

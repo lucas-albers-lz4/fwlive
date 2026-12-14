@@ -49,11 +49,11 @@ docker run --rm --pull never --network none \
 	make defconfig
 	grep -qx "# CONFIG_SIGNED_PACKAGES is not set" .config
 	make package/luci-app-fwlive/compile V=s
-	set -- $(find bin -type f -name luci-app-fwlive-0.1.61-r1502.apk)
+	set -- $(find bin -type f -name luci-app-fwlive-0.1.61-r1503.apk)
 	[ "$#" -eq 1 ] && [ -f "$1" ]
 	apk="$PWD/staging_dir/host/bin/apk"
 	"$apk" adbdump "$1" > /out/package.adb.txt
 	grep -Eq "^[[:space:]]+arch: x86_64([[:space:]]|$)" /out/package.adb.txt
-	install -m 0600 "$1" /out/luci-app-fwlive-0.1.61-r1502.apk
-	(cd /out && sha256sum luci-app-fwlive-0.1.61-r1502.apk > SHA256SUMS)
+	install -m 0600 "$1" /out/luci-app-fwlive-0.1.61-r1503.apk
+	(cd /out && sha256sum luci-app-fwlive-0.1.61-r1503.apk > SHA256SUMS)
 '
