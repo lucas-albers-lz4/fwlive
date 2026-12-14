@@ -1,21 +1,31 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 set -eu
-[ "$#" = 4 ] && [ "$1" = --disposable-qemu ] || exit 2
+[ "$#" = 5 ] && [ "$1" = --disposable-qemu ] || exit 2
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1502 ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 baseline=$2
 candidate=$3
 guard_sha=$4
-case "$guard_sha" in *[!0-9a-f]*|'') exit 2 ;; esac
-[ "${#guard_sha}" = 64 ] || exit 2
+candidate_sha=$5
+for digest in "$guard_sha" "$candidate_sha"; do
+	case "$digest" in *[!0-9a-f]*|'') exit 2 ;; esac
+	[ "${#digest}" = 64 ] || exit 2
+done
 [ -f "$baseline" ] && [ -f "$candidate" ] || exit 2
 release=$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'$/\1/p" /etc/openwrt_release)
 case "$release" in
-	23.05.5) expected=0.1.61 ;;
-	24.10.8) expected=0.1.61-r1 ;;
+	23.05.5)
+		expected=0.1.61
+		baseline_sha=e143ca3bc3b532e5386d122cbff82163b9c2f1712c4885dea3f679de56787f87
+		;;
+	24.10.8)
+		expected=0.1.61-r1
+		baseline_sha=81c85c0ef39b036a6c644b48a0d2b7d0fdcdd037a6df613a4b8582b6b5dbe3d9
+		;;
 	*) exit 2 ;;
 esac
+printf '%s  %s\n' "$baseline_sha" "$baseline" "$candidate_sha" "$candidate" | sha256sum -c -
 owner=/usr/libexec/rpcd/fwlive
 lab=/usr/libexec/fwlive-poll-lab
 [ ! -e "$lab" ] && [ ! -L "$lab" ] || exit 1
@@ -29,9 +39,20 @@ package_paths() {
 		/etc/config/rpcd /etc/config/system /etc/config/firewall
 }
 stable_paths() { package_paths | sed '1d'; }
+shared_modes() {
+	ucode -S -e '
+		import { lstat } from "fs";
+		for (let path in ["/usr", "/usr/libexec", "/usr/libexec/rpcd"]) {
+			let info = lstat(path);
+			assert(info?.type == "directory");
+			printf("%s %d %d\n", path, info.uid, info.mode);
+		}
+	'
+}
 methods() { ubus -v list fwlive | sed -n '/^[[:space:]]/p'; }
 before=$(package_paths)
 stable=$(stable_paths)
+shared=$(shared_modes)
 signatures=$(methods)
 status=$(ubus -t 1 call fwlive logging_status)
 [ "$(printf '%s\n' "$signatures" | wc -l)" = 6 ]
@@ -59,7 +80,7 @@ restore() {
 		/etc/init.d/rpcd start || return 1
 	fi
 	[ "$(version)" = "$expected" ] || { echo 'Baseline version did not recover' >&2; return 1; }
-	[ "$(package_paths)" = "$before" ] || { echo 'Baseline files did not recover' >&2; return 1; }
+	[ "$(package_paths)" = "$before" ] && [ "$(shared_modes)" = "$shared" ] || { echo 'Baseline files did not recover' >&2; return 1; }
 	if [ -d "$lab" ] && [ ! -L "$lab" ]; then
 		# opkg removes obsolete files on downgrade and can leave an empty directory.
 		rmdir "$lab" || return 1
@@ -82,6 +103,7 @@ opkg install "$candidate"
 /etc/init.d/rpcd restart
 [ "$(version)" = 0.1.61-r1504 ]
 [ "$(stable_paths)" = "$stable" ]
+[ "$(shared_modes)" = "$shared" ]
 check_owner
 ucode -S -e '
 	import { lstat } from "fs";

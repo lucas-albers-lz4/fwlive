@@ -40,7 +40,13 @@ def replace_once(text, old, new):
 def unpack(archive, destination):
     destination.mkdir()
     with tarfile.open(archive) as contents:
-        contents.extractall(destination, filter="data")
+        entries = contents.getmembers()
+        contents.extractall(destination, members=entries, filter="data")
+        # The data filter leaves directory permissions to the host umask.
+        # Keep the original ordinary permissions on the pinned package files.
+        for entry in entries:
+            if entry.isdir() or entry.isfile():
+                (destination / entry.name).chmod(entry.mode & 0o777)
 
 
 def pack(archive, directory, *entries):
