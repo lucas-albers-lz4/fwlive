@@ -1476,6 +1476,42 @@ async function testPollErrorBanner(page) {
 	}
 }
 
+async function testPollBusyRecovery(browser) {
+	const page = await browser.newPage();
+	try {
+		await waitForHarness(page);
+		const rows = page.locator('#fwlive-table tbody tr');
+		const rowIds = () => rows.evaluateAll(elements => elements.map(row => row._fwliveRowId));
+		const initial = await rowIds();
+		await page.evaluate(() => {
+			// The private package returns this typed reply when both poll slots are held.
+			window.setFwlivePollMock(() => ({ log: [], error: 'poll_busy' }));
+			return window.fwliveView.requestPoll();
+		});
+		const error = page.locator('#fwlive-status.fwlive-status-error');
+		await error.waitFor({ state: 'visible', timeout: 5000 });
+		if (!/retrying/.test(await error.textContent()))
+			throw new Error('poll_busy should tell the user that polling will retry');
+		if (JSON.stringify(await rowIds()) !== JSON.stringify(initial))
+			throw new Error('poll_busy should preserve the rendered rows');
+
+		const recovered = {
+			id: 90701,
+			time: 1704067206000,
+			msg: 'fw4: DROP IN=wan OUT= SRC=198.51.100.70 DST=192.0.2.2 PROTO=TCP DPT=443'
+		};
+		await page.evaluate(row => {
+			window.setFwlivePollMock(() => ({ log: [row], adaptive: 1 }));
+		}, recovered);
+		// Let the harness timer make the next request through its registered callback.
+		await rows.filter({ hasText: '198.51.100.70' }).waitFor({ state: 'visible', timeout: 15000 });
+		await error.waitFor({ state: 'hidden', timeout: 5000 });
+		console.log('OK: poll_busy leaves rows visible until the timer recovers');
+	} finally {
+		await page.close().catch(() => {});
+	}
+}
+
 async function testAdaptiveSummaryAndWarnings(page) {
 	try {
 		await page.evaluate(async () => {
@@ -2019,6 +2055,7 @@ async function runSmoke(browser) {
 		await testHostnamesToggle(page);
 		await testHostnameFilterLinkFocus(page);
 		await testPollErrorBanner(page);
+		await testPollBusyRecovery(browser);
 		await testAdaptiveSummaryAndWarnings(page);
 		await testClearControl(browser);
 		await testClearInteriorPollPaint(browser);
