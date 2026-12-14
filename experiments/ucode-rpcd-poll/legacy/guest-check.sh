@@ -31,8 +31,9 @@ rpcd_pending=$(uci changes rpcd)
 system_pending=$(uci changes system)
 [ -z "$rpcd_pending" ]
 [ -z "$system_pending" ]
+mount_count() { awk -v p="$1" '$5==p { n++ } END { print n+0 }' /proc/self/mountinfo; }
 for path in "$owner" "$legacy" "$file_worker"; do
-	[ "$(awk -v p="$path" '$5==p { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
+	[ "$(mount_count "$path")" = 0 ]
 done
 for file in "$sentinel" "$state" "$state.lock"; do
 	[ ! -e "$file" ] && [ ! -L "$file" ] || exit 1
@@ -41,7 +42,7 @@ umask 077
 work=$(mktemp -d /tmp/fw1502-legacy.XXXXXX)
 cp -p /etc/config/rpcd /etc/config/system "$work/"
 hashes() {
-	sha256sum "$owner" "$legacy" "$acl" "$system_acl" /etc/config/rpcd /etc/config/system
+	sha256sum "$owner" "$legacy" "$acl" "$system_acl" /etc/config/rpcd /etc/config/system || return 1
 	if [ "$release" = 24.10.8 ]; then sha256sum "$file_worker"; fi
 }
 signatures() { ubus -v list fwlive | sed -n '/^[[:space:]]/p'; }
@@ -52,6 +53,15 @@ identity() {
 		assert(info?.type == "file");
 		printf("%d:%d:%d", info.dev.major, info.dev.minor, info.inode);
 	' "$1"
+}
+remove_mount() {
+	local mounts
+	mounts=$(mount_count "$1") || return 1
+	case "$mounts" in
+		0) return 0 ;;
+		1) [ "$(identity "$1")" = "$2" ] && umount "$1" ;;
+		*) return 1 ;;
+	esac
 }
 pid_start() { awk -v name="($2)" '$2==name { print $22 }' "/proc/$1/stat"; }
 ticks() { awk '{ printf "%d", $1*100 }' /proc/uptime; }
@@ -91,14 +101,14 @@ cleanup() {
 	if pidof rpcd >/dev/null; then /etc/init.d/rpcd stop || result=1; fi
 	if [ -z "$(pidof rpcd || :)" ]; then
 		if [ -n "$file_id" ]; then
-			if [ "$(identity "$file_worker")" = "$file_id" ] && umount "$file_worker"; then
+			if remove_mount "$file_worker" "$file_id"; then
 				file_id=''
 			else
 				result=1
 			fi
 		fi
 		if [ -n "$mount_id" ]; then
-			if [ "$(identity "$owner")" = "$mount_id" ] && umount "$owner"; then
+			if remove_mount "$owner" "$mount_id"; then
 				mount_id=''
 			else
 				result=1
@@ -350,9 +360,9 @@ sample FWLIVE1502_LEGACY_BASELINE
 mkdir -m 700 "$candidate"
 candidate_owned=1
 sh stage.sh "$2"
-planned_id=$(identity "$candidate/guard")
+mount_id=$(identity "$candidate/guard")
 mount -o bind "$candidate/guard" "$owner"
-mount_id=$planned_id
+[ "$(mount_count "$owner")" = 1 ]
 [ "$(identity "$owner")" = "$mount_id" ]
 /etc/init.d/rpcd restart
 sleep 1
@@ -385,9 +395,9 @@ if [ "$release" = 24.10.8 ]; then
 			'sleep(1500);'
 		cat "$file_worker"
 	} >"$candidate/held-file.uc"
-	planned_id=$(identity "$candidate/held-file.uc")
+	file_id=$(identity "$candidate/held-file.uc")
 	mount -o bind "$candidate/held-file.uc" "$file_worker"
-	file_id=$planned_id
+	[ "$(mount_count "$file_worker")" = 1 ]
 	[ "$(identity "$file_worker")" = "$file_id" ]
 	stop_guarded_request
 	[ "$(identity "$file_worker")" = "$file_id" ]

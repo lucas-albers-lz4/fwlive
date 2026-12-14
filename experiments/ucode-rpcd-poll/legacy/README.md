@@ -48,13 +48,13 @@ bundle and guard on a private read-only fixture volume. Extract the bundle
 into an empty `/tmp/fw1502` and run `sh guest-check.sh --disposable-qemu
 /mnt/fixture/guard` from that directory. The script checks the release,
 installed owner and worker checksums, package ACL, stock login, empty UCI
-staging, and clean mount state. It backs up configuration and unmounts only
-its pinned overlay files after the fixture. Power off and discard the overlay.
+staging, and clean mount state. It records each overlay identity before
+mounting and checks the mount count and identity before unmounting. Power off and discard the overlay.
 
 | Release and source | Kernel | Old chain absent after stock rpcd stop | Time from launch |
 | --- | --- | ---: | ---: |
-| 23.05.5 live logd | 5.15.167 | 0 cs | 3 cs |
-| 24.10.8 live fallback | 6.6.144 | 1 cs | 3 cs |
+| 23.05.5 live logd | 5.15.167 | 1 cs | 3 cs |
+| 24.10.8 live fallback | 6.6.144 | 1 cs | 4 cs |
 | 24.10.8 configured regular file | 6.6.144 | 1 cs | 4 cs |
 
 The live checks kept the original identified logd paused until the old
