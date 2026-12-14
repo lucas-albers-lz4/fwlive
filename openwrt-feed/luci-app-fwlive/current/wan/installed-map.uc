@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Lab-only DTO mapping. Null means the native result is not characterized;
+// Installed WAN reply mapping. Null means the native result is not characterized;
 // do not turn an internal error into a stock-looking reply.
 export function validZoneSelector(zone) {
 	return type(zone) == 'string' && !!match(zone, /^([a-zA-Z0-9_]+|@zone\[[0-9]+\])$/);

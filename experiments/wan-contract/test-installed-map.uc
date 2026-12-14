@@ -8,8 +8,11 @@ for (let action in ['enable', 'disable']) {
 			{ status: 0, body: { ok: true, changed, wan_zone: '@zone[1]' } });
 	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: true }, '@zone[1]'),
 		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+	equal(installedReply(action, { error: 'firewall_commit_raced' }, '@zone[1]'),
+		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_commit_raced' } });
 }
 equal(installedReply('restore', { changed: false }, '@zone[1]'), { status: 0, body: null });
+equal(installedReply('restore', { error: 'firewall_commit_raced' }, null), { status: 1, body: null });
 equal(installedReply('restore', { error: 'firewall_reload_failed', rolledBack: false }, '@zone[1]'), { status: 1, body: null });
 assert(installedReply('enable', { error: 'unsupported_fixture' }, '@zone[1]') === null);
 equal(installedReply('disable', { changed: true, retained: true }, '@zone[1]'),

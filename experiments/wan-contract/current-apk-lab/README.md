@@ -113,8 +113,9 @@ lock. Legacy fallback left the native writer directory absent. Native Enable
 and Disable created it, preserved shared staging, and applied the expected
 rules. The fixture supplied unfinished baseline and generation files, then
 verified that Enable removed the temporary records, retained the exact saved
-mask, and advanced from the published generation. Downgrade preserved the baseline, and both stock and native
-removal restored it. The guest restored the published r1 APK, the original
+mask, and advanced from the published generation. Downgrade preserved the
+baseline, and both stock and native removal restored the saved mask. The
+guest restored the published r1 APK, the original
 ACL, configuration, package world and stateless rules. It then exited zero
 and powered down.
 
@@ -137,3 +138,13 @@ The ARM fixture image SHA-256 was
 `8d6376462b194948a857aac1cc2b974effd3fa787b9daa4a638f1597e01fad55`.
 The successful serial transcript SHA-256 was
 `2c42101d3515f9c7716378a17ab15ca94bc88a75628f91740287aa6b03c66835`.
+
+The regular APK fixture verifies transitions between completed requests.
+The active WAN downgrade and removal trials in #1611 used the private APK.
+Active upgrade and restart, power loss during a libuci write, and public
+feed deployment are outside the regular fixture's scope.
+
+The host lifecycle fixture also commits an operator value before native
+read-back. It checks that a successful reload reports a raced commit, that
+a failed reload leaves the operator value intact, and that both outcomes
+preserve the saved baseline. It checks that the reload runs outside the lock.

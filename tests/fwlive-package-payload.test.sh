@@ -193,6 +193,7 @@ if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.
 	esac
 	owner="$EXTRACT/usr/libexec/rpcd/fwlive"
 	current_entry="$PKG_DIR/current/fwlive-entry"
+	wan="$EXTRACT/usr/libexec/fwlive-wan-native"
 	if [[ "$FORMAT" == apk && -f "$current_entry" ]] &&
 		{ [[ "$release" =~ ^25\.12(\.|$) ]] ||
 			{ [[ -z "$release" ]] && cmp -s "$current_entry" "$owner"; }; }; then
@@ -202,10 +203,18 @@ if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.
 			test -x "$companion" &&
 				grep -qxF 'LEGACY_POLL_SERIES=' "$companion" ||
 				{ echo "invalid current Poll companion: $script" >&2; exit 1; }
+			grep -Eq '^[[:space:]]+native_wan_toggle enable$' "$companion" &&
+				grep -Eq '^[[:space:]]+native_wan_toggle disable$' "$companion" &&
+				grep -Eq '^[[:space:]]+\. /usr/libexec/fwlive-wan-native/toggle\.sh$' "$companion" ||
+				{ echo "missing native WAN routes in current companion: $script" >&2; exit 1; }
+		done
+		for source in "$PKG_DIR/current/wan/"*.uc "$PKG_DIR/current/wan/toggle.sh"; do
+			cmp "$source" "$wan/${source##*/}"
 		done
 	else
 		grep -qxF "LEGACY_POLL_SERIES=$expected_series" "$owner" \
 			|| { echo "incorrect legacy poll series in payload for $release" >&2; exit 1; }
+		test ! -e "$wan"
 	fi
 	if [ -n "$expected_series" ]; then
 		cmp "$PKG_DIR/legacy/fwlive-poll-legacy.uc" "$EXTRACT/usr/libexec/fwlive-poll-legacy.uc"
