@@ -1,7 +1,7 @@
 #!/bin/sh
 # shellcheck shell=dash
 # SPDX-License-Identifier: Apache-2.0
-# Run only on a disposable networkless Q35 overlay with the legacy IPK installed.
+# Run only on a disposable networkless QEMU overlay with the legacy IPK installed.
 set -eu
 case "$#:"${1:-} in
 	2:--disposable-qemu) installed=0 ;;
@@ -9,7 +9,16 @@ case "$#:"${1:-} in
 	*) exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1502 ] || exit 2
-[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+board=$(cat /tmp/sysinfo/board_name)
+case "$(uname -m):$board" in
+	x86_64:qemu-standard-pc-q35-ich9-2009) ;;
+	aarch64:qemu-qemu-virtual-machine)
+		[ "$installed" = 1 ] || exit 2
+		grep -qx "DISTRIB_TARGET='armsr/armv8'" /etc/openwrt_release
+		grep -qx "DISTRIB_ARCH='aarch64_generic'" /etc/openwrt_release
+		;;
+	*) exit 2 ;;
+esac
 release=$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'$/\1/p" /etc/openwrt_release)
 case "$release" in
 	23.05.5) owner_sha=d7b5ed2bf478524bacf3b879626e514285988d2a4fcffd9d7f60aa7d6ba51023 ;;

@@ -3,7 +3,18 @@
 set -eu
 [ "$#" = 5 ] && [ "$1" = --disposable-qemu ] || exit 2
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1502 ] || exit 2
-[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+board=$(cat /tmp/sysinfo/board_name)
+status_deadline=1
+case "$(uname -m):$board" in
+	x86_64:qemu-standard-pc-q35-ich9-2009) ;;
+	aarch64:qemu-qemu-virtual-machine)
+		grep -qx "DISTRIB_TARGET='armsr/armv8'" /etc/openwrt_release
+		grep -qx "DISTRIB_ARCH='aarch64_generic'" /etc/openwrt_release
+		# Give the stock shell status reader time on an emulated ARM CPU.
+		status_deadline=5
+		;;
+	*) exit 2 ;;
+esac
 baseline=$2
 candidate=$3
 guard_sha=$4
@@ -54,13 +65,13 @@ before=$(package_paths)
 stable=$(stable_paths)
 shared=$(shared_modes)
 signatures=$(methods)
-status=$(ubus -t 1 call fwlive logging_status)
+status=$(ubus -t "$status_deadline" call fwlive logging_status)
 [ "$(printf '%s\n' "$signatures" | wc -l)" = 6 ]
 installed_attempt=0
 check_owner() {
 	for _ in 1 2 3 4 5; do
 		if [ "$(methods 2>/dev/null)" = "$signatures" ] &&
-		   [ "$(ubus -t 1 call fwlive logging_status 2>/dev/null)" = "$status" ]; then
+		   [ "$(ubus -t "$status_deadline" call fwlive logging_status 2>/dev/null)" = "$status" ]; then
 			return 0
 		fi
 		sleep 1
