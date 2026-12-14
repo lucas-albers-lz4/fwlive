@@ -72,7 +72,8 @@ int main(int argc, char **argv)
 			return FAILURE;
 		// Poll uses a parent-death guard. Other methods delegate
 		// to the installed companion with their usual process lifetime.
-		if (argc == 3 && !strcmp(argv[2], "poll") && !guard_parent(parent))
+		if (argc == 3 && (!strcmp(argv[2], "poll") || !strcmp(argv[2], "rules") ||
+		    !strcmp(argv[2], "resolve")) && !guard_parent(parent))
 			return FAILURE;
 		if (!strcmp(argv[1], "list"))
 			execl(COMPANION, COMPANION, "list", (char *)NULL);
