@@ -96,6 +96,39 @@ the package fixture removed the empty private directory before shutdown.
 | 24.10.8 | Status 0, `poll_access_denied`, zero rows | Status 0, one row with the fixture marker | Exact baseline, exit 0 |
 | 23.05.5 | Status 0, `poll_access_denied`, zero rows | Status 0, one row with the fixture marker | Exact baseline, exit 0 |
 
-The login-based lifetime fixture separately stopped during initial
-authorized session setup. The ARM64 configured-file poll, owner-loss cleanup
-and fresh-session recovery still need runtime coverage.
+### Guarded lifecycle
+
+Stage the parent directory's `guest-check.sh` as `legacy-check.sh` and
+copy `arm64-sessions.sh` alongside it into `/tmp/fw1502`. Run the same
+package check on a fresh ARM overlay. The lifetime fixture creates
+trusted guest-local sessions with the stock source permissions and
+checks that they lack direct `ubus log.read`. The x86/64 fixture continues
+to use its stock login setup.
+
+The live fixture pauses the pinned local logd, sends an authorized
+HTTP poll and checks the exact rpcd, owner, collector and source
+relationships and process start times. It stops rpcd through the stock
+service, requires the pinned chain to disappear while logd is still
+paused, then verifies recovery with a fresh session and a new log row.
+The private legacy IPK has no admission slot pool.
+
+On 24.10.8 the configured-file fixture uses the original packaged
+worker with the existing 1.5-second fixture hold. ARM discovery has
+extra time for HTTP dispatch under TCG. Cancellation must still finish
+within the hold and the collector's two-second file budget. The fixture
+removes the temporary worker mount before checking the regular file
+through a fresh session.
+
+| ARM64 release | Source | Chain gone after stock stop | Chain gone after HTTP launch |
+| --- | --- | --- | --- |
+| 24.10.8 | Live fallback | 670 ms | 2,240 ms |
+| 24.10.8 | Configured regular file | 690 ms | 2,220 ms |
+| 23.05.5 | Live fallback | 560 ms | 2,290 ms |
+
+The final 24.10.8 run used two TCG vCPUs with the QEMU `max` CPU. The
+file chain was gone 1,490 ms after its hold marker and 1,680 ms after
+collector start. Earlier runs reached the measurement too late to
+establish file cancellation before those deadlines. The 23.05.5 run
+used the single Cortex-A53 profile above. Both final runs recovered
+the authorized source, restored the pinned package and configuration,
+exited zero, and powered down.
