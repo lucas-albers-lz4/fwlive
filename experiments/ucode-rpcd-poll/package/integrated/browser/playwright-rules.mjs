@@ -12,8 +12,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../../..');
 const fixture = path.join(repo, 'tests/fixtures');
 const assetPrefix = '/openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources';
-const [extractedPackage, captureFile] = process.argv.slice(2);
-assert.ok(extractedPackage && captureFile, 'usage: playwright-rules.mjs EXTRACTED_R1504_APK SERIAL_LOG');
+const [extractedPackage, captureFile,
+	expectedView = '3f79e2c09f6a77c15230962411116eeba7b39a1a768b6665a0fce64a848ca10e',
+	expectedRpc = '97e31859f85c3f4e2ad506b0edd88e0efb4b87109a8830b0892110b9026d4ba7'] = process.argv.slice(2);
+assert.ok(extractedPackage && captureFile, 'usage: playwright-rules.mjs EXTRACTED_APK SERIAL_LOG [VIEW_SHA256 [RPC_SHA256]]');
 const assets = path.join(extractedPackage, 'www/luci-static/resources');
 const serial = readFileSync(captureFile, 'utf8');
 
@@ -28,9 +30,8 @@ function digest(bytes) {
 }
 
 const rpcSource = capture('RPC_JS_B64');
-assert.equal(digest(rpcSource), '97e31859f85c3f4e2ad506b0edd88e0efb4b87109a8830b0892110b9026d4ba7');
-assert.equal(digest(readFileSync(path.join(assets, 'view/status/fwlive.js'))),
-	'3f79e2c09f6a77c15230962411116eeba7b39a1a768b6665a0fce64a848ca10e');
+assert.equal(digest(rpcSource), expectedRpc);
+assert.equal(digest(readFileSync(path.join(assets, 'view/status/fwlive.js'))), expectedView);
 const ordinary = JSON.parse(capture('RULES_SUCCESS_B64'));
 const expiry = JSON.parse(capture('RULES_EXPIRY_B64'));
 const partial = JSON.parse(capture('RULES_PARTIAL_B64'));

@@ -49,3 +49,45 @@ and preserved the rendered rule.
 
 This is browser replay of real guest HTTP replies. Live browser-to-router
 transport, authentication and device rollout are outside this check.
+
+## Regular 25.12 feed package replay
+
+The regular r5 app and optional 1-r2 runtime exercised stock Rules and PTR,
+first-call resolver fallback, peer contention and native PTR in a fresh
+networkless Q35 guest. The same noarch app came from both pinned SDKs. On the
+128 MiB guest, the capture used the installed LuCI decoder and the package's
+HTTP responses for ordinary Rules, a busy peer pool and a completed partial
+Rules read. The partial check briefly bound a failing nft command inside the
+disposable guest and restored the command before continuing.
+
+Apply `feed-peer-capture.patch` with `patch -o PATH_TO_GUEST_SCRIPT` to
+`experiments/ucode-rpcd-poll/package/split-peers/guest-smoke.sh` from the
+approved split fixture. Stage the resulting script, published r1 APK,
+regular r5 app, matching 1-r2 runtime, signed resolver feed and
+`SHA256SUMS` on a read-only volume. Run the guest script, then extract the
+exact r5 APK. Pass that extraction and the guest serial to
+`playwright-rules.mjs`. The default view and LuCI decoder digests match
+this capture.
+
+Playwright rendered `Allow-DHCP-Renew · ACCEPT`, kept it through the actual
+busy reply, retried at the five-second boundary, showed the captured partial
+diagnostic and cleared it on the next ordinary reply. The fixture used the
+APK's view and the guest's LuCI RPC decoder against a loopback replay server.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| r5 noarch app APK | `d1a83ffe47d1596dc2337af57dbb1757a4d223a1711bdecd2abb2ce995d60127` |
+| Exact capture script | `c4c77fcb65f345441475146107f2f801169f068529e648ba48f0bff351827e5b` |
+| Shared x86 fixture image | `927559c22f7c1d7a2fe59b4993cec89ad986182809e5395cb3ee7f48e6655be6` |
+| 96 MiB Q35 serial | `839b6a5c54f856c71e64292fe8328d1383fb99346849321e03d1f1eb72c66517` |
+| 128 MiB Q35 serial used in Playwright | `ad251da36284aff156077a2bc904fdc2bed1360bc998338fb8d2f2aee0b69896` |
+| 256 MiB ARM virt fixture image | `74c012d315d95ed6f5d4f1d19b4e3766bd5f71b76f1b46ea120c65617f8ecfc0` |
+| 256 MiB ARM virt serial | `e4d3dab0022b229d4f26f93f47ad0ab712a802b08f74be264e8ab87967746fc0` |
+
+The exact x86 and ARM runtime APKs were signed into a disposable feed index
+with SHA-256 `697b766eaa578c9c183ecd47d731e85259e78108815b41d8f92f2e2a39b7d497`.
+The selected SDK receipts and all six staged 25.12 release assets matched.
+With the official guest package databases and post-install scripts disabled,
+the offline solver selected the corresponding runtime on both architectures
+and purged it on downgrade to published r1. This verified archive choice
+separately from the guest checks that ran the actual installed readers.

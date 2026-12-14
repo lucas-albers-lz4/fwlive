@@ -1,0 +1,42 @@
+--- guest-smoke.sh
++++ guest-feed-capture.sh
+@@ -9 +9 @@
+-	x86_64:qemu-standard-pc-q35-ich9-2009) baseline=luci-app-fwlive-0.1.61-r2.apk ;;
++	x86_64:qemu-standard-pc-q35-ich9-2009) baseline=luci-app-fwlive-0.1.61-r1.apk ;;
+@@ -71,0 +72,8 @@
++capture() {
++	ucode -S -e '
++		import { stdin } from "fs";
++		const bytes = stdin.read("all");
++		assert(length(bytes) > 0);
++		printf("%s %s\n", ARGV[0], b64enc(bytes));
++	' "$1"
++}
+@@ -107 +115 @@
+-add luci-app-fwlive-0.1.61-r1620.apk
++add luci-app-fwlive-0.1.61-r5.apk
+@@ -115 +123 @@
+-add fwlive-poll-runtime-1-r3.apk
++add fwlive-poll-runtime-1-r2.apk
+@@ -128,0 +137 @@
++	printf '%s' "$response" | capture RULES_EXPIRY_B64
+@@ -139,0 +149,19 @@
++capture RPC_JS_B64 < /www/luci-static/resources/rpc.js
++response=$(request "$session" fwlive rules '{}')
++printf '%s' "$response" | capture RULES_SUCCESS_B64
++nft_path=$(command -v nft)
++case "$nft_path" in /usr/sbin/nft|/sbin/nft) ;; *) exit 1 ;; esac
++(
++	printf '%s\n' '#!/bin/sh' 'exit 1' > "$work/nft-disabled"
++	chmod 700 "$work/nft-disabled"
++	mount -o bind "$work/nft-disabled" "$nft_path"
++	trap 'umount "$nft_path"' EXIT
++	response=$(request "$session" fwlive rules '{}')
++	printf '%s' "$response" | capture RULES_PARTIAL_B64
++	printf '%s' "$response" | ucode -S -e '
++		import { stdin } from "fs";
++		const r = json(stdin);
++		assert(r?.result?.[0] === 0 && r?.result?.[1]?.error === "no_backend");
++	'
++)
++assert_rules
