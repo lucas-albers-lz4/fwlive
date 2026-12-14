@@ -48,8 +48,23 @@ verify_rules() {
 	nft list chain inet fw4 forward_wan > "$work/forward-wan"
 	awk -v count="$1" 'index($0, "log prefix \"reject wan forward: \"") { logs++ } END { exit logs+0 != count }' "$work/forward-wan"
 }
+reset_writer() {
+	[ ! -L "$writer" ]
+	if [ -d "$writer" ]; then
+		[ ! -s "$writer/firewall" ]
+		[ ! -L "$writer/firewall" ]
+		rm -f "$writer/firewall"
+		rmdir "$writer"
+	fi
+	[ ! -e "$writer" ]
+}
 
 add 2
+for path in "$marker" /etc/fwlive/wan-log-baseline /etc/fwlive/logging.lock \
+	/var/run/fwlive/wan-log-generation /var/run/fwlive/wan-log-reload-intent "$writer"; do
+	[ ! -e "$path" ]
+	[ ! -L "$path" ]
+done
 original_signatures=$(signatures)
 [ "$(printf '%s\n' "$original_signatures" | wc -l)" = 6 ]
 sha256sum "$acl" /etc/config/network /etc/config/system /etc/apk/world /usr/libexec/rpcd/fwlive > "$work/original"
@@ -90,12 +105,12 @@ assert_toggle() {
 	printf '%s' "$response" | ucode -S -e '
 		import { stdin } from "fs";
 		const response = json(stdin), result = response?.result?.[1];
-		assert(response?.result?.[0] === 0 && result?.wan_zone === "@zone[1]");
+		assert(response?.result?.[0] === 0 && result?.wan_zone === ARGV[1], sprintf("%J", response));
 		if (ARGV[0] === "pending")
-			assert(result?.ok === false && result?.changed === false && result?.error === "firewall_changes_pending");
+			assert(result?.ok === false && result?.changed === false && result?.error === "firewall_changes_pending", sprintf("%J", result));
 		else
-			assert(result?.ok === true && result?.changed === (ARGV[0] === "changed"));
-	' "$2"
+			assert(result?.ok === true && result?.changed === (ARGV[0] === "changed"), sprintf("%J", result));
+	' "$2" "${3:-@zone[1]}"
 }
 
 add 1610
@@ -136,6 +151,7 @@ assert_toggle enable_wan_logging pending
 verify_rules 0
 uci revert firewall
 
+reset_writer
 assert_toggle enable_wan_logging changed
 [ "$(mask)" = 3 ]
 [ -d "$writer" ]
@@ -144,7 +160,9 @@ verify_rules 1
 saved=$(sha256sum "$marker")
 assert_toggle enable_wan_logging unchanged
 [ "$saved" = "$(sha256sum "$marker")" ]
+reset_writer
 assert_toggle disable_wan_logging changed
+[ -d "$writer" ]
 [ "$(mask)" = 2 ]
 [ ! -e "$marker" ]
 verify_rules 0
@@ -168,12 +186,11 @@ add 1610
 wait_owner
 writer_session=$(login writer)
 [ "${#writer_session}" = 32 ]
-assert_toggle enable_wan_logging changed
+uci rename 'firewall.@zone[1]=wan_test'
+uci commit firewall
+assert_toggle enable_wan_logging changed wan_test
 verify_rules 1
-[ ! -s "$writer/firewall" ]
-[ ! -L "$writer/firewall" ]
-rm -f "$writer/firewall"
-rmdir "$writer"
+reset_writer
 remove 1610
 [ -d "$writer" ]
 [ "$(mask)" = 002 ]

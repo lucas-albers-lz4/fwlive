@@ -26,15 +26,17 @@ native_wan_toggle() {
 		return
 	fi
 	wan_log_capture_toggle "$1" || return 0
-	# The stock pending-change and selection checks handle captures whose
-	# canonical section could not be determined. The native writer has not run.
+	# Report capture failure with the stock lock and pending-change precedence.
 	if [ -n "$_toggle_capture_error" ]; then
-		native_wan_stock_toggle "$1"
-		return
+		if wan_log_lock_toggle; then
+			release_wan_log_lock
+			wan_log_error_json "$zone_json" baseline_snapshot_failed
+		fi
+		return 0
 	fi
 	if native_reply=$(ucode -S /usr/libexec/fwlive-wan-native/installed-entry.uc \
 		"$1" "$zone" "$WAN_LOG_OPERATION_WRITE_ID" "$WAN_LOG_OPERATION_NAME" \
-		"$WAN_LOG_OPERATION_NETWORK" "$WAN_LOG_OPERATION_DEVICE" "$WAN_LOG_OPERATION_SECTION"); then
+		"$WAN_LOG_OPERATION_NETWORK" "$WAN_LOG_OPERATION_DEVICE" "${WAN_LOG_OPERATION_SECTION:--}"); then
 		printf '%s' "$native_reply"
 	else
 		wan_log_tracking_failed_json "$zone_json"

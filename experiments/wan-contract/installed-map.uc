@@ -12,7 +12,9 @@ export function installedReply(action, result, zone) {
 		return null;
 	if (action !== 'restore' && !validZoneSelector(zone))
 		return null;
-	if (type(result.changed) == 'bool' && length(keys(result)) == 1) {
+	const fields = length(keys(result));
+	if (type(result.changed) == 'bool' &&
+	    (fields === 1 || (action === 'disable' && fields === 2 && type(result.retained) == 'bool'))) {
 		if (action == 'restore')
 			return { status: 0, body: null };
 		return { status: 0, body: { ok: true, changed: result.changed, wan_zone: zone } };
@@ -23,11 +25,12 @@ export function installedReply(action, result, zone) {
 			return { status: 1, body: null };
 		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: 'firewall_reload_failed' } };
 	}
-	if (length(keys(result)) == 1 && index(['firewall_changes_pending', 'lock_failed',
-	    'wan_zone_identity_changed', 'baseline_value_mismatch', 'firewall_commit_raced'], result.error) >= 0) {
+	const knownError = index(['firewall_changes_pending', 'lock_failed', 'wan_zone_identity_changed',
+	    'baseline_value_mismatch', 'firewall_commit_raced', 'baseline_cleanup_failed', 'rollback_tracking_failed'], result.error) >= 0;
+	if (knownError && (fields === 1 || (fields === 2 && type(result.changed) == 'bool'))) {
 		if (action == 'restore')
 			return { status: 1, body: null };
-		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: result.error } };
+		return { status: 0, body: { ok: false, changed: result.changed === true, wan_zone: zone, error: result.error } };
 	}
 	return null;
 };
