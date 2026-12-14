@@ -167,10 +167,23 @@ else
 	echo "SKIP: effective ownership check needs a non-root caller with passwordless sudo"
 fi
 
-# 25.12 requires both newly copied packages; stale runtime cannot satisfy it.
+# The current SDK helper is also overlaid onto historical app-only checkouts.
+# A 25.12 checkout without the split recipe must still accept the app alone.
 sdk_matrix_resolve x86-64 25.12
 dest="${TMP}/out/${SDK_MATRIX_PACKAGE_ARCH}/${SDK_MATRIX_VERSION_LABEL}"
 mkdir -p "$dest/fwlive"
+docker() {
+	mkdir -p "$dest/fwlive"
+	: >"$dest/fwlive/luci-app-fwlive-0.1.61-r2.apk"
+}
+if sdk_matrix_copy_out >"$TMP/legacy-25.out" 2>"$TMP/legacy-25.err"; then
+	ok "historical 25.12 app-only checkout accepted"
+else
+	bad "historical 25.12 app-only checkout must not require runtime"
+fi
+# A checkout carrying the split recipe requires a freshly copied runtime.
+mkdir -p "$TMP/openwrt-feed/fwlive-poll-runtime"
+: >"$TMP/openwrt-feed/fwlive-poll-runtime/Makefile"
 : >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
 docker() {
 	mkdir -p "$dest/fwlive"

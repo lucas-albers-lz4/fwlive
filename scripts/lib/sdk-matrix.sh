@@ -486,6 +486,13 @@ sdk_matrix_feeds_lock_path() {
 	printf '%s/scripts/feeds.lock/%s/feeds.conf' "$(sdk_matrix_root)" "$label"
 }
 
+# Older release checkouts do not contain the split runtime recipe, even when
+# this current helper is overlaid for a 25.12 reproducibility build.
+sdk_matrix_needs_poll_runtime() {
+	[[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]] || return 1
+	[[ -f "$(sdk_matrix_root)/openwrt-feed/fwlive-poll-runtime/Makefile" ]]
+}
+
 sdk_matrix_feeds_ready() {
 	# Require .config, upstream feed .git dirs, package present, and lock stamp
 	# matching the pinned feeds.conf so a restored cache cannot skip refresh
@@ -494,6 +501,8 @@ sdk_matrix_feeds_ready() {
 	# Every check names itself so a failed readiness probe explains WHY
 	# "Run: ./scripts/docker-sdk.sh setup" was printed (2026-08-25 publish
 	# regression: the probe failed silently and the setup hint was useless).
+	local need_runtime=0
+	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
 	sdk_matrix_compose_run sh -c '
 		stamp=/builder/feeds/.fwlive-feeds.lock.sha
 		lock=/work/fwlive/scripts/feeds.lock/$1/feeds.conf
@@ -507,14 +516,14 @@ sdk_matrix_feeds_ready() {
 		[ -d /builder/feeds/luci/.git ] || { echo "probe: missing luci .git" >&2; exit 1; }
 		find -L /builder/feeds -maxdepth 8 -path "*/luci-app-fwlive/Makefile" 2>/dev/null | grep -q . \
 			|| { echo "probe: luci-app-fwlive Makefile not found" >&2; exit 1; }
-		case "$1" in
-			25.12.*) [ -f /builder/package/feeds/fwlive/fwlive-poll-runtime/Makefile ] || { echo "probe: fwlive-poll-runtime not installed" >&2; exit 1; } ;;
-		esac
+		if [ "$2" = 1 ]; then
+			[ -f /builder/package/feeds/fwlive/fwlive-poll-runtime/Makefile ] || { echo "probe: fwlive-poll-runtime not installed" >&2; exit 1; }
+		fi
 		# shellcheck disable=SC1091
 		. /work/fwlive/scripts/lib/feeds-lock.sh
 		feeds_lock_assert_heads "$lock" /builder/feeds base packages luci \
 			|| { echo "probe: feed HEAD/pin mismatch" >&2; exit 2; }
-	' sh "$SDK_MATRIX_VERSION_LABEL"
+	' sh "$SDK_MATRIX_VERSION_LABEL" "$need_runtime"
 }
 
 sdk_matrix_feeds_base_packages() {
@@ -522,7 +531,8 @@ sdk_matrix_feeds_base_packages() {
 }
 
 sdk_matrix_feeds_setup() {
-	local lock_path base_pkgs base_pkgs_q
+	local lock_path base_pkgs base_pkgs_q need_runtime=0
+	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
 	lock_path="$(sdk_matrix_feeds_lock_path "$SDK_MATRIX_VERSION")"
 	base_pkgs="$(sdk_matrix_feeds_base_packages)"
 	# Escape each package so they remain separate argv tokens inside sh -ec "…".
@@ -576,13 +586,13 @@ sdk_matrix_feeds_setup() {
 		./scripts/feeds install -p base ${base_pkgs_q}
 		./scripts/feeds install luci-base
 		./scripts/feeds update fwlive
-		case \"\$label\" in 25.12.*) ./scripts/feeds install -p fwlive fwlive-poll-runtime ;; esac
+		[ \"\$2\" != 1 ] || ./scripts/feeds install -p fwlive fwlive-poll-runtime
 		./scripts/feeds install luci-app-fwlive
 		rm -rf tmp
 		make defconfig
 		sha256sum /work/fwlive/scripts/feeds.lock/\$label/feeds.conf \
 			| awk '{print \$1}' > feeds/.fwlive-feeds.lock.sha
-	" sh "$SDK_MATRIX_VERSION_LABEL"
+	" sh "$SDK_MATRIX_VERSION_LABEL" "$need_runtime"
 }
 
 # Epoch for reproducible package timestamps (override via SOURCE_DATE_EPOCH env).
@@ -623,17 +633,18 @@ sdk_matrix_default_jobs() {
 }
 
 sdk_matrix_clear_builder_package_artifacts() {
-	local arch="$SDK_MATRIX_PACKAGE_ARCH"
+	local arch="$SDK_MATRIX_PACKAGE_ARCH" need_runtime=0
+	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
 	sdk_matrix_compose_run sh -ec '
 		arch=$1
 		for dir in "/builder/bin/packages/$arch" "/builder/bin/packages/$arch/fwlive"; do
 			[ -d "$dir" ] || continue
 			rm -f "$dir"/luci-app-fwlive_*.ipk \
 				"$dir"/luci-app-fwlive_*.apk \
-				"$dir"/luci-app-fwlive-*.apk \
-				"$dir"/fwlive-poll-runtime-*.apk
+				"$dir"/luci-app-fwlive-*.apk
+			[ "$2" != 1 ] || rm -f "$dir"/fwlive-poll-runtime-*.apk
 		done
-	' sh "$arch"
+	' sh "$arch" "$need_runtime"
 }
 
 sdk_matrix_make() {
@@ -656,7 +667,7 @@ sdk_matrix_make() {
 	quoted="$(printf ' %q' "${args[@]}")"
 	local sde
 	sde="$(sdk_matrix_source_date_epoch)"
-	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+	if sdk_matrix_needs_poll_runtime; then
 		echo "→ SOURCE_DATE_EPOCH=${sde} make package/fwlive-poll-runtime/compile V=s${quoted}" >&2
 		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
 	fi
@@ -668,7 +679,7 @@ sdk_matrix_clean_package() {
 	sdk_matrix_feeds_ready \
 		|| { echo "Run: ./scripts/docker-sdk.sh setup --target $SDK_MATRIX_TARGET --version $SDK_MATRIX_VERSION" >&2; return 1; }
 	sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/luci-app-fwlive/clean V=s' || return 1
-	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+	if sdk_matrix_needs_poll_runtime; then
 		sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/fwlive-poll-runtime/clean V=s' || return 1
 	fi
 }
@@ -724,9 +735,11 @@ sdk_matrix_clear_out_packages() {
 	local -a candidates=()
 	local f
 	sdk_matrix_out_package_candidates "$dest" candidates
-	local -a runtimes=()
-	sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
-	candidates+=("${runtimes[@]}")
+	if sdk_matrix_needs_poll_runtime; then
+		local -a runtimes=()
+		sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
+		candidates+=("${runtimes[@]}")
+	fi
 	for f in "${candidates[@]}"; do
 		rm -f "$f" || return 1
 	done
@@ -791,7 +804,7 @@ sdk_matrix_copy_out() {
 		echo "sdk-matrix: expected luci-app-fwlive_*_all.ipk or luci-app-fwlive-*.apk (or luci-app-fwlive_*.apk)" >&2
 		return 1
 	fi
-	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+	if sdk_matrix_needs_poll_runtime; then
 		local -a runtimes=()
 		sdk_matrix_out_poll_runtime_candidates "$dest_host" runtimes
 		if [[ ${#runtimes[@]} != 1 || ! -f "${runtimes[0]:-}" ]]; then
