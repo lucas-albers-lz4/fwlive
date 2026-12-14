@@ -88,8 +88,8 @@ The pinned SDK built unsigned `luci-app-fwlive-0.1.61-r1503.apk` with
 SHA-256 `47149d07abf9afc1446163ca4bf799a236a3d19718ecbb77c756f068009edcf6`.
 Disposable networkless Q35 runs used one CPU and independent 128 MiB and
 96 MiB overlays. Each used the stock `0.1.61-r2` baseline and 50-line
-polls. The third HTTP response returned `poll_busy` in 1 centisecond in
-both guests. Both original slot inodes returned and a marker poll through
+polls. Across both memory sizes and the exact 128 MiB replay, the third
+HTTP response returned `poll_busy` in 1–2 centiseconds. Both original slot inodes returned and a marker poll through
 the original session succeeded. A second pair released both slots within
 1 centisecond of ordinary rpcd stop while the original logd remained
 paused. Each guest recovered through a fresh session, downgraded to `r2`,
