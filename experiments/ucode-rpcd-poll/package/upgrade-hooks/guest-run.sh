@@ -20,7 +20,8 @@ payload=/usr/libexec/fwlive-apk-hook-probe
 apk_local() { apk --no-network --repositories-file /dev/null "$@"; }
 inventory() { apk_local list --installed "$package"; }
 
-[ ! -e "$payload" ] && [ ! -L "$payload" ]
+[ ! -e "$payload" ]
+[ ! -L "$payload" ]
 installed=$(inventory)
 [ -z "$installed" ]
 apk_local --version
@@ -69,7 +70,8 @@ TRACE
 cmp "$fixture/expected" "$fixture/hooks"
 
 apk_local del "$package"
-[ ! -e "$payload" ] && [ ! -L "$payload" ]
+[ ! -e "$payload" ]
+[ ! -L "$payload" ]
 installed=$(inventory)
 [ -z "$installed" ]
 [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/rpcd /etc/config/network /etc/apk/world)" ]

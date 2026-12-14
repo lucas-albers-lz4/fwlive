@@ -44,9 +44,9 @@ the payload with its marker, and ran its `post-upgrade`. The next upgrade
 completed successfully. The guest assertions passed and the guest powered down.
 
 The replay used a one-vCPU 128 MiB guest. Its fixture image SHA-256 was
-`59d71bcfac5c3f9f5a070cbde9a9fef65c473777a584e5fc0f99b7ae940e3671`.
+`b64d062e952156dccd8b9eb4003857ea70109f3c46d13489d042bb30b70f0819`.
 The serial transcript SHA-256 was
-`997fd49e9128d3cd1974a819199c6e3610985afb42179889f8c7648b57836f8b`.
+`c7999deca7ecbca2f2ace45c6cdd1bffe2236e27dc5458f47b1434471f46ab77`.
 
 ## Implications for Poll
 
@@ -55,7 +55,7 @@ The serial transcript SHA-256 was
   fixture](../integrated/README.md#drained-upgrade-and-rollback-between-lab-apks)
   shows the successful path. An incoming upgrade hook alone cannot make
   this guarantee or cover direct rollback to a previously published APK.
-- The public LuCI package is architecture-independent, and the test APK's
+- The public LuCI package is architecture-independent, and the private Poll APK's
   guard is a native executable. Prototype a separate architecture-specific
   runtime with stable admission state outside the package payload. Test
   app replacement and rollback with active Poll requests before qualifying
