@@ -78,6 +78,10 @@ sdk_matrix_validate_version "$VERSION"
 feed_dir="$(feed_publish_feed_dir "$VERSION")"
 RECIPE_REVISION=
 if [[ "$EXPECT_OPTIONAL" == 1 ]]; then
+	[[ "$(sdk_matrix_package_format "$VERSION")" == apk ]] || {
+		echo "The optional runtime check requires the APK feed" >&2
+		exit 1
+	}
 	[[ "$(feed_publish_apk_recipe_profile "$ROOT")" == optional-install-if-v1 ]] || {
 		echo "Expected the optional APK recipe profile in the release checkout" >&2
 		exit 1
@@ -232,6 +236,7 @@ assert_optional_runtime() {
 	want="$(feed_publish_apk_recipe_version "$ROOT/openwrt-feed/fwlive-poll-runtime/Makefile")" || return 1
 	arch="$(ssh_run 'apk --print-arch')" || return 1
 	case "$arch" in
+		aarch64) arch=aarch64_generic ;;
 		x86_64 | aarch64_generic) ;;
 		*) echo "Unexpected optional APK smoke guest architecture: $arch" >&2; return 1 ;;
 	esac

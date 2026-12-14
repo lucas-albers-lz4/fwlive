@@ -135,7 +135,11 @@ class ReleaseTagValidation(unittest.TestCase):
         smoke = self.run_guard("Feed smoke (single reference cell)", job="smoke-from-feed",
                                APK_PROFILE="optional-install-if-v1", SMOKE_VERSION="24.10")
         self.assertEqual(smoke.returncode, 0, smoke.stderr)
-        self.assertTrue(smoke.stdout.endswith("--version 24.10 --expect-optional-profile\n"))
+        self.assertTrue(smoke.stdout.endswith("--version 24.10\n"))
+        smoke = self.run_guard("Feed smoke (single reference cell)", job="smoke-from-feed",
+                               APK_PROFILE="optional-install-if-v1", SMOKE_VERSION="25.12.5")
+        self.assertEqual(smoke.returncode, 0, smoke.stderr)
+        self.assertTrue(smoke.stdout.endswith("--version 25.12.5 --expect-optional-profile\n"))
         marker.write_text("invalid\n")
         self.assertNotEqual(self.run_guard("Select checked-out APK recipe").returncode, 0)
         self.assertIn('"${FWLIVE_PKG_VERSION}" feed-staging',

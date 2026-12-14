@@ -179,7 +179,7 @@ case "$last" in
 		exit 0
 		;;
 	'apk --print-arch')
-		echo x86_64
+		echo "${FWLIVE_STUB_APK_ARCH:-x86_64}"
 		;;
 	'apk query --installed --format json --fields name,version,arch fwlive-poll-runtime')
 		cat "${FWLIVE_STUB_RUNTIME_QUERY:?}"
@@ -550,6 +550,16 @@ for invalid in '[]' '[{"name":"fwlive-poll-runtime","version":"1-r1","arch":"x86
 		fail "optional smoke accepted missing, stale or wrong-architecture runtime"
 	fi
 done
+printf '%s\n' '[{"name":"fwlive-poll-runtime","version":"1-r2","arch":"aarch64_generic"}]' >"$FWLIVE_STUB_RUNTIME_QUERY"
+FWLIVE_STUB_APK_ARCH=aarch64 run_install "$TMP/optional-arm.log" --version 25.12 --expect-version 0.1.45 --expect-optional-profile \
+	|| fail "optional native smoke did not recognize the ARM guest architecture"
+grep -Fq 'Optional APK runtime 1-r2 installed for aarch64_generic' "$TMP/optional-arm.log" \
+	|| fail "optional smoke must assert the installed ARM package architecture"
+if run_install "$TMP/optional-legacy.log" --version 24.10 --expect-version 0.1.45 --expect-optional-profile; then
+	fail "optional runtime smoke accepted a legacy feed cell"
+fi
+grep -Fq 'The optional runtime check requires the APK feed' "$TMP/optional-legacy.log" \
+	|| fail "optional smoke must report a legacy cell separately"
 ok "optional APK smoke requires the exact auto-selected native companion"
 unset FWLIVE_INSTALL_SCRIPT
 export FWLIVE_STUB_APK_QUERY="$apk_query_fix" FWLIVE_ADBDUMP_FIXTURE="$adbdump_fix"

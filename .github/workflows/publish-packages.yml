@@ -634,7 +634,10 @@ jobs:
             stock) [[ "$ver" != auto ]] || ver=24.10 ;;
             optional-install-if-v1)
               [[ "$ver" != auto ]] || ver=25.12
-              extra+=(--expect-optional-profile)
+              case "$ver" in
+                25.12|25.12.*) extra+=(--expect-optional-profile) ;;
+                *) echo "Requested legacy smoke covers the legacy feed cell" ;;
+              esac
               ;;
             *) echo "Unknown APK recipe profile for release smoke" >&2; exit 1 ;;
           esac

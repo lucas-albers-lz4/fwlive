@@ -94,7 +94,8 @@ match between targets.
 The default post-deploy smoke remains 24.10 for unmarked tags and is 25.12
 for marked tags. On 25.12 the smoke installs only the app, then checks the
 installed app and runtime revisions, the runtime architecture and the
-packaged guard. A workflow dispatch can still override the reference cell.
+packaged guard. A workflow dispatch can choose a legacy reference cell to
+verify that legacy feed cell on its own.
 
 ## Release manifest
 
