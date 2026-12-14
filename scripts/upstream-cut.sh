@@ -926,12 +926,12 @@ echo "== 4/5 verify =="
 fail=0
 
 src_count=$(git ls-tree -r --name-only "HEAD:$PKG" | wc -l)
-# Count the committed files beneath the directories removed from the cut.
-# Include feed-only helpers and all locales outside po/templates.
+# Count committed feed-only files and locales removed from the cut.
 drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk '
 	BEGIN { n = 0 }
 	/^po\// && $0 !~ /^po\/templates\// { n++ }
 	/^(legacy|current)\// { n++ }
+	$0 == "apk-recipe-profile" { n++ }
 	END { print n }
 ')
 if [ "$DROP_CSS" -eq 1 ]; then

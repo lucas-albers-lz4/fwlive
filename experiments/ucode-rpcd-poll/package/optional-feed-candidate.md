@@ -116,3 +116,31 @@ so an install-if index could select the companion for the old stock app too.
 Choose a distinct app release and qualify its package lifecycle and all feed
 architectures first. `install-if` does not make a failed retirement hook an
 atomic veto; the live purge and upgrade safety gates above remain open.
+
+## Cross-target signed feed check
+
+With the same copied-source cutoff and `SOURCE_DATE_EPOCH=1765584000`, the
+25.12.5 x86/64 and ARM64 SDKs produced byte-identical noarch app and German,
+Russian and Simplified Chinese translations. OpenWrt's packaging overrides
+`SOURCE_DATE_EPOCH` with its package epoch; the marked optional SDK recipe
+therefore supplies the validated value as `PKG_SOURCE_DATE_EPOCH`. The lab
+helper also normalizes the copied source tree before LuCI computes translation
+versions. No tracked source is touched. A previous pair without this cutoff
+had matching file contents but differing timestamps and was rejected by the
+strict comparison.
+
+The trial app `0.1.61-r1603` SHA-256 was
+`fb9b2a40b42fcff7ac3ddb8db4b430dc486044e62f33ce660c5972ea0f9a1ebb`.
+The x86/64 and ARM64 runtime SHA-256 values were
+`c664c901f7fc17e1edf4d7b6a8bba3ac32466a95aec10bddef0d6f4893073f96` and
+`003d8e84f3e0da8c5fb1b3454864696dafe0c197251d5e1de5e707946a557895`.
+The local stager accepted the real packages, verified its disposable-key
+signature and checked the index against both runtime manifests. On a fresh
+networkless 25.12.5 x86/64 Q35 overlay, the signed index upgraded stock r2 to
+r1603 and selected the runtime; downgrade to r2 removed it. The guest exited
+0 and powered off. Serial SHA-256:
+`3703ca33c84abd511690079c6f3be609cbb4994434889d13726c55d8d07a0716`.
+The baseline direct APK commands attempted stock repository refreshes, which
+failed without a network interface; the signed-index install explicitly used
+`--no-network` and a local index. This does not establish ARM guest behavior,
+production signing, a safe public release version, or active purge safety.
