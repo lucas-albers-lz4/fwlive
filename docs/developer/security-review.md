@@ -1,5 +1,15 @@
 # Security review state
 
+**2026-12-13 disposable APK hook proof.** A marker-only fixture under
+`experiments/ucode-rpcd-poll/package/upgrade-hooks/` checks incoming APK
+script order on OpenWrt 25.12.5 with apk-tools 3.0.5. A nonzero incoming
+pre-upgrade returns an apk error after replacement and still runs the
+incoming post-upgrade. A downgrade to a hookless package runs neither
+hook. Guest proof covers marker replacement, package status, and restoration
+of the package world and unchanged config hashes after removal. The fixture
+contains fixed read-only inputs and no service controls. Production drain
+during replacement and legacy package managers remain open.
+
 **2026-12-13 merged-PR security delta, #1491–#1532.** Reviewed the final
 `master` head at `f8c6890` and the 29 PRs numbered #1491 or higher that
 merged on December 12–13. #1493 and #1506 merged just before #1491 and were
