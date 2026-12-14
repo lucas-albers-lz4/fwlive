@@ -61,7 +61,7 @@ const result = withLock(state, () => {
 	assert(!lstat(dir + '/generation.new'));
 	assert(symlink('missing', dir + '/generation.new'));
 	reject(() => bumpGeneration(state));
-	assert(readGeneration(state) === 2 && lstat(dir + '/generation.new')?.type == 'symlink', 'generation clobbered');
+	assert(readGeneration(state) === 2 && lstat(dir + '/generation.new')?.type == 'link', 'generation clobbered');
 	assert(unlink(dir + '/generation.new') && unlink(dir + '/generation'));
 	put('generation', '2147483645\n');
 	assert(bumpGeneration(state) === 2147483646, 'last generation');
@@ -114,7 +114,7 @@ const result = withLock(state, () => {
 	const anonymous = { name: 'internet', network: 'wan wan6', device: 'eth9 ppp+', section: '-' };
 	assert(symlink('missing', dir + '/baseline.new'));
 	reject(() => saveBaseline(state, '02', anonymous));
-	assert(lstat(dir + '/baseline.new')?.type == 'symlink' && unlink(dir + '/baseline.new'));
+	assert(lstat(dir + '/baseline.new')?.type == 'link' && unlink(dir + '/baseline.new'));
 	put('baseline.new', 'interrupted');
 	assert(readBaseline(state, anonymous) === null, 'unfinished baseline became visible');
 	assert(saveBaseline(state, '02', anonymous));
