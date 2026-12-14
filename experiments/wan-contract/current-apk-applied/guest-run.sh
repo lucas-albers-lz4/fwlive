@@ -97,7 +97,7 @@ add 1505
 grep -Fq 'Downgrading luci-app-fwlive' "$fixture/apk.log"
 [ "$saved" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")" ] && [ ! -e "$fixture/hook.calls" ] || exit 1
 snapshot 1
-echo 'PASS actual fwlive APK upgrade and downgrade preserve private marker and applied on state'
+echo 'PASS APK transitions preserve marker; applied on sampled after downgrade'
 remove 1505
 [ "$(mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] && [ "$(wc -l <"$fixture/hook.calls")" = 1 ] && [ "$(cat "$fixture/hook.calls")" = restore ] && [ "$(wc -l <"$fixture/reloads")" = 2 ] || exit 1
 snapshot 0
