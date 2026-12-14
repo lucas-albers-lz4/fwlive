@@ -102,34 +102,38 @@ Build the regular 25.12 package with the pinned SDK. The current recipe
 includes the native WAN writer alongside the existing rpcd owner and ACL.
 Use the resulting r4 APK and the published v0.1.61-r1 APK in the read-only
 Q35 fixture. Run `sh guest-installed.sh --disposable-qemu --feed-package`
-from `/mnt/fixture`. This mode uses the regular package entry points without
-the trial's activation directory.
+from `/mnt/fixture` after the guest exposes the rpcd session object and LuCI
+HTTP port. This mode uses the regular package entry points without the
+trial's activation directory.
 
 On a one-vCPU, 128 MiB networkless Q35 guest, the regular package passed
 the stock HTTP role tests, delegated a legacy marker to the shell, and
 refused a change to the selected section between capture and the transaction
 lock. Legacy fallback left the native writer directory absent. Native Enable
 and Disable created it, preserved shared staging, and applied the expected
-rules. Downgrade preserved the baseline, and both stock and native
+rules. The fixture supplied unfinished baseline and generation files, then
+verified that Enable removed the temporary records, retained the exact saved
+mask, and advanced from the published generation. Downgrade preserved the baseline, and both stock and native
 removal restored it. The guest restored the published r1 APK, the original
 ACL, configuration, package world and stateless rules. It then exited zero
 and powered down.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Regular x86 noarch r4 APK | `38430f37417a7074cd7e40f9d0ce92529840f3e9eca03e37a9b1f646463c2b27` |
+| Regular x86 noarch r4 APK | `13bebf60cb261fefa3beb22389a68619053a0f145f41a23288dbad0272168d34` |
 | Published r1 APK | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
-| Read-only fixture image | `697050aff7c47f992e8426ea9c5f837f740941aa54ad52dae3b8afb43f1ad38a` |
-| Guest serial transcript | `9c875b189413dedbc3c47187c26aec546b16cc00121da1fa516e84fb385dfd7f` |
+| Read-only fixture image | `d2249d11b36d87d84dd18d609372a0a9173be6c8f66be998e87553a7d09c2dcb` |
+| Guest serial transcript | `447dd162ea6a434d197a255d8a6e543f6f2a67edc2f65275d21e505142a78aef` |
 
-The pinned ARM64 SDK produced the identical noarch r4 app and translation
-APKs. A one-vCPU, 512 MiB networkless ARM virt guest repeated the seven WAN checks
+Both SDKs built `c4bfa338aa2fa227457c18e60dba4c2fc847c048` at epoch
+`1797272820` and produced the same noarch r4 app and translation APKs. A
+one-vCPU, 512 MiB networkless ARM virt guest repeated the eight WAN checks
 against published r1, including the stock legacy fallback and the native
 pre-deinstall restore. It restored the original app and firewall state
 and powered down. This run exercised the WAN writer with the app alone.
 The ARM optional Poll runtime was built and inspected separately.
 
 The ARM fixture image SHA-256 was
-`5f2d9d8d29a1ec45feff09f5ad7f8f4652701808c9e520a97644a83aefdac7e8`.
+`8d6376462b194948a857aac1cc2b974effd3fa787b9daa4a638f1597e01fad55`.
 The successful serial transcript SHA-256 was
-`59af9552bad3eb094dcf2739d6310fdddf1c913ec181a303d34a15eef67f369d`.
+`2c42101d3515f9c7716378a17ab15ca94bc88a75628f91740287aa6b03c66835`.
