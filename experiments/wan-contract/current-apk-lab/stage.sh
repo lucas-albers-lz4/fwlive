@@ -14,7 +14,11 @@ awk '
   print "# Private lab-only fixed dispatch, gated by the disposable guest fixture."
   print "[ \"$$(cat /tmp/sysinfo/board_name 2>/dev/null)\" = qemu-standard-pc-q35-ich9-2009 ] || exit 0"
   print "grep -qx \"DISTRIB_RELEASE=\04725.12.5\047\" /etc/openwrt_release || exit 0"
-  print "[ -x /tmp/fw1505-hook-lab/hook ] && /tmp/fw1505-hook-lab/hook || logger -t fwlive \047private fixture restore failed\047"
+  print "if ucode -S -e \047import { lstat } from \"fs\"; const d=lstat(\"/tmp/fw1505-hook-lab\"); const f=lstat(\"/tmp/fw1505-hook-lab/hook\"); assert(d?.type == \"directory\" && d.uid == 0 && d.mode == 0700 && f?.type == \"file\" && f.uid == 0 && f.nlink == 1 && f.mode == 0700);\047; then"
+  print "  /tmp/fw1505-hook-lab/hook || logger -t fwlive \047private fixture restore failed\047"
+  print "else"
+  print "  logger -t fwlive \047private fixture unavailable\047"
+  print "fi"
   skip=1; matches++; next
  }
  skip && /^exit 0$/ { skip=0; print; next }

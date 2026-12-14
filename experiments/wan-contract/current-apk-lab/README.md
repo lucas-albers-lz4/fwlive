@@ -40,13 +40,13 @@ through r2 → r1505 → r1506 → r1505, then removed r1505 and reinstalled r2.
 The upgrade and downgrade preserved the private marker, generation, config and
 reload record; actual pre-deinstall ran exactly one private native restore.
 The original package hashes, ACL, six signatures, status, configurations,
-package world and real marker state matched after r2 returned. The guest
-exited zero and powered down. The run used a stub reload and did not check nft.
+package world and real marker state matched after r2 returned. The run required the private mask and marker assertions, verified two stub
+reload records, and exited zero; the guest powered down. The run used a stub reload and did not check nft.
 
 The r2 APK SHA-256 was
 `9af4b7dca443443cbedb5a571edca46ef58a2a938568f150195428cbef1e39a2`;
 r1505 and r1506 APK SHA-256 values were
-`4c4ee7a80e27dfdf97e66dc57d73b244168f0354a0c4d06cb7b441a50be37b49`
-and `2ccbb92fa4a962992553f9afc6d5fe965e845f0258c321fdbf3db4710857f45b`.
+`41101861f7d2e4fbddec06c3221b7f238e3b16328b7a4742de062e5441afa1e1`
+and `123ed2778e96c9c6532fdef1da35a18688dfd43a171552813d35c833dbf6edab`.
 The serial transcript SHA-256 was
-`af2f831beb0c05af155434c8c9208e5abc0ad90b637ddc2e45fdbb770cc42d71`.
+`dd7fccc4c8b9cef87b7200b6e94df25c38e7356a3b92ea164e8dec33893104ed`.

@@ -11,7 +11,9 @@ package=luci-app-fwlive
 fixture=/tmp/fw1505.LAB00001
 [ ! -e "$fixture" ] && [ ! -L "$fixture" ] || exit 1
 for p in /tmp/.uci/firewall /var/run/uci/firewall; do [ ! -e "$p" ] && [ ! -L "$p" ] || exit 1; done
-[ -z "$(uci changes firewall)" ] && [ -z "$(uci changes rpcd)" ]
+pending=$(uci changes firewall) || exit 1
+rpcd_pending=$(uci changes rpcd) || exit 1
+[ -z "$pending" ] && [ -z "$rpcd_pending" ] || exit 1
 installed() { apk --no-network --repositories-file /dev/null list --installed "$package" | grep -q "^$package-0[.]1[.]61-r$1 "; }
 signatures() { ubus -v list fwlive | sed -n '/^[[:space:]]/p'; }
 real_state() { for p in /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-baseline /var/run/fwlive/wan-log-generation; do [ ! -L "$p" ] || return 1; if [ -e "$p" ]; then sha256sum "$p"; else echo "absent $p"; fi; done; }
@@ -22,7 +24,7 @@ original_status=$(ubus call fwlive logging_status)
 original_acl=$(sha256sum /usr/share/rpcd/acl.d/luci-app-fwlive.json)
 umask 077
 mkdir -m 700 "$fixture"
-cleanup() { result=$?; trap - EXIT; if [ "$result" = 0 ]; then installed 2 || result=1; [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/rpcd /etc/config/system /etc/config/network /usr/libexec/rpcd/fwlive /usr/libexec/fwlive-logging.sh /usr/share/rpcd/acl.d/luci-app-fwlive.json /etc/apk/world)" ] || result=1; [ "$original_real" = "$(real_state)" ] || result=1; [ "$original_signatures" = "$(signatures)" ] || result=1; [ "$original_status" = "$(ubus call fwlive logging_status)" ] || result=1; [ -z "$(uci changes firewall)" ] && [ -z "$(uci changes rpcd)" ] || result=1; fi; if [ "$result" = 0 ]; then rm -rf "$fixture"; echo 'PASS r2 hashes, status, grants, signatures, configs and real markers restored'; else echo 'FAIL preserve evidence and discard guest' >&2; fi; exit "$result"; }
+cleanup() { result=$?; trap - EXIT; if [ "$result" = 0 ]; then installed 2 || result=1; [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/rpcd /etc/config/system /etc/config/network /usr/libexec/rpcd/fwlive /usr/libexec/fwlive-logging.sh /usr/share/rpcd/acl.d/luci-app-fwlive.json /etc/apk/world)" ] || result=1; [ "$original_real" = "$(real_state)" ] || result=1; [ "$original_signatures" = "$(signatures)" ] || result=1; [ "$original_status" = "$(ubus call fwlive logging_status)" ] || result=1; pending=$(uci changes firewall) || result=1; rpcd_pending=$(uci changes rpcd) || result=1; [ -z "$pending" ] && [ -z "$rpcd_pending" ] || result=1; fi; if [ "$result" = 0 ]; then rm -rf "$fixture"; echo 'PASS r2 hashes, status, grants, signatures, configs and real markers restored'; else echo 'FAIL preserve evidence and discard guest' >&2; fi; exit "$result"; }
 trap cleanup EXIT
 mkdir "$fixture/config" "$fixture/overrides" "$fixture/delta" "$fixture/writer"
 : >"$fixture/lock"; printf 'ok\n' >"$fixture/mode"
@@ -43,18 +45,18 @@ add 1505
 [ "$original_acl" = "$(sha256sum /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ]
 ucode -S -- ./installed-fixture.uc "$fixture" enable ok >"$fixture/enable.result"
 ucode -S -e 'import { readfile } from "fs"; const r=json(readfile(ARGV[0])); assert(r?.ok === true && r.changed === true);' "$fixture/enable.result"
-[ "$(mask)" = 3 ] && [ -s "$fixture/baseline" ]
+[ "$(mask)" = 3 ] && [ -s "$fixture/baseline" ] || exit 1
 saved=$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")
 add 1506
 [ "$original_acl" = "$(sha256sum /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ]
 grep -Fq 'Upgrading luci-app-fwlive' "$fixture/apk.log"
-[ "$saved" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")" ] && [ ! -e "$fixture/hook.calls" ]
+[ "$saved" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")" ] && [ ! -e "$fixture/hook.calls" ] || exit 1
 add 1505
 grep -Fq 'Downgrading luci-app-fwlive' "$fixture/apk.log"
-[ "$saved" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")" ] && [ ! -e "$fixture/hook.calls" ]
+[ "$saved" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")" ] && [ ! -e "$fixture/hook.calls" ] || exit 1
 echo 'PASS actual fwlive APK upgrade and downgrade preserve private marker'
 remove 1505
-[ "$(mask)" = 002 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] && [ "$(wc -l <"$fixture/hook.calls")" = 1 ] && [ "$(cat "$fixture/hook.calls")" = restore ]
+[ "$(mask)" = 002 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] && [ "$(wc -l <"$fixture/hook.calls")" = 1 ] && [ "$(cat "$fixture/hook.calls")" = restore ] && [ "$(wc -l <"$fixture/reloads")" = 2 ] || exit 1
 echo 'PASS actual fwlive APK removal invoked one private native restore'
 add 2
 /etc/init.d/rpcd restart
