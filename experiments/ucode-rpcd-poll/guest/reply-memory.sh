@@ -4,7 +4,7 @@
 set -eu
 case "$#:${1:-}:${2:-}" in
 	3:--disposable-qemu:stock) expected_mounts=0 ;;
-	3:--disposable-qemu:guarded|3:--disposable-qemu:mixed) expected_mounts=1 ;;
+	3:--disposable-qemu:guarded|3:--disposable-qemu:mixed|3:--disposable-qemu:native) expected_mounts=1 ;;
 	*) exit 1 ;;
 esac
 mode=$2
@@ -209,6 +209,11 @@ awk -v count="$fixture_rows" 'BEGIN {
 }' | logger -t fw4
 sample_raw() {
 	ubus -t 5 call log read "{\"lines\":$1,\"stream\":false}" >"$work/$2"
+	if [ "$mode" = native ] && [ "$1" -le 2000 ]; then
+		/tmp/fw1502/read-log "$1" >"$work/native-raw"
+		cmp -s "$work/$2" "$work/native-raw" || { echo 'Native reply differs from stock ubus bytes' >&2; return 1; }
+		rm "$work/native-raw"
+	fi
 }
 verify_rows() {
 	ucode -S -e '

@@ -6,18 +6,26 @@ admission_mode=
 admission_dir=
 expect_unguarded=
 sampler=
+source_action=collector
 memory_mode=guarded
 case "$#:${1:-}:${3:-}:${4:-}" in
 	2:--disposable-qemu::) ;;
 	3:--disposable-qemu:--expect-unguarded:) expect_unguarded=$3 ;;
-	4:--disposable-qemu:--measure-reply-memory:*|4:--disposable-qemu:--measure-mixed:*)
+	3:--disposable-qemu:--native-reply:) source_action=source ;;
+	4:--disposable-qemu:--measure-reply-memory:*|4:--disposable-qemu:--measure-mixed:*|4:--disposable-qemu:--measure-native-reply:*)
 		sampler=$4
 		[ -f "$sampler" ] && [ ! -L "$sampler" ] && [ -x "$sampler" ] || exit 1
-		if [ "$3" = --measure-mixed ]; then
-			admission_mode=dedicated
-			admission_dir=/tmp/fw1502-owner
-			memory_mode=mixed
-		fi
+		case "$3" in
+			--measure-mixed)
+				admission_mode=dedicated
+				admission_dir=/tmp/fw1502-owner
+				memory_mode=mixed
+				;;
+			--measure-native-reply)
+				source_action=source
+				memory_mode=native
+				;;
+		esac
 		;;
 	4:--disposable-qemu:--poll-admission:dedicated)
 		admission_mode=dedicated
@@ -33,12 +41,34 @@ esac
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 [ "$PWD" = /tmp/fw1502 ]
+if [ "$source_action" = source ]; then
+	# Use the same absolute paths as the native guard before binding the owner.
+	reader=/tmp/fw1502/read-log
+	[ "$(pwd -P)" = /tmp/fw1502 ] && [ -x "$reader" ] || exit 1
+	ucode -S -e '
+		import { lstat } from "fs";
+		const directory = lstat("/tmp/fw1502");
+		const reader = lstat(ARGV[0]);
+		assert(directory?.type == "directory" && directory.uid == 0 && !(directory.mode & 0022));
+		assert(reader?.type == "file" && reader.uid == 0 && !(reader.mode & 0022));
+	' "$reader"
+fi
 
 target=/usr/libexec/rpcd/fwlive
 owner=/tmp/fw1502-owner
 guard=$2
 [ -f "$target" ] && [ ! -L "$target" ] || exit 1
-[ -f "$guard" ] && [ ! -L "$guard" ] || exit 1
+[ -f "$guard" ] && [ ! -L "$guard" ] && [ -x "$guard" ] || exit 1
+if [ "$source_action" = source ]; then
+	[ "$("$guard" --lab-source-kind)" = native ] || exit 1
+else
+	capability_status=0
+	"$guard" --lab-source-kind >/dev/null 2>&1 || capability_status=$?
+	if [ "$capability_status" != 125 ]; then
+		echo 'Expected the collector or disabled-control SDK guard' >&2
+		exit 1
+	fi
+fi
 [ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
 [ "$(awk -v target="$target" '$5 == target { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
 if [ -n "$admission_mode" ]; then
@@ -125,7 +155,7 @@ if [ "$admission_mode" = dedicated ]; then
 	: >"$owner/slot-one"
 	: >"$owner/slot-two"
 fi
-awk -v admission_dir="$admission_dir" '
+awk -v admission_dir="$admission_dir" -v source_action="$source_action" '
 	/^LIBEXEC_DIR=/ {
 		print "LIBEXEC_DIR=/usr/libexec"
 		path++
@@ -137,7 +167,7 @@ awk -v admission_dir="$admission_dir" '
 		next
 	}
 	$0 == "\t\tubus -t 5 call log read \"{\\\"lines\\\":$3,\\\"stream\\\":false}\"" {
-		print "\t\texec /tmp/fw1502-owner/guard collector \"$$\" \"$3\""
+		printf "\t\texec /tmp/fw1502-owner/guard %s \"$$\" \"$3\"\n", source_action
 		changes++
 		next
 	}
@@ -168,5 +198,6 @@ if [ -n "$admission_mode" ]; then
 else
 	set -- --disposable-qemu
 	if [ -n "$expect_unguarded" ]; then set -- "$@" "$expect_unguarded"; fi
+	if [ "$source_action" = source ]; then set -- "$@" --native-reply; fi
 	sh owner-lifecycle.sh "$@"
 fi

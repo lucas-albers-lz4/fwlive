@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Installed-reply owner-loss check. Run from the staged bundle on a private Q35 guest.
 set -eu
+native_reply=0
 case "$#:${1:-}:${2:-}" in
 	1:--disposable-qemu:) expect_unguarded=0 ;;
 	2:--disposable-qemu:--expect-unguarded) expect_unguarded=1 ;;
+	2:--disposable-qemu:--native-reply) expect_unguarded=0; native_reply=1 ;;
 	*) exit 1 ;;
 esac
 [ "$(id -u)" = 0 ]
@@ -26,7 +28,13 @@ rpcd_exe=$(readlink -f "$(command -v rpcd)")
 logd_exe=$(readlink -f "$(command -v logd)")
 shell_exe=$(readlink -f /bin/sh)
 ucode_exe=$(readlink -f /usr/bin/ucode)
-ubus_exe=$(readlink -f /bin/ubus)
+if [ "$native_reply" = 1 ]; then
+	source_name=read-log
+	source_exe=/tmp/fw1502/read-log
+else
+	source_name=ubus
+	source_exe=$(readlink -f /bin/ubus)
+fi
 
 umask 077
 work=$(mktemp -d /tmp/fw1502-owner-lifecycle.XXXXXX)
@@ -82,7 +90,7 @@ stop_workers() {
 		# Stop the owner first so it cannot act on a deliberately interrupted child.
 		signal_worker "$owner" "$owner_start" "$shell_exe" "$signal" || :
 		signal_worker "$collector" "$collector_start" "$ucode_exe" "$signal" || :
-		signal_worker "$leaf" "$leaf_start" "$ubus_exe" "$signal" || :
+		signal_worker "$leaf" "$leaf_start" "$source_exe" "$signal" || :
 		if wait_worker_exit 40; then return 0; fi
 	done
 	return 1
@@ -235,34 +243,73 @@ until [ "$(logd_state)" = T ]; do
 	ucode -e 'sleep(20)'
 done
 ubus list log | grep -qx log
+if [ "$native_reply" = 1 ]; then
+	timeout_begin=$(ticks)
+	source_status=0
+	"$source_exe" 50 >"$work/source-timeout" || source_status=$?
+	timeout_elapsed=$(( $(ticks) - timeout_begin ))
+	# Pinned libubus UBUS_STATUS_TIMEOUT. The paused logd cannot produce data.
+	[ "$source_status" -eq 7 ]
+	[ ! -s "$work/source-timeout" ]
+	[ "$timeout_elapsed" -ge 480 ]
+	[ "$timeout_elapsed" -lt 650 ]
+	[ "$(logd_state)" = T ]
+	rm "$work/source-timeout"
+	printf 'PASS native source returned timeout without stdout at %s cs\n' "$timeout_elapsed"
+fi
 
 cmdline() { tr '\000' '\n' <"/proc/$1/cmdline" 2>/dev/null; }
 
+source_matches() {
+	if [ "$native_reply" = 1 ]; then
+		cmdline "$1" | awk '
+			NR==1 { program=($0=="read-log") }
+			NR==2 { lines=($0=="50") }
+			END { exit !(program && lines && NR==2) }
+		'
+		return $?
+	fi
+	cmdline "$1" | awk '
+		NR==1 { first=($0=="ubus") }
+		NR==2 { flag=($0=="-t") }
+		NR==3 { timeout=($0=="5") }
+		NR==4 { call=($0=="call") }
+		NR==5 { object=($0=="log") }
+		NR==6 { method=($0=="read") }
+		NR==7 { gsub(/[[:space:]]/, ""); args=($0=="{\"lines\":50,\"stream\":false}") }
+		END { exit !(first && flag && timeout && call && object && method && args && NR==7) }
+	'
+}
+
+collector_matches() {
+	[ "$(readlink "/proc/$collector/exe" 2>/dev/null)" = "$ucode_exe" ] || return 1
+	cmdline "$collector" | awk -v script="$collector_script" '
+		NR==1 { binary=($0=="ucode") }
+		NR==2 { strict=($0=="-S") }
+		NR==3 { path=($0==script) }
+		NR==4 { lines=($0=="50") }
+		END { exit !(binary && strict && path && lines && NR==4) }
+	' || return 1
+}
+
 # Locate the fixed source call first and walk backwards only through its parents.
 find_chain() {
-	for leaf in $(pidof ubus || :); do
-		[ "$(readlink "/proc/$leaf/exe" 2>/dev/null)" = "$ubus_exe" ] || continue
-		cmdline "$leaf" | awk '
-			NR==1 { first=($0=="ubus") }
-			NR==2 { flag=($0=="-t") }
-			NR==3 { timeout=($0=="5") }
-			NR==4 { call=($0=="call") }
-			NR==5 { object=($0=="log") }
-			NR==6 { method=($0=="read") }
-			NR==7 { gsub(/[[:space:]]/, ""); args=($0=="{\"lines\":50,\"stream\":false}") }
-			END { exit !(first && flag && timeout && call && object && method && args && NR==7) }
-		' || continue
-		collector=$(proc_ppid "$leaf")
-		case "$collector" in ''|*[!0-9]*|0|1) continue ;; esac
-		[ "$(readlink "/proc/$collector/exe" 2>/dev/null)" = "$ucode_exe" ] || continue
-		cmdline "$collector" | awk -v script="$collector_script" '
-			NR==1 { binary=($0=="ucode") }
-			NR==2 { strict=($0=="-S") }
-			NR==3 { path=($0==script) }
-			NR==4 { lines=($0=="50") }
-			END { exit !(binary && strict && path && lines && NR==4) }
-		' || continue
-		owner=$(proc_ppid "$collector")
+	for leaf in $(pidof "$source_name" || :); do
+		[ "$(readlink "/proc/$leaf/exe" 2>/dev/null)" = "$source_exe" ] || continue
+		source_matches "$leaf" || continue
+		parent=$(proc_ppid "$leaf")
+		case "$parent" in ''|*[!0-9]*|0|1) continue ;; esac
+		collector=''
+		collector_start=''
+		if [ "$native_reply" = 1 ]; then
+			owner=$parent
+		else
+			collector=$parent
+			collector_matches || continue
+			collector_start=$(proc_start "$collector")
+			[ -n "$collector_start" ] || continue
+			owner=$(proc_ppid "$collector")
+		fi
 		case "$owner" in ''|*[!0-9]*|0|1) continue ;; esac
 		[ "$(readlink "/proc/$owner/exe" 2>/dev/null)" = "$shell_exe" ] || continue
 		cmdline "$owner" | awk -v script="$owner_script" '
@@ -274,9 +321,8 @@ find_chain() {
 		[ "$(proc_ppid "$owner")" = "$daemon" ] || continue
 		same_pid "$daemon" "$daemon_start" || continue
 		leaf_start=$(proc_start "$leaf")
-		collector_start=$(proc_start "$collector")
 		owner_start=$(proc_start "$owner")
-		if [ -n "$leaf_start" ] && [ -n "$collector_start" ] && [ -n "$owner_start" ]; then
+		if [ -n "$leaf_start" ] && [ -n "$owner_start" ]; then
 			return 0
 		fi
 	done
@@ -292,16 +338,25 @@ until find_chain; do
 	ucode -e 'sleep(20)'
 done
 same_pid "$leaf" "$leaf_start"
-same_pid "$collector" "$collector_start"
 same_pid "$owner" "$owner_start"
-[ "$(proc_ppid "$leaf")" = "$collector" ]
-[ "$(proc_ppid "$collector")" = "$owner" ]
+if [ "$native_reply" = 1 ]; then
+	[ "$(proc_ppid "$leaf")" = "$owner" ]
+else
+	same_pid "$collector" "$collector_start"
+	[ "$(proc_ppid "$leaf")" = "$collector" ]
+	[ "$(proc_ppid "$collector")" = "$owner" ]
+fi
 [ "$(proc_ppid "$owner")" = "$daemon" ]
 same_pid "$daemon" "$daemon_start"
 [ "$(logd_state)" = T ]
 chain_pinned=1
-printf 'PASS live PPID chain rpcd=%s@%s owner=%s@%s collector=%s@%s ubus=%s@%s\n' \
-	"$daemon" "$daemon_start" "$owner" "$owner_start" "$collector" "$collector_start" "$leaf" "$leaf_start"
+if [ "$native_reply" = 1 ]; then
+	printf 'PASS live PPID chain rpcd=%s@%s owner=%s@%s read-log=%s@%s\n' \
+		"$daemon" "$daemon_start" "$owner" "$owner_start" "$leaf" "$leaf_start"
+else
+	printf 'PASS live PPID chain rpcd=%s@%s owner=%s@%s collector=%s@%s ubus=%s@%s\n' \
+		"$daemon" "$daemon_start" "$owner" "$owner_start" "$collector" "$collector_start" "$leaf" "$leaf_start"
+fi
 stop=$(ticks)
 [ "$(( stop - launch ))" -lt 100 ]
 stop_issued=1
@@ -333,8 +388,8 @@ if [ "$expect_unguarded" -eq 1 ]; then
 else
 	while any_worker_alive; do
 		if [ "$(( $(ticks) - stop ))" -ge 200 ]; then
-			printf 'Old worker chain remained after rpcd stop: owner=%s collector=%s ubus=%s\n' \
-				"$(proc_state "$owner")" "$(proc_state "$collector")" "$(proc_state "$leaf")" >&2
+			printf 'Old worker chain remained after rpcd stop: owner=%s source=%s\n' \
+				"$(proc_state "$owner")" "$(proc_state "$leaf")" >&2
 			exit 1
 		fi
 		ucode -e 'sleep(20)'
