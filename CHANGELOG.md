@@ -9,14 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.62] — 2026-12-14
+
 ### Fixed
+- Reject oversized polling requests before decoding them.
 - WAN Enable now checks that the selected zone still has the same identity after waiting for the logging lock. A replacement zone with the same name can no longer inherit the request during that wait (#1530).
 - WAN Disable now stops if it cannot verify the selected zone or if the firewall configuration changes while it records the zone identity. This prevents a zone reorder from turning off logging on the wrong zone (#1490, #1527).
 
 ### Changed
+- On OpenWrt 25.12, install the optional native runtime automatically on x86/64 and supported ARM64 targets. It limits concurrent live Poll requests and bounds replies.
 - Use native UCI for logging status on the 25.12 feed. Oversized firewall input reports no WAN while retaining independent diagnostics. The 23.05 and 24.10 feeds retain the shell reader (#1499).
 - Use native UCI for WAN logging changes and uninstall restore on OpenWrt 25.12 with supported configuration layouts.
 - On OpenWrt 25.12, use bounded native Rules and PTR readers when the optional runtime supports them. Keep the current Rules snapshot when a read is busy or expires.
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
 
 ## [v0.1.61] — 2026-12-09
 
@@ -1051,6 +1061,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.62]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.61...v0.1.62
 [v0.1.61]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.60...v0.1.61
 [v0.1.60]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.59...v0.1.60
 [v0.1.59]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.58...v0.1.59
