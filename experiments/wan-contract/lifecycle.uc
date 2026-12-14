@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Disposable host fixture only. No rpcd method, system UCI or real reload.
-import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
-import { fixtureState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+// Shared transaction for host fixtures and disposable installed-layout tests.
+import { fixtureUci, installedUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
+import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
-function begin(dir, state, action, afterStage) {
+function begin(uci, state, action, afterStage) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
 	const pendingReload = readReloadIntent(state);
 	const recovery = pendingReload?.generation === readGeneration(state) ? pendingReload : null;
-	const view = inspectFixture(dir, recovery);
+	const view = inspectUci(uci, recovery);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
@@ -53,38 +53,38 @@ function begin(dir, state, action, afterStage) {
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
 	saveReloadIntent(state, plan);
 	if (changed) {
-		const result = writeFixture(dir, previous, target, identity, afterStage);
+		const result = writeUci(uci, previous, target, identity, afterStage);
 		if (result.error)
 			return result;
 	}
 	return plan;
 }
 
-function stillOwned(dir, state, plan) {
+function stillOwned(uci, state, plan) {
 	// A shell restore can retire the marker without changing generation.
 	if (readGeneration(state) !== plan.generation || readBaseline(state, plan.binding) !== plan.baseline)
 		return false;
-	const view = inspectFixture(dir);
+	const view = inspectUci(uci);
 	return !view.error && view.identity === plan.identity && view.previous === plan.target;
 }
 
-function compensate(dir, state, plan) {
-	if (!stillOwned(dir, state, plan))
+function compensate(uci, state, plan) {
+	if (!stillOwned(uci, state, plan))
 		return false;
 	const generation = bumpGeneration(state);
 	saveReloadIntent(state, { ...plan, generation, previous: plan.target, target: plan.previous });
-	const reverted = writeFixture(dir, plan.target, plan.previous, plan.identity);
+	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity);
 	return reverted.changed === true;
 }
 
-function finish(dir, state, action, plan, succeeded, onRetry, retries) {
+function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	if (!succeeded) {
 		// A failed uninstall reload leaves the restored mask committed. The
 		// marker is the retry record even when there is no more UCI work.
 		let rolledBack = false;
 		if (action != 'restore' && plan.changed) {
 			try {
-				rolledBack = withLock(state, () => compensate(dir, state, plan), onRetry, retries) === true;
+				rolledBack = withLock(state, () => compensate(uci, state, plan), onRetry, retries) === true;
 			} catch (e) {
 				// A failed recovery must not turn a reload failure into success.
 				rolledBack = false;
@@ -93,7 +93,7 @@ function finish(dir, state, action, plan, succeeded, onRetry, retries) {
 		return { error: 'firewall_reload_failed', rolledBack };
 	}
 	return withLock(state, function() {
-		if (!stillOwned(dir, state, plan)) {
+		if (!stillOwned(uci, state, plan)) {
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')
@@ -111,16 +111,28 @@ function finish(dir, state, action, plan, succeeded, onRetry, retries) {
 	}, onRetry, retries);
 }
 
-export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage) {
+function transact(uci, state, action, reload, onRetry, retries, afterStage) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
-	checkFixture(dir);
 	try {
-		const plan = withLock(state, () => begin(dir, state, action, afterStage), onRetry, retries);
+		const plan = withLock(state, () => begin(uci, state, action, afterStage), onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
 		const succeeded = reload() === true;
-		return finish(dir, state, action, plan, succeeded, onRetry, retries);
+		return finish(uci, state, action, plan, succeeded, onRetry, retries);
+	} catch (e) {
+		return { error: 'state_failed' };
+	}
+};
+
+export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage) {
+	return transact(fixtureUci(dir), state, action, reload, onRetry, retries, afterStage);
+};
+
+export function transactInstalled(action, reload) {
+	try {
+		const state = installedState();
+		return transact(installedUci(), state, action, reload, null, 5);
 	} catch (e) {
 		return { error: 'state_failed' };
 	}
