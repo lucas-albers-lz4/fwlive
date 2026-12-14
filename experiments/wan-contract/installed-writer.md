@@ -34,7 +34,7 @@ mask.
 An installed OpenWrt 25.12.5 Q35 run passed all eleven checks and the
 standalone mapping test. It verified original firewall, rpcd and package ACL
 hashes and powered down cleanly. The input archive SHA-256 was
-`b7d52db233948cc6c8b991b0c5574cfc910df89f05866d5e440dd8ff7531133e`. It does not
+`2df44834afb9305cc6ba1b9d9546bb308ee05f042099b34f3c53928d313f694c`. It does not
 exercise HTTP, rpcd ACL enforcement, live fw4 reload, or package lifecycle.
 The host-only mapping check is `ucode -S test-installed-map.uc`.
 

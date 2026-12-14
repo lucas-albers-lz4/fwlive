@@ -88,7 +88,8 @@ compare() {
 	expected_rc=${5:-0}
 	generation_policy=${6:-exact}
 	if [ "$generation_policy" = restore-retry ]; then
-		[ -f "$shell_work/baseline" ] && [ -f "$native_work/baseline" ]
+		[ -f "$shell_work/baseline" ] && [ -f "$native_work/baseline" ] || return 1
+		reload_count_before=$(wc -l <"$shell_work/reloads")
 		generation_before=$(cat "$shell_work/generation")
 		[ "$(cat "$native_work/generation")" = "$generation_before" ]
 	fi
@@ -126,9 +127,10 @@ compare() {
 		fi
 	done
 	if [ "$generation_policy" = restore-retry ]; then
-		[ ! -e "$shell_work/baseline" ] && [ ! -e "$native_work/baseline" ]
+		[ ! -e "$shell_work/baseline" ] && [ ! -e "$native_work/baseline" ] || return 1
 		[ "$(cat "$shell_work/generation")" = "$generation_before" ]
 		[ "$(cat "$native_work/generation")" = "$((generation_before + 1))" ]
+		[ "$(wc -l <"$shell_work/reloads")" = "$((reload_count_before + 1))" ]
 		echo 'PASS restore retry preserved the mask, retired the marker and advanced only the native generation'
 	else
 		cmp "$shell_work/generation" "$native_work/generation"
