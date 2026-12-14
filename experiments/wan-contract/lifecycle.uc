@@ -6,11 +6,13 @@ import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } fro
 import { withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
-function begin(dir, action) {
+function begin(dir, action, afterStage) {
 	if (action == 'restore' && !hasBaseline(dir))
 		return { changed: false };
 
-	const view = inspectFixture(dir);
+	const pendingReload = readReloadIntent(dir);
+	const recovery = pendingReload?.generation === readGeneration(dir) ? pendingReload : null;
+	const view = inspectFixture(dir, recovery);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
@@ -28,7 +30,6 @@ function begin(dir, action) {
 	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
-	const pendingReload = readReloadIntent(dir);
 	let reload = changed || (action != 'enable' && baseline !== null);
 	if (pendingReload) {
 		// Publication precedes commit. Either value can be the committed
@@ -52,7 +53,7 @@ function begin(dir, action) {
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
 	saveReloadIntent(dir, plan);
 	if (changed) {
-		const result = writeFixture(dir, previous, target, identity);
+		const result = writeFixture(dir, previous, target, identity, afterStage);
 		if (result.error)
 			return result;
 	}
@@ -70,7 +71,8 @@ function stillOwned(dir, plan) {
 function compensate(dir, plan) {
 	if (!stillOwned(dir, plan))
 		return false;
-	bumpGeneration(dir);
+	const generation = bumpGeneration(dir);
+	saveReloadIntent(dir, { ...plan, generation, previous: plan.target, target: plan.previous });
 	const reverted = writeFixture(dir, plan.target, plan.previous, plan.identity);
 	return reverted.changed === true;
 }
@@ -109,11 +111,11 @@ function finish(dir, action, plan, succeeded, onRetry, retries) {
 	}, onRetry, retries);
 }
 
-export function transactFixture(dir, action, reload, onRetry, retries) {
+export function transactFixture(dir, action, reload, onRetry, retries, afterStage) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
 	checkFixture(dir);
 	try {
-		const plan = withLock(dir, () => begin(dir, action), onRetry, retries);
+		const plan = withLock(dir, () => begin(dir, action, afterStage), onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
