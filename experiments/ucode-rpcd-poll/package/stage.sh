@@ -28,6 +28,9 @@ cp -a "$original" "$work/package"
 root="$work/package/root"
 owner="$root/usr/libexec/fwlive-poll-lab"
 install -d -m 0700 "$owner"
+install -m 0600 "$lab/guest/admission.sh" "$owner/admission.sh"
+install -m 0600 /dev/null "$owner/slot-one"
+install -m 0600 /dev/null "$owner/slot-two"
 
 # Leave the release script, status worker and helpers in their original places.
 # The staged companion uses their absolute installed paths because it is relocated.
@@ -47,8 +50,18 @@ awk '
 		read++
 		next
 	}
+	$0 == "\tfetch_firewall_logs \"$_poll_args\"" {
+		print "\tif ! command -v flock >/dev/null 2>&1; then"
+		print "\t\tprintf '\''%s\\n'\'' '\''{\"log\":[],\"error\":\"poll_admission_unavailable\"}'\''"
+		print "\t\treturn 0"
+		print "\tfi"
+		print "\t. /usr/libexec/fwlive-poll-lab/admission.sh"
+		print "\tpoll_admitted_fetch /usr/libexec/fwlive-poll-lab \"$_poll_args\""
+		admission++
+		next
+	}
 	{ print }
-	END { if (path != 1 || status != 1 || read != 1) exit 1 }
+	END { if (path != 1 || status != 1 || read != 1 || admission != 1) exit 1 }
 ' "$root/usr/libexec/rpcd/fwlive" >"$owner/fwlive.sh"
 chmod 0700 "$owner/fwlive.sh"
 
@@ -84,7 +97,7 @@ install -m 0600 "$lab/reply-budget.uc" "$owner/reply-budget.uc"
 # Keep this artifact outside the ordinary release numbering and filename.
 awk '
 	/^LUCI_PKGARCH:=all$/ { print "LUCI_PKGARCH:=x86_64"; arch++; next }
-	/^PKG_RELEASE:=2$/ { print "PKG_RELEASE:=1502"; release++; next }
+	/^PKG_RELEASE:=2$/ { print "PKG_RELEASE:=1503"; release++; next }
 	{ print }
 	END { if (arch != 1 || release != 1) exit 1 }
 ' "$work/package/Makefile" >"$work/Makefile"
