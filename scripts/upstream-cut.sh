@@ -170,9 +170,9 @@ echo "== 3/5 rewrite monorepo-relative references =="
 sed -i 's|include $(TOPDIR)/feeds/luci/luci.mk|include ../../luci.mk|' \
 	"$OUT/Makefile"
 
-# The older fwlive feed owns the optional legacy package preparation.
-rm -rf "$OUT/legacy"
-sed -i '/^-include \.\/legacy\/prepare\.mk$/d' "$OUT/Makefile"
+# The feed owns both package-specific Poll preparations.
+rm -rf "$OUT/legacy" "$OUT/current"
+sed -Ei '/^-include \.\/(legacy|current)\/prepare\.mk$/d' "$OUT/Makefile"
 
 # Drop the monorepo feed-wiring header comment — it references files that do
 # not exist in the luci tree (openwrt-feed/README.md, feeds.conf.example).
@@ -930,7 +930,7 @@ src_count=$(git ls-tree -r --name-only "HEAD:$PKG" | wc -l)
 drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk '
 	BEGIN { n = 0 }
 	/^po\// && $0 !~ /^po\/templates\// { n++ }
-	/^legacy\// { n++ }
+	/^(legacy|current)\// { n++ }
 	END { print n }
 ')
 if [ "$DROP_CSS" -eq 1 ]; then
