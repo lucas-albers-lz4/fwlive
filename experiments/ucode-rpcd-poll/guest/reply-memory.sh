@@ -269,7 +269,6 @@ measure() {
 	done
 	sampler_live
 	[ "$(readlink "/proc/$sampler_pid/exe")" = "$sampler_exe" ]
-	if [ "$mode" = mixed ]; then mixed_start; fi
 	for lane in $(seq "$lanes"); do
 		run_lane "$lane" &
 		clients="$clients $!"
@@ -279,6 +278,10 @@ measure() {
 		[ "$(( $(ticks) - gate_ready ))" -lt 200 ]
 		ucode -e 'sleep(10)'
 	done
+	if [ "$mode" = mixed ]; then
+		mixed_start
+		mixed_peers_active || { echo 'Both peer slots must be occupied at poll start' >&2; return 1; }
+	fi
 	started=$(ticks)
 	: >"$work/go"
 	drain_clients
@@ -319,7 +322,7 @@ if [ "$mode" = mixed ]; then
 	measure 2000 2 1
 	sample_raw 2000 window.after
 	cmp -s "$work/window" "$work/window.after"
-	echo 'PASS four live workers, two complete polls, matched rules and resolver recovery'
+	echo 'PASS sampled four-worker overlap, two complete polls, matched rules and resolver recovery'
 	exit 0
 fi
 

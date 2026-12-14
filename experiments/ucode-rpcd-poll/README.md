@@ -803,10 +803,13 @@ sh admission-compare.sh --disposable-qemu /path/to/guard --measure-mixed /path/t
 
 This mode uses the dedicated poll pool. A rules worker waits on the stock
 firewall UCI lock. The native resolver sends PTR queries to the fixed silent
-listener on guest loopback. Once both peers hold their slots, two authorized
-2,000-row polls start through the installed guarded owner. The sampler must
-confirm all four direct rpcd workers. It reports both the batch-wide peak
-and the peak at four confirmed workers. The daemon `*_hwm_kb` fields are
+listener on guest loopback. The runner rechecks both peers and their slots
+at the start gate before sending two authorized 2,000-row polls. It releases
+the rules lock about one second after the gate so rules can finish within
+its five-second deadline. The resolver has its own three-second deadline.
+The sampler must observe a sample with all four revalidated rpcd workers.
+Use `overlap_*` for the maximum sampled value at four workers and `peak_*`
+for the whole batch, including the poll tail. The daemon `*_hwm_kb` fields are
 lifetime values and can include earlier batches.
 
 The resolver must reach its own deadline and leave no worker namespace.

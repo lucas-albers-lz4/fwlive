@@ -9,6 +9,7 @@ peer_marker=0
 peer_lock=0
 rules_client=''
 resolve_client=''
+rules_release=''
 
 mixed_release_lock() {
 	if [ "$peer_lock" = 1 ]; then
@@ -28,6 +29,7 @@ mixed_remove_marker() {
 mixed_cleanup() {
 	peer_status=0
 	mixed_release_lock || peer_status=1
+	if [ -n "$rules_release" ]; then wait "$rules_release" || peer_status=1; fi
 	if [ -n "$rules_client" ]; then wait "$rules_client" || :; fi
 	if [ -n "$resolve_client" ]; then wait "$resolve_client" || :; fi
 	mixed_remove_marker || peer_status=1
@@ -82,6 +84,11 @@ mixed_slots_free() {
 	(flock -n 9) 9<"$peer/slot-one" && (flock -n 9) 9<"$peer/slot-two"
 }
 
+mixed_peers_active() {
+	mixed_rules_waiting && [ "$(proc_start "$resolver_pid")" = "$resolver_start" ] &&
+		! (flock -n 9) 9<"$peer/slot-one" && ! (flock -n 9) 9<"$peer/slot-two"
+}
+
 mixed_resolve_known() {
 	ubus -t 2 call fw1500shared resolve '{"addresses":["127.0.0.1","::1"]}'
 }
@@ -130,15 +137,23 @@ mixed_start() {
 		[ "$(( $(ticks) - resolve_begin ))" -lt 100 ]
 		ucode -e 'sleep(20)'
 	done
-	if (flock -n 9) 9<"$peer/slot-one" || (flock -n 9) 9<"$peer/slot-two"; then
-		echo 'Both peer slots must remain occupied when the polls start' >&2
-		return 1
-	fi
+	# Release this open file description independently of poll completion.
+	(
+		gate_wait=$(ticks)
+		until [ -f "$mixed_work/go" ]; do
+			[ "$(( $(ticks) - gate_wait ))" -lt 100 ] || exit 1
+			ucode -e 'sleep(20)'
+		done
+		sleep 1
+		flock -u 8
+	) &
+	rules_release=$!
 }
 
 mixed_finish() {
 	[ "$(proc_start "$1")" = "$2" ]
-	mixed_rules_waiting
+	wait "$rules_release"
+	rules_release=''
 	mixed_release_lock
 	wait "$rules_client"
 	rules_client=''
