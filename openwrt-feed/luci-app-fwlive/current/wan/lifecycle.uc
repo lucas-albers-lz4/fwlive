@@ -166,7 +166,7 @@ export function transactFixture(dir, action, reload, onRetry, retries, afterStag
 export function installedIdentity(expected) {
 	try {
 		const state = installedState();
-		const uci = installedUci();
+		const uci = installedUci(true);
 		const marker = hasBaseline(state);
 		const zone = observeUci(uci, expected);
 		if (zone.error || (marker && readBaseline(state, zone.binding) === null))

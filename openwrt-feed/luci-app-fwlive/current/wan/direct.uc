@@ -11,12 +11,13 @@ function privateDirectory(dir, uid, mode) {
 	assert(info?.type == 'directory' && info.uid === uid && !(info.mode & mode), 'unexpected UCI directory');
 }
 
-function validatePaths(uci) {
+function validatePaths(uci, observeOnly) {
 	const config = uci.config, observer = uci.observer, overrides = uci.overrides;
 	const writer = uci.writer, uid = uci.uid, fixture = uci.fixture;
 	for (let dir in [config, observer, overrides])
 		privateDirectory(dir, uid, fixture ? 077 : 022);
-	privateDirectory(writer, uid, 077);
+	if (!observeOnly)
+		privateDirectory(writer, uid, 077);
 	// A configured override must go through the existing shell path.
 	assert(!lstat(overrides + '/firewall'), 'unexpected firewall override');
 	// A private cursor can still inherit the CLI delta directory.
@@ -25,7 +26,7 @@ function validatePaths(uci) {
 	const file = lstat(config + '/firewall');
 	assert(file?.type == 'file' && file.nlink == 1 && file.uid === uid && file.size > 0 &&
 	       (!fixture || file.size <= 4096), 'unexpected firewall configuration');
-	for (let dir in [observer, writer]) {
+	for (let dir in observeOnly ? [observer] : [observer, writer]) {
 		const delta = lstat(dir + '/firewall');
 		assert(!delta || (delta.type == 'file' && delta.uid === uid && delta.nlink == 1), 'unexpected delta path');
 	}
@@ -52,7 +53,7 @@ export function checkFixture(dir) {
 	fixtureUci(dir);
 };
 
-export function installedUci() {
+export function installedUci(observeOnly) {
 	const uci = {
 		config: '/etc/config',
 		overrides: '/var/run/uci',
@@ -61,15 +62,18 @@ export function installedUci() {
 		uid: 0
 	};
 	privateDirectory('/var/run/fwlive', uci.uid, 022);
-	for (let dir in [uci.observer, uci.overrides, uci.writer])
+	const dirs = [uci.observer, uci.overrides];
+	if (!observeOnly)
+		push(dirs, uci.writer);
+	for (let dir in dirs)
 		if (!lstat(dir))
 			mkdir(dir, 0700);
-	validatePaths(uci);
+	validatePaths(uci, observeOnly);
 	return uci;
 };
 
-function load(uci, savedir) {
-	validatePaths(uci);
+function load(uci, savedir, observeOnly) {
+	validatePaths(uci, observeOnly);
 	const ctx = cursor(uci.config, savedir, uci.overrides);
 	assert(ctx && ctx.load('firewall'), 'cannot load firewall configuration');
 	return ctx;
@@ -169,7 +173,7 @@ function ownedDelta(uci, staged, id, target) {
 }
 
 export function observeUci(uci, expected) {
-	const observer = load(uci, uci.observer);
+	const observer = load(uci, uci.observer, true);
 	if (pending(uci, observer))
 		return { error: 'firewall_changes_pending' };
 	const zone = selectZone(observer);

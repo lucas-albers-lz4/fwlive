@@ -164,6 +164,7 @@ if [ "$candidate_revision" = 4 ]; then
 	printf '002\n' | cmp - "$legacy"
 	[ "$(mask)" = 002 ]
 	[ ! -e "$marker" ]
+	[ ! -e "$writer" ]
 	rm "$legacy"
 	echo 'PASS the regular package delegated a legacy marker to the stock writer'
 	(

@@ -53,8 +53,10 @@ The serial transcript SHA-256 was
 
 ## Installed native writer APK
 
-Build the separate `0.1.61-r1610` trial with the same pinned x86 SDK,
-read-only feed cache and SDK volume:
+Build the historical `0.1.61-r1610` trial from commit
+`0b961ac9f6dcf46dafd88ceb3cd1e0df66710471` with the pinned x86 SDK,
+read-only feed cache and SDK volume. That revision predates the regular
+feed writer, so its staging script can wire the private entry points:
 
 ```sh
 sh experiments/wan-contract/current-apk-lab/build.sh --disposable-qemu \
