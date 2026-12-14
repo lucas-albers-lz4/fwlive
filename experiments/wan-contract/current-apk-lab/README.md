@@ -118,3 +118,15 @@ and powered down.
 | Published r1 APK | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
 | Read-only fixture image | `3073474031f61f251d56d87e7105ca27bed3c12bcfa7c3df4929ba7d40d6ad63` |
 | Guest serial transcript | `46f6a87cb7d45c03515c0859e42f5cf7d56b28e9243d2d7851a39807cb9be105` |
+
+The pinned ARM64 SDK produced the identical noarch r4 app and translation
+APKs. A one-vCPU networkless ARM virt guest repeated the seven WAN checks
+against published r1, including the stock legacy fallback and the native
+pre-deinstall restore. It restored the original app and firewall state
+and powered down. This run exercised the WAN writer with the app alone.
+The ARM optional Poll runtime was built and inspected separately.
+
+The ARM fixture image SHA-256 was
+`32e77e2ac62a21e712baf056bf794d0cb0a694f1b840f21c57afa228c3292f53`.
+The successful serial transcript SHA-256 was
+`8a77452673e0739b1c24da792de29d4ba4f92d81556971b012107004d1ef2b65`.
