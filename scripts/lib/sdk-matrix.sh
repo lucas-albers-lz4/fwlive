@@ -666,12 +666,22 @@ sdk_matrix_make() {
 	quoted="$(printf ' %q' "${args[@]}")"
 	local sde
 	sde="$(sdk_matrix_source_date_epoch)"
-	if sdk_matrix_needs_poll_runtime; then
-		echo "→ SOURCE_DATE_EPOCH=${sde} make package/fwlive-poll-runtime/compile V=s${quoted}" >&2
-		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
+	[[ "$sde" =~ ^[0-9]+$ ]] || { echo "sdk-matrix: invalid source date epoch" >&2; return 1; }
+	local epoch_arg=""
+	# Restrict the new timestamp contract to release checkouts that opted in.
+	local profile="$(sdk_matrix_root)/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+	if [[ -e "$profile" || -L "$profile" ]]; then
+		[[ -f "$profile" && ! -L "$profile" && "$(cat "$profile")" == optional-install-if-v1 ]] || {
+			echo "sdk-matrix: invalid APK recipe profile" >&2; return 1;
+		}
+		if sdk_matrix_needs_poll_runtime; then epoch_arg="PKG_SOURCE_DATE_EPOCH=${sde}"; fi
 	fi
-	echo "→ SOURCE_DATE_EPOCH=${sde} make package/luci-app-fwlive/compile V=s${quoted}" >&2
-	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/luci-app-fwlive/compile V=s${quoted}" || return 1
+	if sdk_matrix_needs_poll_runtime; then
+		echo "→ SOURCE_DATE_EPOCH=${sde} make ${epoch_arg} package/fwlive-poll-runtime/compile V=s${quoted}" >&2
+		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make ${epoch_arg} package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
+	fi
+	echo "→ SOURCE_DATE_EPOCH=${sde} make ${epoch_arg} package/luci-app-fwlive/compile V=s${quoted}" >&2
+	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make ${epoch_arg} package/luci-app-fwlive/compile V=s${quoted}" || return 1
 	# A helper overlaid onto an older checkout must not require a tool that
 	# did not exist at that checkout. The source SDK build remains unchanged.
 	if sdk_matrix_needs_poll_runtime && [[ -f "$(sdk_matrix_root)/scripts/lib/repack-poll-runtime.py" ]]; then

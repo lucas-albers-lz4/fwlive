@@ -60,8 +60,8 @@ find package/luci-app-fwlive package/fwlive-poll-runtime \
 	-exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 make defconfig > /out/defconfig.log 2>&1
 lab_sdk_check_config
-make package/fwlive-poll-runtime/compile V=s > /out/runtime.log 2>&1
-make package/luci-app-fwlive/compile V=s > /out/app.log 2>&1
+make PKG_SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" package/fwlive-poll-runtime/compile V=s > /out/runtime.log 2>&1
+make PKG_SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" package/luci-app-fwlive/compile V=s > /out/app.log 2>&1
 for name in fwlive-poll-runtime luci-app-fwlive; do
  artifact=$(find bin -type f -name "$name-*.apk")
  [ -f "$artifact" ]

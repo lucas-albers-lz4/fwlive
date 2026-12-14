@@ -41,6 +41,16 @@ sdk_matrix_feeds_ready() { :; }
 sdk_matrix_make
 if ! grep -q 'package/fwlive-poll-runtime/clean' "$log" ||
    ! grep -q 'package/fwlive-poll-runtime/compile' "$log"; then exit 1; fi
+# Unmarked historical checkouts keep the old make contract.
+if grep -q 'PKG_SOURCE_DATE_EPOCH=' "$log"; then exit 1; fi
+mkdir -p "$tmp/openwrt-feed/luci-app-fwlive"
+printf '%s\n' optional-install-if-v1 > "$tmp/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+: >"$log"
+SOURCE_DATE_EPOCH=123 sdk_matrix_make
+grep -q 'PKG_SOURCE_DATE_EPOCH=123 package/luci-app-fwlive/compile' "$log"
+printf '%s\n' invalid > "$tmp/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+if sdk_matrix_make 2>/dev/null; then exit 1; fi
+rm "$tmp/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
 # Pre-metadata split checkouts build without requiring a tool they lack.
 if grep -q 'repack-poll-runtime.py' "$log"; then exit 1; fi
 mkdir -p "$tmp/scripts/lib"
