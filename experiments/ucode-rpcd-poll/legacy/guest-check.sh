@@ -10,12 +10,14 @@ case "$#:"${1:-} in
 esac
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1502 ] || exit 2
 board=$(cat /tmp/sysinfo/board_name)
+trusted_sessions=0
 case "$(uname -m):$board" in
 	x86_64:qemu-standard-pc-q35-ich9-2009) ;;
 	aarch64:qemu-qemu-virtual-machine)
 		[ "$installed" = 1 ] || exit 2
 		grep -qx "DISTRIB_TARGET='armsr/armv8'" /etc/openwrt_release
 		grep -qx "DISTRIB_ARCH='aarch64_generic'" /etc/openwrt_release
+		trusted_sessions=1
 		;;
 	*) exit 2 ;;
 esac
@@ -85,7 +87,16 @@ remove_mount() {
 	esac
 }
 pid_start() { awk -v name="($2)" '$2==name { print $22 }' "/proc/$1/stat"; }
-ticks() { awk '{ printf "%d", $1*100 }' /proc/uptime; }
+ticks() {
+	awk '
+		NR == 1 && NF == 2 && $1 ~ /^[0-9]+\.[0-9][0-9]$/ {
+			split($1, uptime, ".")
+			printf "%.0f", uptime[1] * 100 + uptime[2]
+			valid = 1
+		}
+		END { exit !valid }
+	' "${1:-/proc/uptime}"
+}
 prior=$(hashes)
 original_methods=$(signatures)
 [ "$(printf '%s\n' "$original_methods" | wc -l)" -eq 6 ]
@@ -166,22 +177,32 @@ if [ "$release" = 24.10.8 ]; then
 	uci set "system.@system[0].log_file=$work/absent.log"
 	uci commit system
 fi
-password=$(cat /proc/sys/kernel/random/uuid)
-hash=$(uhttpd -m "$password")
-section=$(uci add rpcd login)
-uci set "rpcd.$section.username=fw1502-legacy"
-uci set "rpcd.$section.password=$hash"
-uci add_list "rpcd.$section.read=luci-base"
-uci add_list "rpcd.$section.read=luci-app-fwlive"
-uci add_list "rpcd.$section.read=luci-mod-status-logs"
-uci commit rpcd
-/etc/init.d/rpcd restart
-sleep 2
+if [ "$trusted_sessions" = 1 ]; then
+	# shellcheck source=package/arm64-sessions.sh
+	. ./arm64-sessions.sh
+else
+	password=$(cat /proc/sys/kernel/random/uuid)
+	hash=$(uhttpd -m "$password")
+	section=$(uci add rpcd login)
+	uci set "rpcd.$section.username=fw1502-legacy"
+	uci set "rpcd.$section.password=$hash"
+	uci add_list "rpcd.$section.read=luci-base"
+	uci add_list "rpcd.$section.read=luci-app-fwlive"
+	uci add_list "rpcd.$section.read=luci-mod-status-logs"
+	uci commit rpcd
+	/etc/init.d/rpcd restart
+	sleep 2
+fi
 request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$@" >"$work/request"
 }
 fetch() { uclient-fetch -T 9 -q -O - --post-file="$work/request" http://127.0.0.1/ubus; }
 login() {
+	if [ "$trusted_sessions" = 1 ]; then
+		trusted_login || return 1
+		request "$sid" fwlive poll '{"addresses":["50"]}'
+		return
+	fi
 	request 00000000000000000000000000000000 session login "{\"username\":\"fw1502-legacy\",\"password\":\"$password\"}"
 	sid=$(fetch | jsonfilter -e '@.result[1].ubus_rpc_session')
 	case "$sid" in *[!0-9a-f]*|'') return 1 ;; esac
@@ -222,7 +243,6 @@ proc_fields() {
 }
 proc_pid_start() { proc_fields "$1" | awk 'NF >= 20 { print $20 }'; }
 proc_ppid() { proc_fields "$1" | awk 'NF >= 20 { print $2 }'; }
-proc_state() { proc_fields "$1" | awk 'NF >= 20 { print $1 }'; }
 same_pid() { [ -n "$2" ] && [ "$(proc_pid_start "$1")" = "$2" ]; }
 cmdline() { tr '\000' '\n' <"/proc/$1/cmdline" 2>/dev/null; }
 
@@ -309,10 +329,23 @@ find_chain() {
 }
 
 chain_alive() {
-	same_pid "$daemon" "$daemon_start" && same_pid "$worker" "$worker_start" &&
-		same_pid "$collector" "$collector_start" && same_pid "$leaf" "$leaf_start" &&
-		[ "$(proc_ppid "$worker")" = "$daemon" ] && [ "$(proc_ppid "$collector")" = "$worker" ] &&
-		[ "$(proc_ppid "$leaf")" = "$collector" ]
+	# Check all four identity records in one process, before the file hold expires.
+	awk -v ids="$daemon $worker $collector $leaf" \
+		-v starts="$daemon_start $worker_start $collector_start $leaf_start" -v state="${1:-}" '
+		BEGIN {
+			split(ids, pid, " ")
+			split(starts, start, " ")
+			for (i = 1; i <= 4; i++) {
+				path = "/proc/" pid[i] "/stat"
+				if ((getline record < path) != 1) exit 1
+				close(path)
+				sub(/^.*\) /, "", record)
+				if (split(record, field, " ") < 20 || field[20] != start[i]) exit 1
+				if (i > 1 && field[2] != pid[i - 1]) exit 1
+			}
+			if (state != "" && field[1] != state) exit 1
+		}
+	'
 }
 chain_gone() {
 	! same_pid "$daemon" "$daemon_start" && [ -z "$(pidof rpcd || :)" ] &&
@@ -324,23 +357,37 @@ stop_guarded_request() {
 	[ "$(readlink "/proc/$daemon/exe")" = "$rpcd_exe" ]
 	daemon_start=$(proc_pid_start "$daemon")
 	[ -n "$daemon_start" ]
+	local ready_limit=80 launch_limit=120 source_started file_age collector_age
+	# TCG can delay HTTP dispatch. Use tighter per-source checks below.
+	if [ "$trusted_sessions" = 1 ]; then
+		ready_limit=250
+		launch_limit=350
+	fi
 	launch=$(ticks)
 	fetch >"$work/interrupted" 2>/dev/null &
 	client=$!
 	until find_chain; do
-		[ "$(( $(ticks) - launch ))" -lt 80 ]
+		if [ "$(( $(ticks) - launch ))" -ge "$ready_limit" ]; then
+				echo "Timed out waiting for exact $kind chain or source readiness" >&2
+				return 1
+		fi
 		ucode -e 'sleep(10)'
 	done
-	chain_alive
 	if [ "$kind" = live ]; then
+		chain_alive
 		[ "$(log_state)" = T ]
 	else
-		until [ -f "$candidate/file-ready" ]; do
-			[ "$(( $(ticks) - launch ))" -lt 80 ]
+		until [ -s "$candidate/file-ready" ]; do
+			if [ "$(( $(ticks) - launch ))" -ge "$ready_limit" ]; then
+				echo "Timed out waiting for exact $kind chain or source readiness" >&2
+				return 1
+			fi
 			ucode -e 'sleep(10)'
 		done
-		chain_alive
-		[ "$(proc_state "$leaf")" = S ]
+		chain_alive S
+		if [ "$trusted_sessions" = 1 ]; then
+			source_started=$(ticks "$candidate/file-ready")
+		fi
 	fi
 	printf 'PASS %s %s exact rpcd=%s:%s owner=%s:%s collector=%s:%s source=%s:%s\n' \
 		"$release" "$kind" "$daemon" "$daemon_start" "$worker" "$worker_start" \
@@ -352,7 +399,22 @@ stop_guarded_request() {
 		ucode -e 'sleep(10)'
 	done
 	gone=$(ticks)
-	[ "$((gone - launch))" -lt 120 ]
+	if [ "$((gone - launch))" -ge "$launch_limit" ]; then
+		echo "Guarded $kind chain passed its fixture cutoff at $((gone - launch)) cs" >&2
+		return 1
+	fi
+	if [ "$trusted_sessions" = 1 ] && [ "$kind" = file ]; then
+		file_age=$((gone - source_started))
+		# Linux reports proc starttime in 100 Hz user ticks on this target.
+		collector_age=$((gone - collector_start))
+		# Leave a full tick of margin for the centisecond sampling resolution.
+		[ "$file_age" -ge 0 ] && [ "$file_age" -lt 149 ] &&
+			[ "$collector_age" -ge 0 ] && [ "$collector_age" -lt 199 ] || {
+				echo "Insufficient margin before file hold or collector expiry ($file_age cs / $collector_age cs)" >&2
+				return 1
+			}
+		echo "PASS file chain gone $file_age cs into the 150 cs hold, $collector_age cs after collector start"
+	fi
 	if [ "$kind" = live ]; then [ "$(log_state)" = T ]; fi
 	printf 'PASS %s %s original guarded chain gone in %s cs after stock rpcd stop, %s cs after launch\n' \
 		"$release" "$kind" "$((gone - stop))" "$((gone - launch))"
@@ -368,8 +430,18 @@ stop_guarded_request() {
 }
 new_owner() {
 	/etc/init.d/rpcd start
-	sleep 1
-	[ "$(signatures)" = "$original_methods" ]
+	if [ "$trusted_sessions" = 1 ]; then
+		local ready_started
+		ready_started=$(ticks)
+		until [ "$(signatures)" = "$original_methods" ] &&
+			ubus -v list session | grep -q '"create"'; do
+			[ "$(( $(ticks) - ready_started ))" -lt 1000 ] || return 1
+			sleep 1
+		done
+	else
+		sleep 1
+		[ "$(signatures)" = "$original_methods" ]
+	fi
 	! same_pid "$daemon" "$daemon_start" || exit 1
 	previous_sid=$sid
 	login
@@ -415,9 +487,14 @@ if [ "$release" = 24.10.8 ]; then
 	# Hold the fixed file child before normal reading. Retain the real regular
 	# source and installed worker code, with only the fixture wait prepended.
 	{
-		printf '%s\n' 'import { writefile } from "fs";' \
-			'assert(writefile("/tmp/fw1502-legacy-owner/file-ready", "ready"));' \
-			'sleep(1500);'
+		if [ "$trusted_sessions" = 1 ]; then
+			printf '%s\n' 'import { readfile, writefile } from "fs";' \
+				'assert(writefile("/tmp/fw1502-legacy-owner/file-ready", readfile("/proc/uptime")));'
+		else
+			printf '%s\n' 'import { writefile } from "fs";' \
+				'assert(writefile("/tmp/fw1502-legacy-owner/file-ready", "ready"));'
+		fi
+		printf '%s\n' 'sleep(1500);'
 		cat "$file_worker"
 	} >"$candidate/held-file.uc"
 	file_id=$(identity "$candidate/held-file.uc")
