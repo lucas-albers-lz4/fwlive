@@ -27,6 +27,7 @@ trap 'exit 1' HUP INT TERM
 original=$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)
 reset_fixture() {
 	rm -f "$work/generation" "$work/baseline" "$work/reload-intent" "$work/reloads" "$work/interrupted"
+	rm -f "$work/stage-ready"
 	rm -rf "$work/config" "$work/delta" "$work/overrides" "$work/writer"
 	mkdir "$work/config" "$work/delta" "$work/overrides" "$work/writer"
 	: > "$work/lock"
@@ -67,6 +68,14 @@ assert_clean() {
 	[ ! -s "$work/writer/firewall" ]
 	[ ! -s "$work/delta/firewall" ]
 }
+stop_worker() {
+	kill "$worker"
+	status=0
+	wait "$worker" || status=$?
+	worker=
+	[ "$status" = 143 ]
+	[ ! -s "$work/interrupted" ]
+}
 interrupt() {
 	action=$1
 	expected_mask=$2
@@ -83,12 +92,7 @@ interrupt() {
 	[ "$(mask)" = "$expected_mask" ]
 	[ -s "$work/baseline" ]
 	[ -s "$work/reload-intent" ]
-	kill "$worker"
-	status=0
-	wait "$worker" || status=$?
-	worker=
-	[ "$status" = 143 ]
-	[ ! -s "$work/interrupted" ]
+	stop_worker
 	assert_clean
 }
 
@@ -159,6 +163,43 @@ for action in enable disable; do
 	[ "$(reload_count)" -eq "$reloads" ]
 	assert_clean
 	printf 'PASS interrupted %s preserves a pending CLI edit and a later operator mask\n' "$action"
+done
+
+for stage in owned ambiguous; do
+	reset_fixture
+	ucode -S -- ./test-lifecycle.uc "$work" enable hold-stage >"$work/interrupted" &
+	worker=$!
+	attempt=0
+	until [ -f "$work/stage-ready" ]; do
+		[ "$attempt" -lt 50 ] || exit 1
+		kill -0 "$worker"
+		ucode -e 'sleep(100)'
+		attempt=$((attempt + 1))
+	done
+	[ -s "$work/writer/firewall" ]
+	[ -s "$work/reload-intent" ]
+	[ "$(mask)" = 002 ]
+	[ "$(reload_count)" -eq 0 ]
+	stop_worker
+
+	if [ "$stage" = owned ]; then
+		reply=$(invoke enable ok)
+		assert_changed "$reply" true
+		[ "$(mask)" = 3 ]
+		[ "$(reload_count)" -eq 1 ]
+		[ ! -e "$work/reload-intent" ]
+		assert_clean
+		echo 'PASS retry discarded only its interrupted stage and then committed once'
+	else
+		/sbin/uci -c "$work/config" -C "$work/overrides" -t "$work/writer" set 'firewall.@zone[0].input=DROP'
+		staged=$(sha256sum "$work/writer/firewall" "$work/config/firewall")
+		reply=$(invoke enable ok)
+		assert_error "$reply" writer_not_empty
+		[ "$staged" = "$(sha256sum "$work/writer/firewall" "$work/config/firewall")" ]
+		[ "$(mask)" = 002 ]
+		[ "$(reload_count)" -eq 0 ]
+		echo 'PASS retry preserved an ambiguous private stage and left UCI unchanged'
+	fi
 done
 [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)" ]
 echo 'PASS stock guest configuration hashes unchanged'

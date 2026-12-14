@@ -116,9 +116,17 @@ function configBytes(dir) {
 	return raw;
 }
 
+function ownedDelta(dir, staged, id, target) {
+	const remove = target === '';
+	const delta = remove ? ['remove', id, 'log'] : ['set', id, 'log', target];
+	const bytes = remove ? sprintf('-firewall.%s.log\n', id) : sprintf("firewall.%s.log='%s'\n", id, target);
+	return sprintf('%J', staged.changes('firewall')) === sprintf('%J', { firewall: [delta] }) &&
+	       readfile(dir + '/writer/firewall', 128) === bytes;
+}
+
 // No cursor escapes this synchronous transaction. Lifecycle callers
 // re-read the fixture under the lock after an unlocked reload.
-export function inspectFixture(dir) {
+export function inspectFixture(dir, recovery) {
 	const observer = load(dir, '/delta');
 	if (pending(dir, observer))
 		return { error: 'firewall_changes_pending' };
@@ -126,10 +134,18 @@ export function inspectFixture(dir) {
 	if (!zone)
 		return { error: 'unsupported_fixture' };
 	const original = configBytes(dir);
-	const writer = load(dir, '/writer');
+	let writer = load(dir, '/writer');
 	const initial = writer.changes('firewall');
-	if (lstat(dir + '/writer/firewall')?.size || type(initial) != 'object' || length(keys(initial)))
-		return { error: 'writer_not_empty' };
+	if (lstat(dir + '/writer/firewall')?.size || type(initial) != 'object' || length(keys(initial))) {
+		// Only the transaction owner supplies an intent from the current
+		// generation while holding the lock.
+		if (!recovery || recovery.identity !== zone.identity || recovery.previous === recovery.target ||
+		    (zone.raw !== recovery.previous && zone.raw !== recovery.target) ||
+		    !ownedDelta(dir, writer, zone.id, recovery.target))
+			return { error: 'writer_not_empty' };
+		assert(writer.revert('firewall') && !lstat(dir + '/writer/firewall')?.size, 'discard failed');
+		writer = load(dir, '/writer');
+	}
 	if (!matches(writer, zone.identity, zone.raw))
 		return { error: 'wan_zone_identity_changed' };
 	return { previous: zone.raw, identity: zone.identity, binding: zone.binding, id: zone.id, original, writer };
@@ -151,11 +167,7 @@ function stage(dir, view, target, afterStage) {
 	// Check the actual saved delta, not the writer's cached view. Never
 	// revert or commit an ambiguous delta, even in the private savedir.
 	const staged = load(dir, '/writer');
-	const delta = remove ? ['remove', id, 'log'] : ['set', id, 'log', target];
-	const expected = { firewall: [delta] };
-	const bytes = remove ? sprintf('-firewall.%s.log\n', id) : sprintf("firewall.%s.log='%s'\n", id, target);
-	if (sprintf('%J', staged.changes('firewall')) !== sprintf('%J', expected) ||
-	    readfile(dir + '/writer/firewall', 128) !== bytes)
+	if (!ownedDelta(dir, staged, id, target))
 		return { error: 'unexpected_writer_delta' };
 
 	const fresh = load(dir, '/delta');
@@ -188,11 +200,11 @@ export function toggleFixture(dir, enable, afterStage) {
 };
 
 // Restore and rollback need the exact old spelling, including absence.
-export function writeFixture(dir, expected, target, identity) {
+export function writeFixture(dir, expected, target, identity, afterStage) {
 	const view = inspectFixture(dir);
 	if (view.error)
 		return view;
 	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
-	return stage(dir, view, target, null);
+	return stage(dir, view, target, afterStage);
 };

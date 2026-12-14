@@ -324,3 +324,25 @@ qualification.
 
 The replay image SHA-256 was `0afc84734a12d71104924f317ea9e8d4bec56a66c53579640ebd16996442a8f3`.
 The serial transcript SHA-256 was `2891e656fc9d1a9456dd16b6f815af9e9206057ac9c553abf1ff7240d5e751e3`.
+
+## Recover after saving the private UCI delta
+
+The transaction can reclaim an interrupted change after the private UCI
+save and before commit. Under the logging lock it compares the current
+generation and zone with the intent, then compares the native parsed
+delta and its bytes with the single intended log change. It discards only
+the proven private delta. The next operation re-reads committed UCI and
+stages a fresh change. Compensation records its own intent before saving.
+
+A networkless 25.12.5 Q35 guest terminated Enable at the saved-delta
+barrier. The first attempt committed nothing. Retry discarded its old
+stage, committed one change and ran one reload callback. A separate lane
+added another option to the private savedir after interruption. Retry
+returned `writer_not_empty` and preserved both the shared committed
+configuration and the private staged bytes. The guest verified unchanged
+stock configuration and powered down. This covers an interruption at a
+completed save. Partial libuci writes and public package integration
+remain open.
+
+Fixture image SHA-256 `1b3b6f0e294185ced5d5040bc84b61ff0b789b19aa48a3bf16df6a9c7f3f7e03`.
+Serial transcript SHA-256 `a9b1460c8f5c5295a8df95f2e566dc950cc46c15b9608c032171795385dcd6c6`.
