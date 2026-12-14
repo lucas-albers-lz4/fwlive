@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 cd /builder
+# shellcheck source-path=SCRIPTDIR
+. /source/experiments/ucode-rpcd-poll/package/sdk-target.sh
+lab_sdk_target "${FWLIVE_LAB_APK_TARGET:-x86-64}"
 cp -an /cached/build_dir/. build_dir/
 cp -an /cached/staging_dir/. staging_dir/
 # The SDK image can retain host compiler links to its original build path.
@@ -14,8 +17,18 @@ for compiler in gcc g++; do
 	fi
 done
 cp /cached/.config .
-for expected in CONFIG_TARGET_x86=y CONFIG_TARGET_x86_64=y CONFIG_USE_APK=y; do
-	grep -qx "$expected" .config
+lab_sdk_check_config
+export STAGING_DIR="$PWD/staging_dir"
+lab_sdk_compiler
+# SDK caches may contain links to absent host ccache wrappers.
+for compiler in gcc g++; do
+	sdk_compiler="staging_dir/host/bin/$compiler"
+	if [ -L "$sdk_compiler" ] && [ ! -e "$sdk_compiler" ]; then
+		host_compiler=$(command -v "$compiler")
+		[ -x "$host_compiler" ]
+		ln -sfn "$host_compiler" "$sdk_compiler"
+	fi
+	[ -x "$sdk_compiler" ]
 done
 # shellcheck disable=SC2016 # Check the literal SDK make expression.
 grep -Fxq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.5)' include/version.mk
@@ -38,6 +51,7 @@ if [ -n "${FWLIVE_TRIAL_APP_RELEASE:-}${FWLIVE_TRIAL_RUNTIME_RELEASE:-}" ]; then
 	trial_release package/fwlive-poll-runtime/Makefile "${FWLIVE_TRIAL_RUNTIME_RELEASE:-}"
 fi
 make defconfig > /out/defconfig.log 2>&1
+lab_sdk_check_config
 make package/fwlive-poll-runtime/compile V=s > /out/runtime.log 2>&1
 make package/luci-app-fwlive/compile V=s > /out/app.log 2>&1
 for name in fwlive-poll-runtime luci-app-fwlive; do
@@ -53,12 +67,15 @@ tmp="$runtime.metadata.$$"
 [ ! -e "$tmp" ] && [ ! -L "$tmp" ]
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
+# shellcheck disable=SC2154 # lab_arch is supplied by sdk-target.sh.
 /builder/staging_dir/host/bin/fakeroot \
 	-l /builder/staging_dir/host/lib/libfakeroot.so \
 	-f /builder/staging_dir/host/bin/faked \
 	python3 /source/scripts/lib/repack-poll-runtime.py \
-	/builder/staging_dir/host/bin/apk "$app" "$runtime" x86_64 "$tmp"
+	/builder/staging_dir/host/bin/apk "$app" "$runtime" "$lab_arch" "$tmp"
 mv -f "$tmp" "$runtime"
 trap - EXIT HUP INT TERM
 staging_dir/host/bin/apk adbdump "$runtime" > /out/fwlive-poll-runtime.adb.txt
+grep -Eq "^[[:space:]]+arch: $lab_arch([[:space:]]|$)" /out/fwlive-poll-runtime.adb.txt
+grep -Eq "^[[:space:]]+arch: noarch([[:space:]]|$)" /out/luci-app-fwlive.adb.txt
 sha256sum /out/*.apk
