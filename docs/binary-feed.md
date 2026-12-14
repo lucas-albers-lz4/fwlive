@@ -55,12 +55,24 @@ RSA key pair for staging.
 
 The stager verifies the signed index and requires one noarch app,
 all three translations, and matching runtime revisions for
-`x86_64` and `aarch64_generic`. It checks the exact conditional
+`x86_64` and `aarch64_generic`. It reads the app and runtime
+`PKG_VERSION` and `PKG_RELEASE` from the checked-out recipes and
+requires both full APK revisions in the index. It checks the exact conditional
 dependency against the indexed app version, rejects a hard app dependency
 on the companion, and verifies each archive's name, version, architecture,
 and digest against its index entry. The optional staging command does not
 publish or alter release assets. The default publisher still stages the
 ordinary noarch APK feed.
+
+An isolated trial can set the two release numbers explicitly.
+
+```sh
+./scripts/stage-optional-apk-feed.sh --trial-revisions 1603 1 \
+  "$trial_build_root" "$new_output" "$test_private_key" "$test_public_key"
+```
+
+The trial option still uses the checked-out base versions and checks
+the exact runtime conditions against the trial app revision.
 
 Run `bash tests/feed-apk-signed-matrix.test.sh` with the pinned SDK
 image cached locally to replay upgrade and rollback with test-signed
