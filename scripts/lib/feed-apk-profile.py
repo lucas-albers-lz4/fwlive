@@ -13,7 +13,7 @@ ARCHES = ("x86_64", "aarch64_generic")
 ARCHIVE_SPEC = "${name}-${version}-${arch}.apk"
 
 
-def index_metadata(data):
+def index_metadata(data, app_version, runtime_version):
     if not isinstance(data, dict) or not isinstance(data.get("packages"), list):
         raise ValueError("expected an APK index package list")
     if data.get("pkgname-spec") != ARCHIVE_SPEC:
@@ -37,21 +37,23 @@ def index_metadata(data):
         entries[key] = pkg
     if set(entries) != expected:
         raise ValueError("incomplete optional package set")
-    app_version = entries[(APP, "noarch")]["version"]
-    runtime_versions = set()
+    indexed_app = entries[(APP, "noarch")]["version"]
+    if indexed_app != app_version:
+        raise ValueError(f"app revision {indexed_app} does not match expected {app_version}")
     for arch in ARCHES:
         runtime = entries[(RUNTIME, arch)]
+        if runtime["version"] != runtime_version:
+            raise ValueError(
+                f"runtime revision {runtime['version']} does not match expected {runtime_version} for {arch}"
+            )
         triggers = runtime.get("install-if")
         if not isinstance(triggers, list) or sorted(triggers) != ["libc", f"{APP}={app_version}"]:
             raise ValueError(f"runtime install-if does not match the noarch app and libc for {arch}")
-        runtime_versions.add(runtime["version"])
-    if len(runtime_versions) != 1:
-        raise ValueError("runtime architectures must share an APK revision")
     return entries
 
 
-def validate(directory, metadata):
-    entries = index_metadata(json.load(sys.stdin))
+def validate(directory, metadata, app_version, runtime_version):
+    entries = index_metadata(json.load(sys.stdin), app_version, runtime_version)
     expected = {
         f"{name}-{pkg['version']}-{arch}.apk": pkg
         for (name, arch), pkg in entries.items()
@@ -79,9 +81,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("metadata", type=Path)
+    parser.add_argument("app_version")
+    parser.add_argument("runtime_version")
     args = parser.parse_args()
     try:
-        validate(args.directory, args.metadata)
+        validate(args.directory, args.metadata, args.app_version, args.runtime_version)
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
         sys.exit(f"feed APK profile: {exc}")
 

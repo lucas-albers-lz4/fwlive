@@ -33,6 +33,21 @@ feed_publish_apk_recipe_profile() {
 	printf '%s\n' optional-install-if-v1
 }
 
+# Read literal recipe fields. The optional override replaces only the release
+# number for a local trial and cannot change the checked-out package version.
+feed_publish_apk_recipe_version() {
+	local recipe="$1" trial_release="${2:-}" version release
+	version="$(sed -n 's/^PKG_VERSION:=//p' "$recipe")" || return 1
+	release="$(sed -n 's/^PKG_RELEASE:=//p' "$recipe")" || return 1
+	if [[ ! "$version" =~ ^[0-9][a-zA-Z0-9._+~-]*$ ||
+		! "$release" =~ ^[1-9][0-9]*$ ||
+		( -n "$trial_release" && ! "$trial_release" =~ ^[1-9][0-9]*$ ) ]]; then
+		echo "Invalid APK recipe version or trial release: $recipe" >&2
+		return 1
+	fi
+	printf '%s-r%s\n' "$version" "${trial_release:-$release}"
+}
+
 # Keep a single leading separator even when pwd preserves a // spelling.
 feed_publish_physical_dir() {
 	local physical
