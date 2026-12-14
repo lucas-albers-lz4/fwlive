@@ -69,9 +69,38 @@ while [ ! -e "$fixture/applied.stop" ]; do
 		printf 'control:removed-canary\n' >>"$fixture/applied.events"
 		continue
 	fi
-	if [ ! -f "$fixture/apply.request" ]; then ucode -e 'sleep(50)'; continue; fi
-	request=$(cat "$fixture/apply.request")
-	rm "$fixture/apply.request"
+	request_file=''
+	response_file=''
+	if [ -f "$fixture/apply.request" ]; then
+		request_file=$fixture/apply.request
+		response_file=$fixture/apply.response
+	else
+		for slot in "$fixture"/apply.??????; do
+			[ -d "$slot" ] && [ ! -L "$slot" ] || continue
+			[ -f "$slot/request" ] && [ ! -L "$slot/request" ] || continue
+			request_file=$slot/request
+			response_file=$slot/response
+			break
+		done
+	fi
+	if [ -z "$request_file" ]; then ucode -e 'sleep(50)'; continue; fi
+	request=$(cat "$request_file")
+	rm "$request_file"
+	# The single-flight overlap test pauses this one request after the
+	# writer has committed and released its lock, before fw4 validation.
+	if [ "$request" = apply:enable ] && [ -f "$fixture/applied.hold-next" ]; then
+		rm "$fixture/applied.hold-next"
+		: >"$fixture/applied.in-validation"
+		resumed=0
+		attempt=0
+		while [ "$attempt" -lt 200 ]; do
+			if [ -f "$fixture/applied.resume" ]; then resumed=1; break; fi
+			ucode -e 'sleep(50)'
+			attempt=$((attempt + 1))
+		done
+		[ "$resumed" = 1 ] || exit 1
+		rm "$fixture/applied.resume"
+	fi
 	case "$request" in
 		apply:enable|verify:enable) expected=1; mask=3 ;;
 		apply:disable|verify:disable|apply:restore|verify:restore) expected=0; mask=2 ;;
@@ -97,6 +126,6 @@ while [ ! -e "$fixture/applied.stop" ]; do
 		} >>"$fixture/applied.evidence"
 	fi
 	printf '%s:%s:mask=%s:log=%s\n' "$result" "$request" "$actual" "$expected" >>"$fixture/applied.events"
-	printf '%s:%s\n' "$result" "$request" >"$fixture/apply.response.new"
-	mv "$fixture/apply.response.new" "$fixture/apply.response"
+	printf '%s:%s\n' "$result" "$request" >"$response_file.new"
+	mv "$response_file.new" "$response_file"
 done
