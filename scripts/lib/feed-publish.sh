@@ -924,8 +924,8 @@ feed_publish_write_manifest() {
 					target=x86-64
 					[[ "$arch" != aarch64_generic ]] || target=armsr-armv8
 					target_image="ghcr.io/openwrt/sdk:$(sdk_matrix_image_tag "$target" "$ver")"
-					target_digest="$(sdk_matrix_read_digest_cache "$target" "$ver")" || {
-						echo "Missing build SDK digest for $target $ver runtime" >&2
+					target_digest="$(sdk_matrix_read_release_digest "$target" "$ver")" || {
+						echo "Missing or invalid build SDK digest for $target $ver runtime" >&2
 						return 1
 					}
 					artifacts_json+=', "arch": "'"$arch"'", "sdk_image": "'"$target_image"'", "sdk_digest": "'"$target_digest"'"'

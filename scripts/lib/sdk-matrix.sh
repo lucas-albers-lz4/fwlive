@@ -214,6 +214,17 @@ sdk_matrix_read_digest_cache() {
 	printf '%s' "$digest"
 }
 
+# Optional release outputs require the actual SDK build receipt. Unlike the
+# historical digest lookup, this never falls back to a mutable image tag.
+sdk_matrix_read_release_digest() {
+	local cache digest
+	cache="$(sdk_matrix_digest_cache_path "$1" "$2")" || return 1
+	[[ -f "$cache" && ! -L "$cache" ]] || return 1
+	digest="$(cat -- "$cache")" || return 1
+	[[ "$digest" =~ ^ghcr\.io/openwrt/sdk@sha256:[0-9a-f]{64}$ ]] || return 1
+	printf '%s\n' "$digest"
+}
+
 # Prefer a pin file from sdk_matrix_pull_and_pin so write_manifest does not
 # re-pull a possibly moved tag. No-arg form uses the already-resolved cell.
 sdk_matrix_image_digest() {

@@ -241,6 +241,23 @@ else:
     raise AssertionError("release asset guard accepted a published release with the ARM runtime missing")
 PYTEST
 echo 'PASS optional publisher records and stages the complete signed APK set'
+(
+	# shellcheck source=../scripts/lib/feed-publish.sh
+	source "$checkout/scripts/lib/feed-publish.sh"
+	cp -r "$signed_stage" "$work/invalid-receipt-stage"
+	receipt="$work/pins/armsr-armv8_$label"
+	for invalid_digest in "" "${arm_digest/ghcr.io/example.invalid}" "${arm_digest/ghcr.io/ghcr .io}"; do
+		printf '%s\n' "$invalid_digest" >"$receipt"
+		if feed_publish_write_manifest "$work/invalid-receipt-stage" v0.1.61 "${app_version%-r*}" >"$work/invalid-receipt.log" 2>&1; then
+			echo "Optional publisher unexpectedly accepted an invalid ARM SDK receipt" >&2
+			exit 1
+		fi
+		grep -Fq 'Missing or invalid build SDK digest for armsr-armv8 25.12 runtime' "$work/invalid-receipt.log"
+	done
+	printf '%s\n' "$arm_digest" >"$receipt"
+)
+echo 'PASS optional publisher rejects empty, wrong-repository and malformed ARM SDK receipts'
+
 
 # With an older checkout's absent marker the ordinary path still works even
 # if the optional entry point and validator are absent.
