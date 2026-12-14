@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Fixed private-only entry; never dispatches to a system firewall path.
+set -eu
+[ "$(id -u)" = 0 ]
+[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
+fixture=/tmp/fw1505.LAB00001
+umask 077
+ucode -S -e '
+	import { lstat } from "fs";
+	const dir = lstat(ARGV[0]);
+	assert(dir?.type == "directory" && dir.uid == 0 && dir.mode == 0700);
+	for (let name in ["mode", "hook.calls"]) {
+		const f = lstat(ARGV[0] + "/" + name);
+		if (!f && name == "hook.calls") continue;
+		assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0077));
+	}
+' "$fixture"
+[ -d "$fixture" ] && [ ! -L "$fixture" ] || exit 1
+[ -f "$fixture/mode" ] && [ ! -L "$fixture/mode" ] || exit 1
+mode=$(cat "$fixture/mode")
+case "$mode" in applied|fail) ;; *) exit 1 ;; esac
+if [ -e "$fixture/hook.calls" ] || [ -L "$fixture/hook.calls" ]; then
+	[ -f "$fixture/hook.calls" ] && [ ! -L "$fixture/hook.calls" ] || exit 1
+fi
+printf 'restore\n' >>"$fixture/hook.calls"
+exec /usr/bin/ucode -S -- /tmp/fw1505-hook-lab/installed-fixture.uc "$fixture" restore "$mode"
