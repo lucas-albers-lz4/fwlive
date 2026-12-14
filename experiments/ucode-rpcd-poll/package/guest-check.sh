@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck shell=dash
 # SPDX-License-Identifier: Apache-2.0
 # Install and remove only the private candidate in the disposable guest.
 set -eu
@@ -64,11 +65,26 @@ work=$(mktemp -d /tmp/fw1502-package.XXXXXX)
 candidate_attempted=0
 baseline_restored=0
 
+admission_slots_idle() {
+	local slot
+	for slot in "$owner/slot-one" "$owner/slot-two"; do
+		if [ ! -e "$slot" ] && [ ! -L "$slot" ]; then continue; fi
+		[ -f "$slot" ] && [ ! -L "$slot" ] || return 1
+		( exec 9<"$slot"; flock -n -x 9 ) || return 1
+	done
+}
 restore_baseline() {
+	local attempt
 	# Drain owners before replacing any package-owned admission inodes.
 	if [ "$release" -eq 1503 ]; then
 		if pidof rpcd >/dev/null; then /etc/init.d/rpcd stop || return 1; fi
 		[ -z "$(pidof rpcd || :)" ] || return 1
+		# shellcheck disable=SC2034 # Count bounded retries.
+		for attempt in 1 2 3 4 5 6 7 8 9 10; do
+			if admission_slots_idle; then break; fi
+			ucode -e 'sleep(100)' || return 1
+		done
+		admission_slots_idle || return 1
 	fi
 	apk --no-network --repositories-file /dev/null add --allow-untrusted --force-reinstall "$baseline" || return 1
 	/etc/init.d/rpcd restart || return 1

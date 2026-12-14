@@ -7,11 +7,12 @@ shell owner moves under `/usr/libexec/fwlive-poll-lab`, along with the guarded
 collector and serialized reply budget module. The staged directory, companion
 and guard use mode `0700`. The two ucode files use `0600`.
 
-The lab stage copies the shipped package before applying three substitutions
+The lab stage copies the shipped package before applying four substitutions
 to the shell owner: the installed helper directory, the fixed path to the
-existing status worker, and the authorized current-target `log.read` source
-invocation. The guard and collector take their validated code from the
-existing owner-overlay lab, with only the executable and script paths
+existing status worker, the authorized current-target `log.read` source
+invocation, and the admission call after the same-session grants. The guard
+and collector take their validated code from the existing owner-overlay lab,
+with only the executable and script paths
 substituted. The capture limit, read and publication deadlines, and parent
 checks follow those sources. The package copy keeps the stock ACL, stock WAN
 writer and package hooks, six method signatures, and stock package
@@ -47,10 +48,10 @@ experiments/ucode-rpcd-poll/package/build.sh --disposable-qemu \
 Use `package.adb.txt` and the checksum to verify the exact version,
 architecture, package file modes and artifact before use. The unsigned APK
 is for a network-isolated disposable Q35 overlay. Record the original
-published package and installed stock ACL, signatures, and `logging_status`
+baseline APK and installed stock ACL, signatures, and `logging_status`
 reply before installing the local candidate. Compare them after a stock rpcd
 restart, exercise the existing HTTP role fixture, and repeat after returning
-to the published package. Keep the Q35 overlay disposable.
+to the baseline package.
 
 Stage the regular [poll guest bundle](../README.md#installed-poll-owner-loss-check-1502)
 in `/tmp/fw1502` on a fresh guest with the stock 0.1.61-r2 APK installed.
@@ -60,7 +61,7 @@ the bundle directory run:
 ```sh
 sh /path/to/guest-check.sh --disposable-qemu \
   /path/to/luci-app-fwlive-0.1.61-r2.apk \
-  /path/to/luci-app-fwlive-0.1.61-r1502.apk
+  /path/to/luci-app-fwlive-0.1.61-r1503.apk
 ```
 
 The runner installs the candidate, verifies its root-only file modes, runs
@@ -75,8 +76,23 @@ slots, times the third poll's `poll_busy` reply and checks app-only denial
 and adaptive state under load. It releases the ordinary local fixture
 hold, checks that the same inodes are available, and retries through the
 same session. A second pair exercises cleanup through a stock rpcd stop,
-with recovery through a fresh session. The downgrade stops rpcd before
-replacing/removing the package-owned lock inodes. This is a disposable
-candidate install from the stock package followed by rollback. Upgrade
+with recovery through a fresh session. The downgrade stops rpcd and checks
+that the slots are free before the package-owned lock inodes are removed.
+Upgrade
 between live admission-enabled releases and low-memory production sizing
 remain separate.
+
+### Installed admission observations
+
+The pinned SDK built unsigned `luci-app-fwlive-0.1.61-r1503.apk` with
+SHA-256 `47149d07abf9afc1446163ca4bf799a236a3d19718ecbb77c756f068009edcf6`.
+Disposable networkless Q35 runs used one CPU and independent 128 MiB and
+96 MiB overlays. Each used the stock `0.1.61-r2` baseline and 50-line
+polls. The third HTTP response returned `poll_busy` in 1 centisecond in
+both guests. Both original slot inodes returned and a marker poll through
+the original session succeeded. A second pair released both slots within
+1 centisecond of ordinary rpcd stop while the original logd remained
+paused. Each guest recovered through a fresh session, downgraded to `r2`,
+restored the original executable and configuration checks, and powered
+down with fixture exit zero. These are observations at the guest clock's
+resolution for the controlled fixture.
