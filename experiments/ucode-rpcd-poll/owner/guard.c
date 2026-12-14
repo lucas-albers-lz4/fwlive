@@ -62,6 +62,10 @@ static int guard_parent(pid_t expected)
 
 int main(int argc, char **argv)
 {
+#ifdef FWLIVE_LAB_NATIVE_SOURCE
+	if (argc == 2 && !strcmp(argv[1], "--lab-source-kind"))
+		return puts("native") == EOF ? FAILURE : 0;
+#endif
 	unsigned int expected, value;
 	pid_t parent;
 	if (argc >= 2 && (!strcmp(argv[1], "list") || !strcmp(argv[1], "call"))) {
@@ -93,10 +97,14 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[1], "collector")) {
 			execl("/usr/bin/ucode", "ucode", "-S", COLLECTOR, lines, (char *)NULL);
 		} else {
+#ifdef FWLIVE_LAB_NATIVE_SOURCE
+			execl("/tmp/fw1502/read-log", "read-log", lines, (char *)NULL);
+#else
 			char request[48];
 			if (snprintf(request, sizeof(request), "{\"lines\":%u,\"stream\":false}", value) < 0)
 				return FAILURE;
 			execl("/bin/ubus", "ubus", "-t", "5", "call", "log", "read", request, (char *)NULL);
+#endif
 		}
 		return EXEC_FAILURE;
 	}
