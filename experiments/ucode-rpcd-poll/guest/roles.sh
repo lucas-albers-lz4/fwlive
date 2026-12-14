@@ -126,13 +126,20 @@ cleanup() {
 		fi
 	fi
 	if [ -n "$test_collector_id" ]; then
-		if [ "$(filter_identity "$test_collector")" = "$test_collector_id" ]; then
-			umount "$test_collector" || failed=1
-		else
-			failed=1
-		fi
+		mounts=$(awk -v path="$test_collector" '$5 == path { n++ } END { print n+0 }' /proc/self/mountinfo) || failed=1
+		case "$mounts" in
+			0) ;;
+			1)
+				if [ "$(filter_identity "$test_collector")" = "$test_collector_id" ]; then
+					umount "$test_collector" || failed=1
+				else
+					failed=1
+				fi
+				;;
+			*) failed=1 ;;
+		esac
 	fi
-	rm -f "$work/collector.uc" "$work/oversized-source" "$work/accepted" "$work/rejected"
+	rm -f "$work/collector.uc" "$work/oversized-source" "$work/accepted" "$work/rejected" || failed=1
 	resume_logd || failed=1
 	if [ "$restore_log" = 1 ]; then start_log || failed=1; fi
 	uci revert rpcd || failed=1
@@ -354,9 +361,8 @@ check_packaged_reply_cap() {
 		{ print }
 		END { if (n != 1) exit 1 }
 	' "$test_collector" >"$work/collector.uc"
-	test_bind_id=$(filter_identity "$work/collector.uc")
+	test_collector_id=$(filter_identity "$work/collector.uc")
 	mount -o bind "$work/collector.uc" "$test_collector"
-	test_collector_id=$test_bind_id
 	[ "$(filter_identity "$test_collector")" = "$test_collector_id" ]
 	ucode -S "$test_collector" 50 >"$work/accepted"
 	cmp -s "$work/oversized-source" "$work/accepted"
