@@ -28,6 +28,8 @@ define Package/fwlive-poll-runtime/install
 	$(INSTALL_DATA) ./files/reply-budget.uc $(1)/usr/libexec/fwlive-poll-runtime/
 	$(INSTALL_DATA) ./files/admission.sh $(1)/usr/libexec/fwlive-poll-runtime/
 	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/*.uc $(1)/usr/libexec/fwlive-poll-runtime/admission.sh
+	touch $(1)/usr/libexec/fwlive-poll-runtime/abi-1
+	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/abi-1
 	touch $(1)/usr/libexec/fwlive-poll-runtime/admission-gate $(1)/usr/libexec/fwlive-poll-runtime/slot-one $(1)/usr/libexec/fwlive-poll-runtime/slot-two
 	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/admission-gate $(1)/usr/libexec/fwlive-poll-runtime/slot-one $(1)/usr/libexec/fwlive-poll-runtime/slot-two
 endef

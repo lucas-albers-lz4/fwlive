@@ -4,6 +4,17 @@ set -eu
 root=$1
 src="$root/usr/libexec/rpcd/fwlive"
 mkdir -p "$root/usr/libexec/fwlive-poll"
+# Keep a stock shell path for architectures without the optional runtime.
+awk '
+ /^LIBEXEC_DIR=/ { print "LIBEXEC_DIR=/usr/libexec"; path++; next }
+ /^\tLC_ALL=C exec ucode -S "\$status_dir\/fwlive-logging-status-worker\.uc"$/ {
+  print "\tLC_ALL=C exec ucode -S /usr/libexec/fwlive-logging-status-worker.uc"; status++; next
+ }
+ { print }
+ END { if (path != 1 || status != 1) exit 1 }
+' "$src" >"$root/usr/libexec/fwlive-poll/fwlive-stock.sh"
+chmod 0700 "$root/usr/libexec/fwlive-poll/fwlive-stock.sh"
+sh -n "$root/usr/libexec/fwlive-poll/fwlive-stock.sh"
 awk '
  /^LIBEXEC_DIR=/ { print "LIBEXEC_DIR=/usr/libexec"; path++; next }
  /^\tLC_ALL=C exec ucode -S "\$status_dir\/fwlive-logging-status-worker\.uc"$/ {

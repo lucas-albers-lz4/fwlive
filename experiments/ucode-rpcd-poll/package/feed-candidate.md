@@ -1,5 +1,9 @@
 # Current-target Poll feed candidate
 
+This page records the earlier unconditional-dependency candidate. The later
+[optional-runtime candidate](optional-feed-candidate.md) has different
+metadata and a stock fallback.
+
 This is a local qualification candidate, not a release. The 25.12 SDK recipe
 builds a noarch application and an architecture-specific
 `fwlive-poll-runtime` package. The application's single rpcd entry execs the
