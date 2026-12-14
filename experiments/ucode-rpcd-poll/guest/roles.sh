@@ -6,11 +6,13 @@ set -eu
 shared=0
 installed_filter=0
 installed_reply_budget=0
+installed_cap_fixture=0
 case "${2:-}" in
 	--deadline|--shared) shared=1; measure='' ;;
 	''|--parallel|--recovery|--logd-outage) measure='' ;;
 	--installed-filter) installed_filter=1; measure='' ;;
 	--installed-reply-budget) installed_filter=1; installed_reply_budget=1; measure='' ;;
+	--installed-package-reply-cap) installed_filter=1; installed_reply_budget=1; installed_cap_fixture=1; measure='' ;;
 	--forwarding) measure=native ;;
 	--forwarding-shell) measure=shell ;;
 	--measure) measure=count ;;
@@ -36,6 +38,8 @@ config=$(uci show rpcd)
 if echo "$config" | grep -q fw1502; then exit 1; fi
 filter=/usr/libexec/fwlive-log-filter.sh
 filter_hash=''
+test_collector_id=''
+test_collector=/usr/libexec/fwlive-poll-lab/guarded-reply.uc
 filter_mount_id=''
 adaptive_state=/var/run/fwlive-state.json
 adaptive_seeded=0
@@ -121,6 +125,14 @@ cleanup() {
 			rm -f "$adaptive_state" "$adaptive_state.lock" || failed=1
 		fi
 	fi
+	if [ -n "$test_collector_id" ]; then
+		if [ "$(filter_identity "$test_collector")" = "$test_collector_id" ]; then
+			umount "$test_collector" || failed=1
+		else
+			failed=1
+		fi
+	fi
+	rm -f "$work/collector.uc" "$work/oversized-source" "$work/accepted" "$work/rejected"
 	resume_logd || failed=1
 	if [ "$restore_log" = 1 ]; then start_log || failed=1; fi
 	uci revert rpcd || failed=1
@@ -327,6 +339,43 @@ logd_deadline() {
 	case "$(logd_state)" in R|S) ;; *) return 1 ;; esac
 	echo 'PASS three delayed log reads and same-session recovery with retained hot feedback'
 }
+check_packaged_reply_cap() {
+	[ -f "$test_collector" ] && [ ! -L "$test_collector" ] || exit 1
+	[ "$(awk -v path="$test_collector" '$5 == path { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
+	collector_hash=$(sha256sum "$test_collector")
+	dd if=/dev/zero of="$work/oversized-source" bs=1024 count=4096 2>/dev/null
+	[ "$(wc -c <"$work/oversized-source")" = 4194304 ]
+	awk -v fixture="$work/oversized-source" '
+		/^const reply = captureReply/ {
+			printf("const reply = captureReply([\"/bin/busybox\", \"cat\", \"%s\"], 5500, false);\n", fixture)
+			n++
+			next
+		}
+		{ print }
+		END { if (n != 1) exit 1 }
+	' "$test_collector" >"$work/collector.uc"
+	test_bind_id=$(filter_identity "$work/collector.uc")
+	mount -o bind "$work/collector.uc" "$test_collector"
+	test_collector_id=$test_bind_id
+	[ "$(filter_identity "$test_collector")" = "$test_collector_id" ]
+	ucode -S "$test_collector" 50 >"$work/accepted"
+	cmp -s "$work/oversized-source" "$work/accepted"
+	echo 'PASS installed collector published the exact synthetic cap byte-for-byte'
+	rm "$work/accepted"
+	printf X >>"$work/oversized-source"
+	[ "$(wc -c <"$work/oversized-source")" = 4194305 ]
+	rejected=0
+	ucode -S "$test_collector" 50 >"$work/rejected" || rejected=$?
+	[ "$rejected" = 1 ]
+	[ ! -s "$work/rejected" ]
+	fetch | ucode -S verify.uc both installed-read-failed
+	cmp -s "$adaptive_state" "$work/adaptive-after"
+	[ "$(cat "$work/filter.calls")" = invoked ]
+	umount "$test_collector"
+	test_collector_id=''
+	[ "$(sha256sum "$test_collector")" = "$collector_hash" ]
+	echo 'PASS installed collector rejected fixed synthetic source one byte over cap, before filter and feedback'
+}
 if [ "$installed_filter" = 1 ]; then
 	# Seed the hot plan for both lanes. Only this idle fixture uses the state
 	# paths, which were absent when the harness started.
@@ -375,6 +424,8 @@ EOF
 			sha256sum "$work/adaptive-seed" "$work/log-window"
 			echo 'PASS matched adaptive seed, captured log window, compact filter and full HTTP reply'
 			if [ "$installed_reply_budget" = 1 ]; then
+
+				if [ "$installed_cap_fixture" = 1 ]; then check_packaged_reply_cap; fi
 				restore_log=1
 				/etc/init.d/log stop
 				fetch | ucode -S verify.uc both installed-read-failed

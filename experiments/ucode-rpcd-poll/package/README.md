@@ -61,3 +61,18 @@ the stock HTTP role and reply checks and applies the existing owner-loss
 fixture to the installed paths. It verifies the original package again
 after downgrade, including hashes, signatures and status. The dedicated and
 shared slot comparison stays in the separate admission fixture.
+
+## Verify the installed serialized reply cap
+
+Pass `--synthetic-reply-cap` as the final argument to the package guest
+check. While testing the authorized poll, the fixture temporarily binds a
+private copy of the installed collector that reads fixed bytes from a
+local file. The installed capture and publication logic remains in use.
+
+The collector publishes an exactly 4 MiB sample byte for byte. One
+additional byte causes a direct collector failure with empty stdout.
+The existing HTTP session gets the typed read failure before filtering
+or writing adaptive feedback. The original collector hash is restored,
+and the normal role, owner cleanup and downgrade checks still run.
+This exercises serialized capture at the configured boundary using a
+fixed source. A live logd reply is independently limited by its transport.
