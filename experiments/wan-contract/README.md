@@ -354,8 +354,8 @@ The native transaction accepts an explicit state layout. The installed layout
 uses the shell's lock and baseline in `/etc/fwlive` and keeps the generation,
 reload intent and private UCI changes under `/var/run/fwlive`. It validates
 directory and file ownership and compares the opened lock descriptor with
-the stable path. The current UCI adapter still uses a private configuration
-and staging directory.
+the stable path. The handoff fixture uses a private UCI configuration and
+staging directory.
 
 A fresh networkless OpenWrt 25.12.5 Q35 guest ran the installed shell and
 native transaction against the same state paths and private UCI. The shell
@@ -372,6 +372,7 @@ its WAN state files absent. From `/mnt/fixture` run
 `sh ./guest-state-layout.sh --disposable-qemu`. Verify it exits zero, then
 power down and discard the writable overlay.
 
+The recorded handoff run predates the move of reload intent to `/var/run`.
 Fixture image SHA-256 `fd95683c0f3f59852ed68ba99a947f6208b2d84222704dbdaefcb11cc7368a30`.
 Serial transcript SHA-256 `e78e25e2af73a30159352303153db621211f51c850c8643720b042c07a213fab`.
 
@@ -401,11 +402,12 @@ alongside `guest-installed-uci.sh`, `guest-installed-uci-worker.sh`,
 `sh ./guest-installed-uci.sh --disposable-qemu` under `/mnt/fixture`.
 Discard the writable overlay after a clean shutdown.
 
-This exercises the fixed paths and real fw4 inside the isolated guest
-namespace. The package's normal WAN RPC and uninstall paths still need
-qualification with this adapter.
+This exercises the fixed paths and real fw4 in the isolated namespace.
+The [installed APK trial](current-apk-lab/README.md#installed-native-writer-apk)
+exercises the normal WAN methods and uninstall hook.
 
-The rerun used Ubuntu GCC `13.3.0-6ubuntu2~24.04.2`. The fixture's
+The recorded run predates the move of reload intent to `/var/run` and used
+Ubuntu GCC `13.3.0-6ubuntu2~24.04.2`. The fixture's
 `applied-reader` SHA-256 was `c38bb271c04240fbf04e2a835d3f8f829a35a582ec5499cc2a0b7154409f1fde`
 and `applied-ns` was `b5a86d518897c4c22e7d5f8e182b13f2d2714ca627e34d4fb05a1f1d0b9c8449`.
 Fixture image SHA-256 `6bf4daf10dace3668dd144980dfff480310c1d9a89bb35291d8629677dc1e002`.
