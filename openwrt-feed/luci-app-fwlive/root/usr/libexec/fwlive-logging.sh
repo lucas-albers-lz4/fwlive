@@ -2210,9 +2210,9 @@ drop_wan_log_baseline_after_disable() {
 	return 0
 }
 
-# $1=enable checks nf_log before the lock. Success leaves the lock held
-# and zone / zone_json set. Failure prints JSON and returns non-zero.
-wan_log_toggle_preamble() {
+# $1=enable checks nf_log. Capture the selected zone before either writer
+# acquires the lock. Failure prints JSON and returns non-zero.
+wan_log_capture_toggle() {
 	find_wan_zone_section_state
 	zone=$WAN_ZONE_FOUND
 	if [ -z "$zone" ]; then
@@ -2244,6 +2244,11 @@ wan_log_toggle_preamble() {
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 1
 	fi
+}
+
+# Success leaves the lock held and zone / zone_json set.
+wan_log_toggle_preamble() {
+	wan_log_capture_toggle "${1-}" || return 1
 	# Locked critical section: read->compute->stage->commit for firewall.<zone>.log.
 	# The log bit is re-read AFTER acquiring the lock so the target is computed
 	# from the latest committed value; a concurrent toggle cannot interleave.

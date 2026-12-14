@@ -13,5 +13,9 @@ equal(installedReply('restore', { changed: false }, '@zone[1]'), { status: 0, bo
 equal(installedReply('restore', { error: 'firewall_reload_failed', rolledBack: false }, '@zone[1]'), { status: 1, body: null });
 assert(installedReply('enable', { error: 'unsupported_fixture' }, '@zone[1]') === null);
 assert(installedReply('disable', { changed: true, retained: true }, '@zone[1]') === null);
-assert(installedReply('enable', { changed: true }, 'wan') === null);
+equal(installedReply('enable', { changed: true }, 'wan'),
+	{ status: 0, body: { ok: true, changed: true, wan_zone: 'wan' } });
+equal(installedReply('disable', { error: 'firewall_changes_pending' }, '@zone[15]'),
+	{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[15]', error: 'firewall_changes_pending' } });
+assert(installedReply('enable', { changed: true }, '@zone[-1]') === null);
 print('PASS narrow fixture DTO mapping and unsupported-result refusal\n');

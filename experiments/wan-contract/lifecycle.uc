@@ -6,13 +6,13 @@ import { fixtureUci, installedUci, inspectUci, decimal, toggleTarget, writeUci }
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
-function begin(uci, state, action, afterStage) {
+function begin(uci, state, action, afterStage, expected) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
 	const savedIntent = readReloadIntent(state);
 	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
-	const view = inspectUci(uci, pendingReload);
+	const view = inspectUci(uci, pendingReload, expected);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
@@ -119,10 +119,10 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}, onRetry, retries);
 }
 
-function transact(uci, state, action, reload, onRetry, retries, afterStage) {
+function transact(uci, state, action, reload, onRetry, retries, afterStage, expected) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
 	try {
-		const plan = withLock(state, () => begin(uci, state, action, afterStage), onRetry, retries);
+		const plan = withLock(state, () => begin(uci, state, action, afterStage, expected), onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
@@ -137,10 +137,10 @@ export function transactWithState(dir, state, action, reload, onRetry, retries, 
 	return transact(fixtureUci(dir), state, action, reload, onRetry, retries, afterStage);
 };
 
-export function transactInstalled(action, reload) {
+export function transactInstalled(action, reload, expected) {
 	try {
 		const state = installedState();
-		return transact(installedUci(), state, action, reload, null, 5);
+		return transact(installedUci(), state, action, reload, null, 5, null, expected);
 	} catch (e) {
 		return { error: 'state_failed' };
 	}

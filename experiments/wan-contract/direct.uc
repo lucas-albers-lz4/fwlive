@@ -170,13 +170,17 @@ function ownedDelta(uci, staged, id, target) {
 
 // No cursor escapes this synchronous transaction. Lifecycle callers
 // re-read the fixture under the lock after an unlocked reload.
-export function inspectUci(uci, recovery) {
+export function inspectUci(uci, recovery, expected) {
 	const observer = load(uci, uci.observer);
 	if (pending(uci, observer))
 		return { error: 'firewall_changes_pending' };
 	const zone = selectZone(observer);
 	if (!zone)
 		return { error: 'unsupported_fixture' };
+	if (expected && (zone.id !== expected.id ||
+	                zone.binding.name !== expected.name || zone.binding.network !== expected.network ||
+	                zone.binding.device !== expected.device || zone.binding.section !== expected.section))
+		return { error: 'wan_zone_identity_changed' };
 	const original = configBytes(uci);
 	let writer = load(uci, uci.writer);
 	const initial = writer.changes('firewall');
