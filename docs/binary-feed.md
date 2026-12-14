@@ -56,10 +56,11 @@ RSA key pair for staging.
 The stager verifies the signed index and requires one noarch app,
 all three translations, and matching runtime revisions for
 `x86_64` and `aarch64_generic`. It checks the exact conditional
-dependency against the indexed app version and rejects a hard app
-dependency on the companion. The default publish script keeps the
-ordinary noarch-only APK feed and rejects that hard dependency too.
-The optional staging command does not publish or alter release assets.
+dependency against the indexed app version, rejects a hard app dependency
+on the companion, and verifies each archive's name, version, architecture,
+and digest against its index entry. The optional staging command does not
+publish or alter release assets. The default publisher still stages the
+ordinary noarch APK feed.
 
 Run `bash tests/feed-apk-signed-matrix.test.sh` with the pinned SDK
 image cached locally to replay upgrade and rollback with test-signed

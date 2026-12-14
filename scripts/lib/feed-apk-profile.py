@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a staged fwlive APK index and its archive names."""
+"""Check that each optional APK archive matches its signed index record."""
 import argparse
 import json
 from pathlib import Path
@@ -13,24 +13,20 @@ ARCHES = ("x86_64", "aarch64_generic")
 ARCHIVE_SPEC = "${name}-${version}-${arch}.apk"
 
 
-def index_metadata(data, profile):
+def index_metadata(data):
     if not isinstance(data, dict) or not isinstance(data.get("packages"), list):
         raise ValueError("expected an APK index package list")
-    optional = profile == "optional"
-    if optional and data.get("pkgname-spec") != ARCHIVE_SPEC:
+    if data.get("pkgname-spec") != ARCHIVE_SPEC:
         raise ValueError("optional index must identify archives by architecture")
-    if not optional and data.get("pkgname-spec") is not None:
-        raise ValueError("ordinary index must use the default archive names")
 
     expected = {(name, "noarch") for name in {APP, *TRANSLATIONS}}
-    if optional:
-        expected.update((RUNTIME, arch) for arch in ARCHES)
+    expected.update((RUNTIME, arch) for arch in ARCHES)
     entries = {}
     for pkg in data["packages"]:
         name, arch, version = pkg["name"], pkg["arch"], pkg["version"]
         key = (name, arch)
         if key not in expected or key in entries:
-            raise ValueError(f"unexpected package entry {key!r} for {profile}")
+            raise ValueError(f"unexpected package entry {key!r}")
         if not isinstance(version, str) or not re.fullmatch(r"[0-9][a-zA-Z0-9._+~-]*", version):
             raise ValueError(f"unexpected version for {name!r}")
         deps = pkg.get("depends", [])
@@ -40,44 +36,52 @@ def index_metadata(data, profile):
             raise ValueError(f"unexpected hard runtime dependency in {name!r}")
         entries[key] = pkg
     if set(entries) != expected:
-        raise ValueError(f"incomplete package set for {profile}")
-    if optional:
-        app_version = entries[(APP, "noarch")]["version"]
-        runtime_versions = set()
-        for arch in ARCHES:
-            runtime = entries[(RUNTIME, arch)]
-            triggers = runtime.get("install-if")
-            if not isinstance(triggers, list) or sorted(triggers) != ["libc", f"{APP}={app_version}"]:
-                raise ValueError(f"runtime install-if does not match the noarch app and libc for {arch}")
-            runtime_versions.add(runtime["version"])
-        if len(runtime_versions) != 1:
-            raise ValueError("runtime architectures must share an APK revision")
+        raise ValueError("incomplete optional package set")
+    app_version = entries[(APP, "noarch")]["version"]
+    runtime_versions = set()
+    for arch in ARCHES:
+        runtime = entries[(RUNTIME, arch)]
+        triggers = runtime.get("install-if")
+        if not isinstance(triggers, list) or sorted(triggers) != ["libc", f"{APP}={app_version}"]:
+            raise ValueError(f"runtime install-if does not match the noarch app and libc for {arch}")
+        runtime_versions.add(runtime["version"])
+    if len(runtime_versions) != 1:
+        raise ValueError("runtime architectures must share an APK revision")
     return entries
 
 
-def validate(directory, profile):
-    entries = index_metadata(json.load(sys.stdin), profile)
-    optional = profile == "optional"
+def validate(directory, metadata):
+    entries = index_metadata(json.load(sys.stdin))
     expected = {
-        f"{name}-{pkg['version']}{'-' + arch if optional else ''}.apk"
+        f"{name}-{pkg['version']}-{arch}.apk": pkg
         for (name, arch), pkg in entries.items()
     }
     files = set()
     for path in directory.glob("*.apk"):
         if not path.is_file() or path.is_symlink():
-            raise ValueError(f"expected a regular archive in {profile}")
+            raise ValueError(f"expected a regular archive at {path.name}")
         files.add(path.name)
-    if expected != files:
-        raise ValueError(f"APK filenames differ from index metadata for {profile}")
+    if set(expected) != files:
+        raise ValueError("APK filenames differ from index metadata")
+    for name, indexed in expected.items():
+        with (metadata / f"{name}.json").open(encoding="utf-8") as file:
+            records = json.load(file)["packages"]
+        if not isinstance(records, list) or len(records) != 1:
+            raise ValueError(f"expected one index record for archive {name}")
+        archive = records[0]
+        if not isinstance(indexed.get("hashes"), str) or not indexed["hashes"]:
+            raise ValueError(f"APK index record has no archive digest for {name}")
+        if any(archive.get(field) != indexed[field] for field in ("name", "version", "arch", "hashes")):
+            raise ValueError(f"APK archive does not match its signed index record for {name}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("profile", choices=("ordinary", "optional"))
+    parser.add_argument("metadata", type=Path)
     args = parser.parse_args()
     try:
-        validate(args.directory, args.profile)
+        validate(args.directory, args.metadata)
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
         sys.exit(f"feed APK profile: {exc}")
 

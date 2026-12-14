@@ -46,8 +46,11 @@ docker_sdk "$(id -u):$(id -g)" '
 		"$apk" mkndx --allow-untrusted --sign keys/test.rsa --output "$repo/packages.adb" "$repo"/*.apk
 	done
 '
-SDK_MATRIX_DIGEST_CACHE_DIR="$work/pins" "$root/scripts/stage-optional-apk-feed.sh" \
-	"$work/build" "$work/feed" "$work/keys/test.rsa" "$work/keys/test.pub"
+stage_optional() {
+	SDK_MATRIX_DIGEST_CACHE_DIR="$work/pins" "$root/scripts/stage-optional-apk-feed.sh" \
+		"$work/build" "$1" "$work/keys/test.rsa" "$work/keys/test.pub"
+}
+stage_optional "$work/feed"
 docker_sdk 0:0 '
 	apk=/builder/staging_dir/host/bin/apk
 	index=/work/feed/25.12/all/packages.adb
@@ -79,3 +82,18 @@ docker_sdk 0:0 '
 	fi
 	grep -q "UNTRUSTED signature" /tmp/fwlive-verify
 '
+
+# Keep both correct filenames and equal versions, while swapping their payloads.
+archive=fwlive-poll-runtime-1-r1.apk
+x86="$work/build/x86_64/$label/fwlive/$archive"
+arm="$work/build/aarch64_generic/$label/fwlive/$archive"
+mv "$x86" "$work/runtime"
+mv "$arm" "$x86"
+mv "$work/runtime" "$arm"
+if stage_optional "$work/swapped" >"$work/swapped.log" 2>&1; then
+	echo "APK feed unexpectedly accepted swapped architecture payloads" >&2
+	exit 1
+fi
+[[ ! -e "$work/swapped" ]]
+grep -q 'APK archive does not match its signed index record' "$work/swapped.log"
+echo 'PASS signed optional staging rejects swapped architecture payloads'
