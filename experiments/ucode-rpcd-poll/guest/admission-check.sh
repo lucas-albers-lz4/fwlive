@@ -3,18 +3,42 @@
 # SPDX-License-Identifier: Apache-2.0
 # Installed poll admission comparison. Run from a private, disposable Q35 guest.
 set -eu
-case "$#:${1:-}:${2:-}" in
-	2:--disposable-qemu:dedicated) pool=/tmp/fw1502-owner ;;
-	2:--disposable-qemu:shared) pool=/tmp/fw1504 ;;
-	2:--disposable-qemu:packaged-dedicated) pool=/usr/libexec/fwlive-poll-lab ;;
+case "$#:${1:-}:${2:-}:${3:-}" in
+	2:--disposable-qemu:dedicated:) pool=/tmp/fw1502-owner ;;
+	2:--disposable-qemu:shared:) pool=/tmp/fw1504 ;;
+	2:--disposable-qemu:packaged-dedicated:|3:--disposable-qemu:packaged-dedicated:--upgrade-lab-apk|3:--disposable-qemu:packaged-dedicated:--downgrade-lab-apk)
+		pool=/usr/libexec/fwlive-poll-lab ;;
 	*) exit 1 ;;
 esac
 mode=$2
+transition=${3:-}
 [ "$(id -u)" = 0 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 [ "$PWD" = /tmp/fw1502 ]
-[ -z "$(uci changes rpcd)" ]
+pending=$(uci changes rpcd)
+[ -z "$pending" ]
+
+if [ -n "$transition" ]; then
+	for iface in /sys/class/net/*; do
+		[ ! -e "$iface/device" ] || exit 1
+	done
+	awk '$5 == "/mnt/fixture" && $6 ~ /(^|,)ro(,|$)/ { n++ } END { exit n != 1 }' /proc/self/mountinfo
+	case "$transition" in
+		--upgrade-lab-apk) installed_release=1503; next_release=1504 ;;
+		--downgrade-lab-apk) installed_release=1504; next_release=1503 ;;
+	esac
+	package=luci-app-fwlive
+	next_apk="/mnt/fixture/$package-0.1.61-r$next_release.apk"
+	[ -f "$next_apk" ]
+	[ ! -L "$next_apk" ]
+	package_is_installed() {
+		local inventory
+		inventory=$(apk --no-network --repositories-file /dev/null list --installed "$package") || return 1
+		printf '%s\n' "$inventory" | grep -q "^$package-0[.]1[.]61-r$1 "
+	}
+	package_is_installed "$installed_release"
+fi
 
 owner_script=/tmp/fw1502-owner/fwlive.sh
 collector_script=/tmp/fw1502/guarded-reply.uc
@@ -586,6 +610,40 @@ assert_interrupted "$client_one" "$work/interrupted-one"
 client_one=''
 assert_interrupted "$client_two" "$work/interrupted-two"
 client_two=''
+if [ -n "$transition" ]; then
+	# Replace package-owned slot inodes only after the pinned worker trees
+	# are gone and the old rpcd is stopped. The next daemon opens the new paths.
+	[ -z "$(pidof rpcd || :)" ]
+	! any_worker_alive || exit 1
+	slot_free "$slot_one"
+	slot_free "$slot_two"
+	owner_before=$(sha256sum /usr/libexec/rpcd/fwlive)
+	state_before=$(sha256sum /etc/config/firewall /etc/config/rpcd /usr/share/rpcd/acl.d/luci-app-fwlive.json)
+	if [ "$transition" = --downgrade-lab-apk ]; then
+		apk --no-network --repositories-file /dev/null add --allow-untrusted --force-reinstall "$next_apk"
+	else
+		apk --no-network --repositories-file /dev/null add --allow-untrusted "$next_apk"
+	fi
+	package_is_installed "$next_release"
+	owner_after=$(sha256sum /usr/libexec/rpcd/fwlive)
+	[ "$owner_after" != "$owner_before" ]
+	[ "$(sha256sum /etc/config/firewall /etc/config/rpcd /usr/share/rpcd/acl.d/luci-app-fwlive.json)" = "$state_before" ]
+	slot_identity "$slot_one" >/dev/null
+	slot_identity "$slot_two" >/dev/null
+	slot_free "$slot_one"
+	slot_free "$slot_two"
+	for path in reader-rules reader-resolve slot-one slot-two; do
+		peer="$pool/peers/$path"
+		if [ "$next_release" = 1504 ]; then
+			[ -f "$peer" ]
+			[ ! -L "$peer" ]
+		else
+			[ ! -e "$peer" ]
+			[ ! -L "$peer" ]
+		fi
+	done
+	echo "PASS APK r$installed_release to r$next_release after pinned worker drain with unchanged stock ACL and configuration"
+fi
 /etc/init.d/rpcd start
 sleep 1
 new_daemon=$(pidof rpcd)
