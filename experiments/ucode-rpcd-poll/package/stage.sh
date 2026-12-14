@@ -15,10 +15,11 @@ case "$package/" in "$repo/"*) exit 1 ;; esac
 
 # shellcheck disable=SC2016 # Match the literal SDK make expression.
 grep -Fxq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.5)' include/version.mk
+# shellcheck source-path=SCRIPTDIR
+. "$repo/experiments/ucode-rpcd-poll/package/sdk-target.sh"
+lab_sdk_target "${FWLIVE_LAB_APK_TARGET:-x86-64}"
 export STAGING_DIR="$PWD/staging_dir"
-set -- "$STAGING_DIR"/toolchain-x86_64_gcc-14.3.0_musl/bin/x86_64-openwrt-linux-musl-gcc
-[ -x "$1" ] || exit 1
-cc=$1
+lab_sdk_compiler
 lab="$repo/experiments/ucode-rpcd-poll"
 original="$repo/openwrt-feed/luci-app-fwlive"
 work=$(mktemp -d "$(dirname "$package")/.fwlive-package.XXXXXX")
@@ -95,11 +96,11 @@ chmod 0600 "$owner/guarded-reply.uc"
 install -m 0600 "$lab/reply-budget.uc" "$owner/reply-budget.uc"
 
 # Keep this artifact outside the ordinary release numbering and filename.
-awk '
-	/^LUCI_PKGARCH:=all$/ { print "LUCI_PKGARCH:=x86_64"; arch++; next }
+awk -v arch="$lab_arch" '
+	/^LUCI_PKGARCH:=all$/ { print "LUCI_PKGARCH:=" arch; replaced++; next }
 	/^PKG_RELEASE:=2$/ { print "PKG_RELEASE:=1503"; release++; next }
 	{ print }
-	END { if (arch != 1 || release != 1) exit 1 }
+	END { if (replaced != 1 || release != 1) exit 1 }
 ' "$work/package/Makefile" >"$work/Makefile"
 mv "$work/Makefile" "$work/package/Makefile"
 sh -n "$owner/fwlive.sh"
