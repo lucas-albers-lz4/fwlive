@@ -105,10 +105,10 @@ measure lock wait or hold duration.
 `--writers` selects a fixture-only callback variant whose request and reply
 files live in separate private directories. With the first authorized Enable
 paused in its applied callback, a second authorized Disable commits a later
-generation and queues its own callback. The worker validates the current
-private nft state for each request. The earlier Enable reports failure when
-its requested applied state is no longer current; the later Disable reports
-success only after the canary and off-state rule count are checked. A later
+generation and queues its own callback. The worker rejects the earlier Enable
+on a current UCI mask mismatch before inspecting nft. The later Disable
+reports success only after the worker verifies the canary and off-state rule
+count in actual private nft state. A later
 Enable and private restore check recovery. This is one orchestrated ordering,
 not proof for every interleaving, worker crash, timeout, or packet path. The
 variant is lab-only and does not change the installed package or stock ACL.
