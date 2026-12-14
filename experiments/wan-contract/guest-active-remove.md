@@ -19,8 +19,9 @@ The native pre-deinstall Restore returned after the wrapper recorded the
 second original firewall-init call with exit zero. Before releasing the first
 actor, the test verified the same live actor, raw mask `002`, absent marker
 and absent nft WAN log rule. On release, the first original firewall-init
-call also exited zero. The original actor was absent when observed and its
-HTTP call returned status zero with `ok: true`; that reply reports the earlier
+call also exited zero. The fixture required the exact ordered gate and reload records, waited
+for the pinned actor PID/start identity to disappear, and required HTTP
+status zero with a typed `ok: true`, `changed: true` and WAN-zone reply; that reply reports the earlier
 operation and does not mean its setting remains in effect after removal.
 Immediately and two seconds later the mask was still `002`, the marker was
 absent, and the nft rule was absent. The fixture reinstalled r2, restored the
@@ -29,15 +30,15 @@ configuration, APK world and stateless nft rules. It exited zero and its
 owned guest powered down.
 
 The measured guest script SHA-256 is
-`93bbf245112180873fe108dad2dd34d39ba04be3e1c7e08d3eefe0c4c0ab6a50`,
+`71a7c5af153750428c75390b953f41b1dcd7890cdcdaff576fa8578a1fd77672`,
 the read-only fixture disk SHA-256 is
-`7235e32f865d2786eae686c62c79d8e24ee3a0f3565ee9d5d651083039e2792d`,
+`c3a9de2e339e9260a7115d3c36358d126999633fe39b64ab9d6127a642ad5ab8`,
 and the raw serial log SHA-256 is
-`bea2c019fe1f1eb18323d8a6dc5274992da885cff6d1730c84ac69b478b4d1a4`.
+`5dbf04535908b1076c8ae20e64c23e2ad2e648d28c976fc2b32483244e1097d3`.
 The shared host runner SHA-256 is
 `c09f8acf807553e070bceede0bb3314af5d4fe7f1a804a6065e167958a982e0e`.
 Local raw inputs and output are under
-`/home/lalbers/.cache/fwlive-release/wan-active-remove`.
+`/home/lalbers/.cache/fwlive-release/wan-active-review-remove`.
 
 Reproduce with `guest-active-remove.sh` staged as `guest-active.sh`, the two
 pinned APKs, a `SHA256SUMS` file and the read-only ext4 fixture disk. Use the

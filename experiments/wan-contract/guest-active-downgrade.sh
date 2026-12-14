@@ -143,7 +143,8 @@ done
 
 # Hold only this guest's firewall reload after the native transaction commits.
 init=/etc/init.d/firewall
-[ -f "$init" ] && [ ! -L "$init" ]
+[ -f "$init" ]
+[ ! -L "$init" ]
 [ "$(awk -v path="$init" '$5 == path {n++} END {print n+0}' /proc/self/mountinfo)" = 0 ]
 init_hash=$(sha256sum "$init")
 cp -p "$init" "$work/firewall.init"
@@ -152,6 +153,7 @@ cat >"$work/reload-wrapper" <<'WRAPPER'
 #!/bin/sh
 if [ "$1" = reload ] && [ -f /tmp/fw1505-installed/gate/armed ]; then
 	printf '%s\n' "$PPID" > /tmp/fw1505-installed/gate/actor
+	printf 'held\n' >> /tmp/fw1505-installed/gate/progress
 	: > /tmp/fw1505-installed/gate/ready
 	until [ -f /tmp/fw1505-installed/gate/release ]; do ucode -e 'sleep(100)'; done
 fi
@@ -185,16 +187,31 @@ for attempt in $(seq 1 200); do
 	ucode -e 'sleep(100)'
 done
 [ "$ready" = 1 ]
+printf '%s\n' held >"$work/expected-progress"
+cmp "$work/expected-progress" "$work/gate/progress"
 actor=$(cat "$work/gate/actor")
 case "$actor" in ''|*[!0-9]*|0|1) exit 1 ;; esac
 actor_start=$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$actor/stat")
 [ -n "$actor_start" ]
+actor_same() {
+	current_start=$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$actor/stat" 2>/dev/null || :)
+	[ -n "$current_start" ] && [ "$current_start" = "$actor_start" ]
+}
+wait_actor_gone() {
+	for attempt in $(seq 1 100); do
+		if ! actor_same; then return 0; fi
+		ucode -e 'sleep(50)'
+	done
+	echo 'Pinned actor remained after client completion' >&2
+	return 1
+}
 [ "$(readlink "/proc/$actor/exe")" = /usr/bin/ucode ]
 [ "$(mask)" = 3 ]
 [ -s "$marker" ]
 verify_rules 0
 saved=$(sha256sum /etc/config/firewall "$marker")
 rpcd_before=$(pidof rpcd)
+case "$rpcd_before" in ''|*[!0-9]*|0|1) exit 1 ;; esac
 printf 'RPCD before=%s\n' "$rpcd_before"
 printf 'PAUSED native_actor=%s start=%s mask=3 baseline=present applied=off\n' "$actor" "$actor_start"
 add 2
@@ -203,7 +220,9 @@ grep -Fq 'Downgrading luci-app-fwlive' "$work/apk"
 [ "$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$actor/stat")" = "$actor_start" ]
 [ "$(readlink "/proc/$actor/exe")" = /usr/bin/ucode ]
 verify_rules 0
-printf 'RPCD after=%s\n' "$(pidof rpcd)"
+rpcd_after=$(pidof rpcd)
+[ "$rpcd_after" = "$rpcd_before" ]
+printf 'RPCD after=%s\n' "$rpcd_after"
 echo 'PASS downgrade preserved the original native actor, committed mask and marker while reload paused'
 rm "$work/gate/armed"
 : >"$work/gate/release"
@@ -211,7 +230,10 @@ client_status=0
 wait "$client" || client_status=$?
 client=''
 printf 'HTTP_STATUS=%s ACTOR_PROC=%s MASK=%s MARKER=%s\n' "$client_status" "$(test -e "/proc/$actor/stat" && echo present || echo absent)" "$(mask || :)" "$(test -s "$marker" && echo present || echo absent)"
-cat "$work/gate/progress" 2>/dev/null || :
+cat "$work/gate/progress"
+printf '%s\n' held entered-original original-exit=0 >"$work/expected-progress"
+cmp "$work/expected-progress" "$work/gate/progress"
+wait_actor_gone
 if [ "$client_status" != 0 ]; then
 	nft list chain inet fw4 forward_wan >"$work/diagnostic-nft" 2>&1 || :
 	awk '/log prefix/ { print "DIAGNOSTIC_RULE " $0 }' "$work/diagnostic-nft"

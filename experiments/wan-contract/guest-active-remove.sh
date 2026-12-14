@@ -143,7 +143,8 @@ done
 
 # Hold only this guest's firewall reload after the native transaction commits.
 init=/etc/init.d/firewall
-[ -f "$init" ] && [ ! -L "$init" ]
+[ -f "$init" ]
+[ ! -L "$init" ]
 [ "$(awk -v path="$init" '$5 == path {n++} END {print n+0}' /proc/self/mountinfo)" = 0 ]
 init_hash=$(sha256sum "$init")
 cp -p "$init" "$work/firewall.init"
@@ -155,6 +156,7 @@ if [ "$1" = reload ] && [ -f /tmp/fw1505-installed/gate/armed ]; then
 	if mkdir /tmp/fw1505-installed/gate/claimed 2>/dev/null; then
 		phase=first
 		printf '%s\n' "$PPID" > /tmp/fw1505-installed/gate/actor
+		printf 'first-held\n' >> /tmp/fw1505-installed/gate/progress
 		: > /tmp/fw1505-installed/gate/ready
 		until [ -f /tmp/fw1505-installed/gate/release ]; do ucode -e 'sleep(100)'; done
 	else
@@ -191,10 +193,24 @@ for attempt in $(seq 1 200); do
 	ucode -e 'sleep(100)'
 done
 [ "$ready" = 1 ]
+printf '%s\n' first-held >"$work/expected-progress"
+cmp "$work/expected-progress" "$work/gate/progress"
 actor=$(cat "$work/gate/actor")
 case "$actor" in ''|*[!0-9]*|0|1) exit 1 ;; esac
 actor_start=$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$actor/stat")
 [ -n "$actor_start" ]
+actor_same() {
+	current_start=$(awk '{ sub(/^.*\) /, ""); print $20 }' "/proc/$actor/stat" 2>/dev/null || :)
+	[ -n "$current_start" ] && [ "$current_start" = "$actor_start" ]
+}
+wait_actor_gone() {
+	for attempt in $(seq 1 100); do
+		if ! actor_same; then return 0; fi
+		ucode -e 'sleep(50)'
+	done
+	echo 'Pinned actor remained after client completion' >&2
+	return 1
+}
 [ "$(readlink "/proc/$actor/exe")" = /usr/bin/ucode ]
 [ "$(mask)" = 3 ]
 [ -s "$marker" ]
@@ -207,7 +223,8 @@ remove 1610
 [ "$(mask)" = 002 ]
 [ ! -e "$marker" ]
 verify_rules 0
-grep -qx 'second-exit=0' "$work/gate/progress"
+printf '%s\n' first-held second-enter second-exit=0 >"$work/expected-progress"
+cmp "$work/expected-progress" "$work/gate/progress"
 printf 'PASS native removal restored mask and marker and completed a real second fw4 reload while original actor remained paused\n'
 rm "$work/gate/armed"
 : >"$work/gate/release"
@@ -216,17 +233,15 @@ wait "$client" || client_status=$?
 client=''
 printf 'HTTP_STATUS=%s ACTOR_PROC=%s MASK=%s MARKER=%s\n' "$client_status" "$(test -e "/proc/$actor/stat" && echo present || echo absent)" "$(mask || :)" "$(test -s "$marker" && echo present || echo absent)"
 cat "$work/gate/progress"
-grep -qx 'first-exit=0' "$work/gate/progress"
-if [ "$client_status" != 0 ]; then
-	[ "$client_status" = 4 ]
-	echo 'OBSERVED original HTTP client transport exit 4; response not established'
-else
-	ucode -S -e '
-	 import { readfile } from "fs";
-	 const response = json(readfile(ARGV[0]));
-	 assert(response?.result?.[0] === 0 && response?.result?.[1]?.ok === true, sprintf("%J", response));
-	' "$work/active.reply"
-fi
+printf '%s\n' first-held second-enter second-exit=0 first-enter first-exit=0 >"$work/expected-progress"
+cmp "$work/expected-progress" "$work/gate/progress"
+wait_actor_gone
+[ "$client_status" = 0 ]
+ucode -S -e '
+ import { readfile } from "fs";
+ const response = json(readfile(ARGV[0])), reply = response?.result?.[1];
+ assert(response?.result?.[0] === 0 && reply?.ok === true && reply?.changed === true && reply?.wan_zone === "@zone[1]", sprintf("%J", response));
+' "$work/active.reply"
 [ "$(mask)" = 002 ]
 [ ! -e "$marker" ]
 verify_rules 0

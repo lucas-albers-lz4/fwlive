@@ -23,8 +23,10 @@ state must survive the downgrade. The wrapper is released to the original
 firewall init and its exit recorded.
 
 The observed original HTTP client returned **transport exit 4**; its response
-and the cause of that transport result were not established. The same rpcd
-PID remained across the downgrade. The native actor had exited when observed,
+and the cause of that transport result were not established. The fixture asserts the same rpcd
+PID across the downgrade. It verifies the exact ordered gate and successful
+reload records and waits for the pinned actor identity to disappear before
+clean restoration. The native actor had exited when observed,
 the original firewall init reported zero, and nft contained the WAN log rule.
 The fixture does not label this a successful RPC reply. It then removed r2,
 verified raw mask `002`, absent marker and applied rule, reinstalled r2, and
@@ -35,13 +37,13 @@ the transport result; their logs are retained separately.
 
 Evidence from the final run:
 
-- Guest script SHA-256 `56aefe9338de1dd9eac45113b14ca5d32910104571cc817bbf767c8121379393`.
-- Read-only fixture disk SHA-256 `a5634f843a51de19714e4eb139415d329ce64cfe7697c17ded8b0d64c1a13ed5`.
-- Raw serial SHA-256 `68a6eaebe6b94a2d6fa52a220ddd218a30374a15633ea98bbffef4cc7360b723`.
+- Guest script SHA-256 `941b90e97dac00670b7f1c196acd2aa387b49a017419ac6e36dc7e27b7fcea81`.
+- Read-only fixture disk SHA-256 `c937e7b6d72dca48ccb915ee9817a168d464abcff460e3611d0e94f8d488a9ba`.
+- Raw serial SHA-256 `e932c9d88ea060038aa4d50062c2e24c78d3fe272003ff00459bfa7811085eaa`.
 - Host runner SHA-256 `c09f8acf807553e070bceede0bb3314af5d4fe7f1a804a6065e167958a982e0e`.
 
 The local raw logs, runner, packages and fixture are retained in
-`/home/lalbers/.cache/fwlive-release/wan-active-restoration`. To reproduce,
+`/home/lalbers/.cache/fwlive-release/wan-active-review-downgrade`. To reproduce,
 copy this script into a private stage as `guest-active.sh`, copy both pinned
 APKs beside it, write `SHA256SUMS` over those three files, and make an ext4
 fixture disk with `mkfs.ext4 -d`. Create a fresh qcow2 overlay backed by the
