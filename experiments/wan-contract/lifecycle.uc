@@ -10,11 +10,15 @@ function begin(uci, state, action, afterStage) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
-	const pendingReload = readReloadIntent(state);
-	const recovery = pendingReload?.generation === readGeneration(state) ? pendingReload : null;
-	const view = inspectUci(uci, recovery);
+	const savedIntent = readReloadIntent(state);
+	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
+	const view = inspectUci(uci, pendingReload);
 	if (view.error)
 		return view;
+	// A later shell transaction can advance the shared generation. Retire
+	// its superseded intent only after UCI inspection verifies no old stage.
+	if (savedIntent && !pendingReload)
+		clearReloadIntent(state, savedIntent.generation);
 	const previous = view.previous, identity = view.identity, binding = view.binding;
 	let baseline = readBaseline(state, binding);
 	if (action == 'restore' && baseline === null)

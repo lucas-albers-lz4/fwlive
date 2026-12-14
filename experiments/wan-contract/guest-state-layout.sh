@@ -19,7 +19,7 @@ run_dir=/var/run/fwlive
 lock=$etc_dir/logging.lock
 baseline=$etc_dir/wan-log-baseline-v2
 legacy=$etc_dir/wan-log-baseline
-intent=$etc_dir/wan-log-reload-intent
+intent=$run_dir/wan-log-reload-intent
 generation=$run_dir/wan-log-generation
 for path in "$lock" "$baseline" "$legacy" "$intent" "$intent.new" "$generation" "$generation.new" "$baseline.new"; do
 	[ ! -e "$path" ]

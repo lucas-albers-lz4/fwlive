@@ -204,6 +204,30 @@ check 6 3 2
 marker absent
 echo "PASS lifecycle $scenario"
 
+scenario=stale-intent-after-shell
+reset_fixture 2
+run firewall_reload_failed enable fail
+check 2 2 1
+cp "$dir/reload-intent" "$dir/old-intent"
+shell_action enable >"$dir/shell-response"
+check 3 3 2
+shell_action restore
+check 2 4 3
+marker absent
+cmp "$dir/old-intent" "$dir/reload-intent"
+printf "firewall.wide.log='3'\n" >"$dir/writer/firewall"
+reply=$(invoke enable) || fail 'adapter failed'
+printf '%s\n' "$reply" | jq -e '.error == "writer_not_empty"' >/dev/null
+printf "firewall.wide.log='3'\n" | cmp - "$dir/writer/firewall"
+cmp "$dir/old-intent" "$dir/reload-intent"
+rm "$dir/writer/firewall"
+check 2 4 3
+run true enable
+check 3 5 4
+marker 2
+[ ! -e "$dir/reload-intent" ]
+echo "PASS lifecycle $scenario"
+
 scenario=toggle-rollback
 reset_fixture 6
 run firewall_reload_failed enable fail

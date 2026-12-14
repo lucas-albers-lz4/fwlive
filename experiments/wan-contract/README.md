@@ -351,8 +351,8 @@ Serial transcript SHA-256 `b0a21b924d93ac6aa2c422a50d30c76dd9a7c7a7845773fab6162
 ## Installed WAN state paths
 
 The native transaction accepts an explicit state layout. The installed layout
-uses the shell's lock and baseline in `/etc/fwlive` and generation in
-`/var/run/fwlive`. Its reload intent also lives under `/etc/fwlive`. It validates
+uses the shell's lock and baseline in `/etc/fwlive` and keeps the generation,
+reload intent and private UCI changes under `/var/run/fwlive`. It validates
 directory and file ownership and compares the opened lock descriptor with
 the stable path. The current UCI adapter still uses a private configuration
 and staging directory.
@@ -410,3 +410,34 @@ The rerun used Ubuntu GCC `13.3.0-6ubuntu2~24.04.2`. The fixture's
 and `applied-ns` was `b5a86d518897c4c22e7d5f8e182b13f2d2714ca627e34d4fb05a1f1d0b9c8449`.
 Fixture image SHA-256 `6bf4daf10dace3668dd144980dfff480310c1d9a89bb35291d8629677dc1e002`.
 Serial transcript SHA-256 `8fa90fca90cc919525d1b7d2bd607de7df26592788e0528ed0f9dd0b550e6a1d`.
+
+## Recover across a clean reboot
+
+The native transaction uses a reload intent only when it matches the current
+generation. A newer shell transaction can advance that generation. The
+native writer then clears the older intent only after checking that there
+is no ambiguous private UCI stage. The host lifecycle suite checks that it
+preserves an old private stage and intent, then recovers after the stage
+has been cleared.
+
+On a networkless 25.12.5 Q35 guest with KVM, one vCPU and 96 MiB, the native
+worker exited after committing Enable and before reloading. The rule was
+absent from nft and the V2 baseline and volatile intent existed. After a
+clean shutdown and a second boot of the same overlay, stock fw4 applied
+the committed rule. A new boot ID confirmed the restart. The generation,
+intent and private staging directory were absent and the baseline survived.
+Native Restore recovered `002`, removed the applied log rule and retired
+the marker. The guest then restored the initial firewall config and
+compared the complete stateless ruleset before powering down again.
+
+Stage `guest-boot-recovery.sh`, `lifecycle.uc`, `direct.uc`, `state.uc`,
+`lock.uc` and their `SHA256SUMS` in a read-only fixture mounted at
+`/mnt/fixture`. From there, run `sh guest-boot-recovery.sh --disposable-qemu prepare`
+after the first boot, power down and keep the overlay. After the second
+boot, remount the fixture and run `sh guest-boot-recovery.sh --disposable-qemu check`.
+The package's managed downgrade and unexpected power loss still need
+separate qualification.
+
+Fixture image SHA-256 `359798eb6d0ffe7f6214bda2a2535a8e52bb50f427c4563917f7a51765acaf65`.
+First boot serial SHA-256 `458e134ef66d8f05fa4a46b0230ac756c68c26bd51fbce3a274f9dcfb76e0c02`.
+Second boot serial SHA-256 `b52111e19b0ae9807e302a77f213b894268ca55d57e7d0ea9397600e0341e8ed`.

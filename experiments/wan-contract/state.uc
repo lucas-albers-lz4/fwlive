@@ -50,7 +50,7 @@ export function installedState() {
 		baseline: '/etc/fwlive/wan-log-baseline-v2',
 		legacy: '/etc/fwlive/wan-log-baseline',
 		generation: '/var/run/fwlive/wan-log-generation',
-		intent: '/etc/fwlive/wan-log-reload-intent'
+		intent: '/var/run/fwlive/wan-log-reload-intent'
 	};
 	for (let dir in [dirname(state.lock), dirname(state.generation)]) {
 		if (!lstat(dir))
