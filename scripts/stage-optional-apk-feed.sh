@@ -20,12 +20,30 @@ public="$(realpath -e -- "$4")"
 	exit 2
 }
 
+# The profile belongs to the checked-out release recipe, not an ambient
+# version or caller-supplied variable. This remains an explicit local stage.
+[[ "$(feed_publish_apk_recipe_profile "$root")" == optional-install-if-v1 ]] || {
+	echo "Selected release recipe does not enable the optional Poll profile" >&2
+	exit 1
+}
+
 version=25.12
 label="$(sdk_matrix_version_label "$version")"
 pkg_version="$(feed_publish_pkg_version)"
 app_dir="$build/x86_64/$label/fwlive"
 feed_publish_resolve_artifacts "$label" "$pkg_version" "$app_dir" || exit 1
 app_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
+arm_app_dir="$build/aarch64_generic/$label/fwlive"
+feed_publish_resolve_artifacts "$label" "$pkg_version" "$arm_app_dir" || exit 1
+arm_app_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
+[[ ${#app_artifacts[@]} -eq ${#arm_app_artifacts[@]} ]] || exit 1
+for index in "${!app_artifacts[@]}"; do
+	[[ "${app_artifacts[index]##*/}" == "${arm_app_artifacts[index]##*/}" ]] || exit 1
+	cmp -s -- "${app_artifacts[index]}" "${arm_app_artifacts[index]}" || {
+		echo "Noarch APK differs between SDK targets: ${app_artifacts[index]##*/}" >&2
+		exit 1
+	}
+done
 arches=(x86_64 aarch64_generic)
 runtime=()
 for arch in "${arches[@]}"; do

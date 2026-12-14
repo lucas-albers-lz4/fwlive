@@ -15,7 +15,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='fwlive-owner-guard-') as tmp:
         binary = str(Path(tmp) / 'guard')
         subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
-                        str(HERE / 'guard.c'), '-o', binary], check=True)
+                        os.environ.get('FWLIVE_GUARD_TEST_SOURCE', str(HERE / 'guard.c')), '-o', binary], check=True)
         owner = str(os.getpid())
 
         def run(*args, fds=()):

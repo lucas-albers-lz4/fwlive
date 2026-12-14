@@ -18,6 +18,21 @@ feed_publish_root() {
 	printf '%s' "$here"
 }
 
+# Read the recipe selected by the release checkout. Missing markers preserve
+# the historical stock feed; unrecognised markers fail closed.
+feed_publish_apk_recipe_profile() {
+	local checkout="$1" marker="$1/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+	[[ -d "$checkout" ]] || return 1
+	if [[ ! -e "$marker" && ! -L "$marker" ]]; then
+		printf '%s\n' stock
+		return
+	fi
+	[[ -f "$marker" && ! -L "$marker" ]] || return 1
+	[[ "$(cat "$marker")" == optional-install-if-v1 ]] || return 1
+	[[ -f "$checkout/openwrt-feed/fwlive-poll-runtime/Makefile" ]] || return 1
+	printf '%s\n' optional-install-if-v1
+}
+
 # Keep a single leading separator even when pwd preserves a // spelling.
 feed_publish_physical_dir() {
 	local physical

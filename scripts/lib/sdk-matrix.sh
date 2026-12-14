@@ -486,6 +486,13 @@ sdk_matrix_feeds_lock_path() {
 	printf '%s/scripts/feeds.lock/%s/feeds.conf' "$(sdk_matrix_root)" "$label"
 }
 
+# Older release checkouts do not contain the split runtime recipe, even when
+# this current helper is overlaid for a 25.12 reproducibility build.
+sdk_matrix_needs_poll_runtime() {
+	[[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]] || return 1
+	[[ -f "$(sdk_matrix_root)/openwrt-feed/fwlive-poll-runtime/Makefile" ]]
+}
+
 sdk_matrix_feeds_ready() {
 	# Require .config, upstream feed .git dirs, package present, and lock stamp
 	# matching the pinned feeds.conf so a restored cache cannot skip refresh
@@ -494,6 +501,8 @@ sdk_matrix_feeds_ready() {
 	# Every check names itself so a failed readiness probe explains WHY
 	# "Run: ./scripts/docker-sdk.sh setup" was printed (2026-08-25 publish
 	# regression: the probe failed silently and the setup hint was useless).
+	local need_runtime=0
+	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
 	sdk_matrix_compose_run sh -c '
 		stamp=/builder/feeds/.fwlive-feeds.lock.sha
 		lock=/work/fwlive/scripts/feeds.lock/$1/feeds.conf
@@ -507,11 +516,14 @@ sdk_matrix_feeds_ready() {
 		[ -d /builder/feeds/luci/.git ] || { echo "probe: missing luci .git" >&2; exit 1; }
 		find -L /builder/feeds -maxdepth 8 -path "*/luci-app-fwlive/Makefile" 2>/dev/null | grep -q . \
 			|| { echo "probe: luci-app-fwlive Makefile not found" >&2; exit 1; }
+		if [ "$2" = 1 ]; then
+			[ -f /builder/package/feeds/fwlive/fwlive-poll-runtime/Makefile ] || { echo "probe: fwlive-poll-runtime not installed" >&2; exit 1; }
+		fi
 		# shellcheck disable=SC1091
 		. /work/fwlive/scripts/lib/feeds-lock.sh
 		feeds_lock_assert_heads "$lock" /builder/feeds base packages luci \
 			|| { echo "probe: feed HEAD/pin mismatch" >&2; exit 2; }
-	' sh "$SDK_MATRIX_VERSION_LABEL"
+	' sh "$SDK_MATRIX_VERSION_LABEL" "$need_runtime"
 }
 
 sdk_matrix_feeds_base_packages() {
@@ -519,7 +531,8 @@ sdk_matrix_feeds_base_packages() {
 }
 
 sdk_matrix_feeds_setup() {
-	local lock_path base_pkgs base_pkgs_q
+	local lock_path base_pkgs base_pkgs_q need_runtime=0
+	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
 	lock_path="$(sdk_matrix_feeds_lock_path "$SDK_MATRIX_VERSION")"
 	base_pkgs="$(sdk_matrix_feeds_base_packages)"
 	# Escape each package so they remain separate argv tokens inside sh -ec "…".
@@ -573,12 +586,13 @@ sdk_matrix_feeds_setup() {
 		./scripts/feeds install -p base ${base_pkgs_q}
 		./scripts/feeds install luci-base
 		./scripts/feeds update fwlive
+		[ \"\$2\" != 1 ] || ./scripts/feeds install -p fwlive fwlive-poll-runtime
 		./scripts/feeds install luci-app-fwlive
 		rm -rf tmp
 		make defconfig
 		sha256sum /work/fwlive/scripts/feeds.lock/\$label/feeds.conf \
 			| awk '{print \$1}' > feeds/.fwlive-feeds.lock.sha
-	" sh "$SDK_MATRIX_VERSION_LABEL"
+	" sh "$SDK_MATRIX_VERSION_LABEL" "$need_runtime"
 }
 
 # Epoch for reproducible package timestamps (override via SOURCE_DATE_EPOCH env).
@@ -626,7 +640,8 @@ sdk_matrix_clear_builder_package_artifacts() {
 			[ -d "$dir" ] || continue
 			rm -f "$dir"/luci-app-fwlive_*.ipk \
 				"$dir"/luci-app-fwlive_*.apk \
-				"$dir"/luci-app-fwlive-*.apk
+				"$dir"/luci-app-fwlive-*.apk \
+				"$dir"/fwlive-poll-runtime-*.apk
 		done
 	' sh "$arch"
 }
@@ -651,14 +666,60 @@ sdk_matrix_make() {
 	quoted="$(printf ' %q' "${args[@]}")"
 	local sde
 	sde="$(sdk_matrix_source_date_epoch)"
-	echo "→ SOURCE_DATE_EPOCH=${sde} make package/luci-app-fwlive/compile V=s${quoted}" >&2
-	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/luci-app-fwlive/compile V=s${quoted}"
+	[[ "$sde" =~ ^[0-9]+$ ]] || { echo "sdk-matrix: invalid source date epoch" >&2; return 1; }
+	local epoch_arg=""
+	# Restrict the new timestamp contract to release checkouts that opted in.
+	local profile="$(sdk_matrix_root)/openwrt-feed/luci-app-fwlive/apk-recipe-profile"
+	if [[ -e "$profile" || -L "$profile" ]]; then
+		[[ -f "$profile" && ! -L "$profile" && "$(cat "$profile")" == optional-install-if-v1 ]] || {
+			echo "sdk-matrix: invalid APK recipe profile" >&2; return 1;
+		}
+		if sdk_matrix_needs_poll_runtime; then epoch_arg=" PKG_SOURCE_DATE_EPOCH=${sde}"; fi
+	fi
+	if sdk_matrix_needs_poll_runtime; then
+		echo "→ SOURCE_DATE_EPOCH=${sde} make${epoch_arg} package/fwlive-poll-runtime/compile V=s${quoted}" >&2
+		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make${epoch_arg} package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
+	fi
+	echo "→ SOURCE_DATE_EPOCH=${sde} make${epoch_arg} package/luci-app-fwlive/compile V=s${quoted}" >&2
+	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make${epoch_arg} package/luci-app-fwlive/compile V=s${quoted}" || return 1
+	# A helper overlaid onto an older checkout must not require a tool that
+	# did not exist at that checkout. The source SDK build remains unchanged.
+	if sdk_matrix_needs_poll_runtime && [[ -f "$(sdk_matrix_root)/scripts/lib/repack-poll-runtime.py" ]]; then
+		sdk_matrix_repack_poll_runtime || return 1
+	fi
+}
+
+sdk_matrix_repack_poll_runtime() {
+	sdk_matrix_compose_run sh -ec '
+		arch=$1
+		dir="/builder/bin/packages/$arch/fwlive"
+		set -- "$dir"/luci-app-fwlive-*.apk
+		[ "$#" = 1 ] && [ -f "$1" ] || exit 1
+		app=$1
+		set -- "$dir"/fwlive-poll-runtime-*.apk
+		[ "$#" = 1 ] && [ -f "$1" ] || exit 1
+		runtime=$1
+		tmp="$runtime.metadata.$$"
+		[ ! -e "$tmp" ] && [ ! -L "$tmp" ] || exit 1
+		trap "rm -f \"\$tmp\"" EXIT
+		trap "exit 1" HUP INT TERM
+		/builder/staging_dir/host/bin/fakeroot \
+			-l /builder/staging_dir/host/lib/libfakeroot.so \
+			-f /builder/staging_dir/host/bin/faked \
+			python3 /work/fwlive/scripts/lib/repack-poll-runtime.py \
+			/builder/staging_dir/host/bin/apk "$app" "$runtime" "$arch" "$tmp"
+		mv -f "$tmp" "$runtime"
+		trap - EXIT HUP INT TERM
+	' sh "$SDK_MATRIX_PACKAGE_ARCH"
 }
 
 sdk_matrix_clean_package() {
 	sdk_matrix_feeds_ready \
 		|| { echo "Run: ./scripts/docker-sdk.sh setup --target $SDK_MATRIX_TARGET --version $SDK_MATRIX_VERSION" >&2; return 1; }
-	sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/luci-app-fwlive/clean V=s'
+	sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/luci-app-fwlive/clean V=s' || return 1
+	if sdk_matrix_needs_poll_runtime; then
+		sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/fwlive-poll-runtime/clean V=s' || return 1
+	fi
 }
 
 # Fill nameref array with matching luci-app-fwlive ipk/apk paths under dest.
@@ -681,6 +742,19 @@ sdk_matrix_out_package_candidates() {
 	[[ $nullglob_was -eq 1 ]] || shopt -u nullglob
 }
 
+# Runtime is an architecture-specific companion only on the 25.12 line.
+sdk_matrix_out_poll_runtime_candidates() {
+	local dest="$1"
+	local -n _sdk_matrix_runtime="$2"
+	local nullglob_was=0
+	_sdk_matrix_runtime=()
+	[[ -d "$dest" ]] || return 0
+	shopt -q nullglob && nullglob_was=1
+	shopt -s nullglob
+	_sdk_matrix_runtime=("${dest}"/fwlive-poll-runtime-*.apk "${dest}"/fwlive/fwlive-poll-runtime-*.apk)
+	[[ $nullglob_was -eq 1 ]] || shopt -u nullglob
+}
+
 # True when dest holds a luci-app-fwlive ipk/apk (fwlive/ subdir or dest root).
 sdk_matrix_out_has_package() {
 	local dest="$1"
@@ -693,19 +767,21 @@ sdk_matrix_out_has_package() {
 	return 1
 }
 
-# Drop leftover luci-app-fwlive artifacts so a reused out/ cannot satisfy copy_out.
+# Drop leftover app and runtime artifacts before copying from a reused SDK.
 sdk_matrix_clear_out_packages() {
 	local dest="$1"
-	local -a candidates=()
+	local -a candidates=() runtimes=()
 	local f
 	sdk_matrix_out_package_candidates "$dest" candidates
-	for f in "${candidates[@]}"; do
+	sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
+	for f in "${candidates[@]}" "${runtimes[@]}"; do
 		rm -f "$f" || return 1
 	done
 }
 
 sdk_matrix_copy_out() {
-	local root out_mount dest_host out_uid out_gid
+	local root out_mount dest_host out_uid out_gid f
+	local -a runtimes=()
 	root="$(sdk_matrix_root)"
 	out_mount="${root}/out"
 	dest_host="${out_mount}/${SDK_MATRIX_PACKAGE_ARCH}/${SDK_MATRIX_VERSION_LABEL}"
@@ -762,6 +838,16 @@ sdk_matrix_copy_out() {
 		echo "sdk-matrix: no luci-app-fwlive package artifact under ${dest_host}" >&2
 		echo "sdk-matrix: expected luci-app-fwlive_*_all.ipk or luci-app-fwlive-*.apk (or luci-app-fwlive_*.apk)" >&2
 		return 1
+	fi
+	sdk_matrix_out_poll_runtime_candidates "$dest_host" runtimes
+	if sdk_matrix_needs_poll_runtime; then
+		if [[ ${#runtimes[@]} != 1 || ! -f "${runtimes[0]:-}" ]]; then
+			echo "sdk-matrix: expected exactly one fwlive-poll-runtime APK under ${dest_host}; found ${#runtimes[@]}" >&2
+			return 1
+		fi
+	else
+		# SDK volumes are reused and copy-out can be called without a build.
+		for f in "${runtimes[@]}"; do rm -f "$f" || return 1; done
 	fi
 	echo "Packages under: ${SDK_MATRIX_OUT_DIR}/" >&2
 }
