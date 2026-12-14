@@ -4,7 +4,7 @@
 set -eu
 case "$#:${1:-}:${2:-}" in
 	3:--disposable-qemu:stock) expected_mounts=0 ;;
-	3:--disposable-qemu:guarded) expected_mounts=1 ;;
+	3:--disposable-qemu:guarded|3:--disposable-qemu:mixed) expected_mounts=1 ;;
 	*) exit 1 ;;
 esac
 mode=$2
@@ -34,6 +34,10 @@ absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 for path in "$adaptive_state" "$adaptive_state.lock" "$adaptive_off"; do
 	absent "$path" || exit 1
 done
+if [ "$mode" = mixed ]; then
+	# shellcheck source=/dev/null
+	. ./mixed-peers.sh
+fi
 
 umask 077
 work=$(mktemp -d /tmp/fw1502-reply-memory.XXXXXX)
@@ -109,6 +113,7 @@ cleanup() {
 	# Release an owned gate on early failure so every client can finish its bounded call.
 	if [ -n "$clients" ]; then : >"$work/go"; drain_clients || :; fi
 	stop_sampler || restored=1
+	if [ "$mode" = mixed ]; then mixed_cleanup || restored=1; fi
 	if [ "$owns_adaptive" -eq 1 ]; then reset_adaptive || restored=1; fi
 	if [ "$system_changed" -eq 1 ]; then
 		uci revert system || restored=1
@@ -273,11 +278,16 @@ measure() {
 		[ "$(( $(ticks) - gate_ready ))" -lt 200 ]
 		ucode -e 'sleep(10)'
 	done
+	if [ "$mode" = mixed ]; then
+		mixed_start
+		mixed_peers_active || { echo 'Both peer slots must be occupied at poll start' >&2; return 1; }
+	fi
 	started=$(ticks)
 	: >"$work/go"
 	drain_clients
 	elapsed=$(( $(ticks) - started ))
 	stop_sampler
+	if [ "$mode" = mixed ]; then mixed_finish "$rpcd_pid" "$rpcd_start"; fi
 	report=$(awk '
 		/^RESULT / { result=$0; n++ }
 		END {
@@ -295,10 +305,27 @@ measure() {
 		verify_rows "response.$lane" "$rows" rpc
 		reply_bytes="${reply_bytes:+$reply_bytes,}$(wc -c <"$work/response.$lane")"
 	done
-	[ "$peak" -le "$lanes" ]
+	if [ "$mode" = mixed ]; then
+		[ "$peak" -eq "$((lanes + 2))" ]
+	else
+		[ "$peak" -le "$lanes" ]
+	fi
 	printf 'BATCH mode=%s rows=%s lanes=%s attempt=%s logd_bytes=%s http_bytes=%s elapsed_cs=%s %s\n' \
 		"$mode" "$rows" "$lanes" "$attempt" "$raw_bytes" "$reply_bytes" "$elapsed" "$report"
 }
+
+if [ "$mode" = mixed ]; then
+	sample_raw 2000 window
+	verify_rows window 2000 raw
+	raw_bytes=$(wc -c <"$work/window")
+	mixed_prepare "$work"
+	measure 2000 2 1
+	sample_raw 2000 window.after
+	cmp -s "$work/window" "$work/window.after"
+	echo 'PASS sampled four-worker overlap, two complete polls, matched rules and resolver recovery'
+	exit 0
+fi
+
 for planned in 50 500 2000; do
 	sample_raw "$planned" window
 	verify_rows window "$planned" raw

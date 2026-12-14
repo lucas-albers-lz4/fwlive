@@ -789,6 +789,37 @@ Treat the results as measurements of these matched guest workloads. A
 package memory budget still needs target hardware and combined poll,
 rules and resolver measurements. [Linux procfs accounting](https://docs.kernel.org/6.13/filesystems/proc.html)
 
+### Exercise poll, rules and resolver together (#1500, #1502)
+
+Stage the [shared admission peers](../ucode-rpcd-pidns/shared-admission/README.md#run-the-checks)
+in the root-owned `/tmp/fw1504` directory, including the `fixture` executable
+produced by their SDK build. Install the resolver from the verified offline
+feed. Use the same guarded poll APK fixture and sampler as above. Run from
+`/tmp/fw1502` with the guest disconnected from the network.
+
+```sh
+sh admission-compare.sh --disposable-qemu /path/to/guard --measure-mixed /path/to/reply-memory-sampler
+```
+
+This mode uses the dedicated poll pool. A rules worker waits on the stock
+firewall UCI lock. The native resolver sends PTR queries to the fixed silent
+listener on guest loopback. The runner rechecks both peers and their slots
+at the start gate before sending two authorized 2,000-row polls. It releases
+the rules lock about one second after the gate so rules can finish within
+its five-second deadline. The resolver has its own three-second deadline.
+The sampler must observe a sample with all four revalidated rpcd workers.
+Use `overlap_*` for the maximum sampled value at four workers and `peak_*`
+for the whole batch, including the poll tail. The daemon `*_hwm_kb` fields are
+lifetime values and can include earlier batches.
+
+The resolver must reach its own deadline and leave no worker namespace.
+Both poll replies retain all rows and the rules reply matches after lock
+release. The resolver's normal loopback reply recovers through the same
+rpcd. Cleanup restores the original configuration and interface, removes
+the temporary peer and verifies that both pools release their slots. This
+isolated sample includes real waits through the installed guest worker
+paths. Device headroom and production pool sizing remain separate.
+
 ### Routed forwarding smoke
 
 Use the disposable setup above with the two TAPs from

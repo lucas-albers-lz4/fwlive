@@ -2,7 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Compare temporary admission domains on an isolated disposable Q35 guest.
 set -eu
-[ "$#" = 2 ] && [ "$1" = --disposable-qemu ] || exit 2
+sampler=
+case "$#:${1:-}:${3:-}" in
+	2:--disposable-qemu:) ;;
+	4:--disposable-qemu:--measure-mixed)
+		sampler=$4
+		case "$sampler" in /*) ;; *) exit 2 ;; esac
+		[ -f "$sampler" ] && [ ! -L "$sampler" ] && [ -x "$sampler" ] || exit 2
+		;;
+	*) exit 2 ;;
+esac
 [ "$(id -u)" = 0 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
@@ -12,6 +21,14 @@ grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 peer=/tmp/fw1504
 plugin=/usr/libexec/rpcd/fw1500shared
 [ -d "$peer" ] && [ ! -L "$peer" ]
+if [ -n "$sampler" ]; then
+	[ -f "$peer/fixture" ] && [ ! -L "$peer/fixture" ] && [ -x "$peer/fixture" ] || exit 1
+	ucode -S -e '
+		import { lstat } from "fs";
+		const file = lstat(ARGV[0]);
+		assert(file?.type == "file" && file.uid == 0 && !(file.mode & 0022));
+	' "$peer/fixture"
+fi
 # No target path, stale object or previous lock inode may be reused.
 for path in "$plugin" "$peer/slot-one" "$peer/slot-two"; do
 	if [ -e "$path" ] || [ -L "$path" ]; then
@@ -134,6 +151,10 @@ for _ in 1 2 3 4 5; do
 	sleep 1
 done
 [ "$peer_ready" = 1 ]
-sh owner-overlay.sh --disposable-qemu "$2" --poll-admission dedicated
-sh owner-overlay.sh --disposable-qemu "$2" --poll-admission shared
-echo 'PASS dedicated and shared admission comparisons'
+if [ -n "$sampler" ]; then
+	sh owner-overlay.sh --disposable-qemu "$2" --measure-mixed "$sampler"
+else
+	sh owner-overlay.sh --disposable-qemu "$2" --poll-admission dedicated
+	sh owner-overlay.sh --disposable-qemu "$2" --poll-admission shared
+	echo 'PASS dedicated and shared admission comparisons'
+fi
