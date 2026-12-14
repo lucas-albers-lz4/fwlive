@@ -60,7 +60,7 @@ invoke() {
 		const reply = transactInstalled(ARGV[0], () => {
 			const fp = open("/tmp/fw1505-rpc/reloads", "a", 0600);
 			assert(fp && fp.write("reload\n") === 7 && fp.close(), "cannot record reload");
-			return system(["/bin/sh", "-ec", "/sbin/fw4 check >&2; exec /sbin/fw4 reload >&2"]) === 0;
+			return system(["/bin/sh", "-ec", "/sbin/fw4 check >&2; exec /etc/init.d/firewall reload >&2"]) === 0;
 		});
 		printf("%J\n", reply);
 	' "$1"
@@ -87,15 +87,42 @@ echo 'PASS installed paths enabled the native mask and applied the fw4 log rule'
 
 uci set 'firewall.@zone[0].input=DROP'
 pending=$(uci changes firewall)
+[ -n "$pending" ]
 original=$(sha256sum /etc/config/firewall /tmp/.uci/firewall)
 reply=$(invoke restore)
 assert_reply "$reply" firewall_changes_pending
 [ "$original" = "$(sha256sum /etc/config/firewall /tmp/.uci/firewall)" ]
-[ "$pending" = "$(uci changes firewall)" ]
+after_pending=$(uci changes firewall)
+[ "$pending" = "$after_pending" ]
 [ "$(wc -l <"$work/reloads")" -eq 1 ]
 verify_rules 1
 uci revert firewall
 echo 'PASS native restore refused actual shared UCI staging without reloading'
+
+uci set 'firewall.@zone[1].log=7'
+uci commit firewall
+original=$(sha256sum /etc/config/firewall /etc/fwlive/wan-log-baseline-v2)
+reply=$(invoke restore)
+assert_reply "$reply" baseline_value_mismatch
+[ "$(mask)" = 7 ]
+[ "$original" = "$(sha256sum /etc/config/firewall /etc/fwlive/wan-log-baseline-v2)" ]
+[ "$(wc -l <"$work/reloads")" -eq 1 ]
+verify_rules 1
+uci set 'firewall.@zone[1].log=3'
+uci commit firewall
+echo 'PASS native restore preserved a later committed operator mask and the original marker'
+
+cp /etc/config/firewall /var/run/uci/firewall
+sed -i "s/option log '3'/option log '7'/" /var/run/uci/firewall
+[ "$(mask)" = 7 ]
+original=$(sha256sum /etc/config/firewall /var/run/uci/firewall /etc/fwlive/wan-log-baseline-v2)
+reply=$(invoke restore)
+assert_reply "$reply" state_failed
+[ "$original" = "$(sha256sum /etc/config/firewall /var/run/uci/firewall /etc/fwlive/wan-log-baseline-v2)" ]
+[ "$(wc -l <"$work/reloads")" -eq 1 ]
+verify_rules 1
+rm /var/run/uci/firewall
+echo 'PASS native restore refused the configured firewall override without a reload or file change'
 
 reply=$(invoke restore)
 assert_reply "$reply" changed

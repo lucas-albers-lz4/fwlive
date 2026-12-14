@@ -382,20 +382,22 @@ observer savedir. It confines staging to the native writer's own root-owned
 savedir and checks both the native parsed changes and the raw shared delta.
 A configured firewall override still requires the shell path.
 
-A disposable networkless 25.12.5 Q35 guest bind-mounted private config,
-state and delta directories at the installed paths inside its private
-mount namespace. Its separate network namespace started with an empty nft
-ruleset. Real fw4 applied the native Enable and removed the log rule on
-Restore. A shared CLI edit in between blocked Restore without a reload
-or changed bytes. The original `002` mask and the named nft canary were
-verified after recovery. The guest compared the stock config, pending
-changes and stateless rules outside the namespace before powering down.
+A networkless 25.12.5 Q35 guest with KVM, one vCPU and 128 MiB
+bind-mounted private config, state and delta directories at the installed
+paths. Its separate network namespace started with an empty nft ruleset.
+The stock `/etc/init.d/firewall reload` applied Enable and removed the log
+rule on Restore. A pending CLI edit, a later committed mask and a configured
+firewall override each blocked Restore. In each case the fixture checked
+the affected files and the applied nft rules and counted reloads. After
+clearing those conditions it restored the original `002` mask and kept
+the named nft canary. The stock config, pending changes and stateless rules
+outside the namespace matched before and after the test.
 
-Use the pinned `applied-reader` and `applied-ns` from the
+Build `applied-reader` and `applied-ns` with the commands in the
 [staged APK fixture](current-apk-applied/README.md). Stage them read-only
 alongside `guest-installed-uci.sh`, `guest-installed-uci-worker.sh`,
 `lifecycle.uc`, `direct.uc`, `lock.uc`, `state.uc` and their
-`SHA256SUMS`. From the matching disposable guest console run
+`SHA256SUMS`. After boot has finished, run
 `sh ./guest-installed-uci.sh --disposable-qemu` under `/mnt/fixture`.
 Discard the writable overlay after a clean shutdown.
 
@@ -403,5 +405,8 @@ This exercises the fixed paths and real fw4 inside the isolated guest
 namespace. The package's normal WAN RPC and uninstall paths still need
 qualification with this adapter.
 
-Fixture image SHA-256 `5c87d20a0d241516459d1cecb4888981d67b18153ffbab98ab48a54bd8762f1c`.
-Serial transcript SHA-256 `446103cbeb9a85d1ca45eed0afefe916c9ad37665b6d4e31604be3a43a6c81cc`.
+The rerun used Ubuntu GCC `13.3.0-6ubuntu2~24.04.2`. The fixture's
+`applied-reader` SHA-256 was `c38bb271c04240fbf04e2a835d3f8f829a35a582ec5499cc2a0b7154409f1fde`
+and `applied-ns` was `b5a86d518897c4c22e7d5f8e182b13f2d2714ca627e34d4fb05a1f1d0b9c8449`.
+Fixture image SHA-256 `6bf4daf10dace3668dd144980dfff480310c1d9a89bb35291d8629677dc1e002`.
+Serial transcript SHA-256 `8fa90fca90cc919525d1b7d2bd607de7df26592788e0528ed0f9dd0b550e6a1d`.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Disposable host fixture only. No rpcd method, system UCI or real reload.
+// Shared transaction for host fixtures and disposable installed-layout tests.
 import { fixtureUci, installedUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
@@ -130,8 +130,12 @@ export function transactWithState(dir, state, action, reload, onRetry, retries, 
 };
 
 export function transactInstalled(action, reload) {
-	const state = installedState();
-	return transact(installedUci(), state, action, reload, null, 5);
+	try {
+		const state = installedState();
+		return transact(installedUci(), state, action, reload, null, 5);
+	} catch (e) {
+		return { error: 'state_failed' };
+	}
 };
 
 export function transactFixture(dir, action, reload, onRetry, retries, afterStage) {
