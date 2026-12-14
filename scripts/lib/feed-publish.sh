@@ -248,6 +248,7 @@ feed_publish_find_artifact() {
 }
 
 # Resolve app + i18n paths for a matrix cell into FEED_PUBLISH_ARTIFACTS.
+# An explicit third argument selects a build directory for private staging.
 # Exit 0 when all are present; 1 when the app is missing (cell not built);
 # 2 when the app exists but a locale is missing (partial set — must not publish).
 feed_publish_resolve_artifacts() {
@@ -256,7 +257,7 @@ feed_publish_resolve_artifacts() {
 	local root dir lang prefix path rc
 	FEED_PUBLISH_ARTIFACTS=()
 	root="$(feed_publish_root)"
-	dir="${root}/out/x86_64/${version_label}/fwlive"
+	dir="${3:-${root}/out/x86_64/${version_label}/fwlive}"
 	if [[ -z "$pkg_version" ]]; then
 		echo "feed_publish_resolve_artifacts: expected package version is required" >&2
 		return 1
@@ -684,7 +685,7 @@ feed_publish_stage_opkg() {
 feed_publish_stage_apk() {
 	local version_key="$1" staging="$2"
 	local pkg_version="${3:-}"
-	local ver_label feed_dir artifact pkg_dir
+	local ver_label feed_dir artifact pkg_dir path ready_rc ready_out metadata validator
 	if [[ -z "$pkg_version" ]]; then
 		pkg_version="$(feed_publish_pkg_version)" || return 1
 	fi
@@ -697,7 +698,7 @@ feed_publish_stage_apk() {
 	artifact="${FEED_PUBLISH_ARTIFACTS[0]}"
 	mkdir -p "$feed_dir"
 	for path in "${FEED_PUBLISH_ARTIFACTS[@]}"; do
-		cp -a "$path" "$feed_dir/"
+		cp -a "$path" "$feed_dir/" || return 1
 	done
 	pkg_dir="$feed_dir"
 	[[ -n "${APK_FEED_SECRET_KEY:-}" ]] || {
@@ -727,7 +728,7 @@ feed_publish_stage_apk() {
 		echo "failed to export apk signing tools from SDK volume" >&2
 		return 1
 	fi
-	if docker run --rm --network none --user root --platform linux/amd64 \
+	if metadata=$(docker run --rm --network none --user root --platform linux/amd64 \
 		-v "${pkg_dir}:/feed/pkgdir" \
 		-v "${key_abs}:/feed/apk-secret.rsa:ro" \
 		-v "${tools_dir}:/feed/tools:ro" \
@@ -738,15 +739,24 @@ feed_publish_stage_apk() {
 			APK=/feed/tools/apk
 			test -x "$APK"
 			cd /feed/pkgdir
-			"$APK" mkndx --allow-untrusted --sign /feed/apk-secret.rsa --output packages.adb *.apk
-			'
+			"$APK" mkndx --allow-untrusted --sign /feed/apk-secret.rsa --output packages.adb *.apk >&2
+			"$APK" adbdump --allow-untrusted --format json packages.adb
+			')
 	then
 		rc=0
 	else
 		rc=$?
 	fi
 	rm -rf "$tools_dir" "$lib_dir"
-	[[ "$rc" -eq 0 ]] || return "$rc"
+	if [[ "$rc" -ne 0 ]]; then
+		rm -f "$pkg_dir/packages.adb"
+		return "$rc"
+	fi
+	validator="$(dirname "${BASH_SOURCE[0]}")/feed-apk-profile.py"
+	if ! printf '%s' "$metadata" | python3 "$validator" "$pkg_dir" ordinary; then
+		rm -f "$pkg_dir/packages.adb"
+		return 1
+	fi
 	printf '%s' "$artifact"
 }
 

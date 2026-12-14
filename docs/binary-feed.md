@@ -31,6 +31,42 @@ fwlive-packages/          (gh-pages branch)
 
 The package is **`_all`** — one feed URL per OpenWrt release line, not per CPU architecture.
 
+## Optional 25.12 runtime staging
+
+The local candidate stager keeps the same `25.12/all/packages.adb` URL
+and one noarch app. The SDK index names archives using
+`${name}-${version}-${arch}.apk`. This lets the x86/64 and ARM64
+runtimes share a package name and version while retaining distinct
+archives. The runtime is installed automatically when the exact app
+version and `libc` are installed. Other architectures can install
+the noarch app from the same index without the runtime. The 23.05 and
+24.10 IPK feeds use their existing layout.
+
+Use a separate build root containing the optional candidate artifacts
+in `<arch>/25.12.5/fwlive/`. Place the noarch app and translation
+archives in the x86/64 cell, and place each runtime in its matching
+architecture cell. Use a new local output directory and a disposable
+RSA key pair for staging.
+
+```sh
+./scripts/stage-optional-apk-feed.sh "$build_root" "$new_output" \
+  "$test_private_key" "$test_public_key"
+```
+
+The stager verifies the signed index and requires one noarch app,
+all three translations, and matching runtime revisions for
+`x86_64` and `aarch64_generic`. It checks the exact conditional
+dependency against the indexed app version and rejects a hard app
+dependency on the companion. The default publish script keeps the
+ordinary noarch-only APK feed and rejects that hard dependency too.
+The optional staging command does not publish or alter release assets.
+
+Run `bash tests/feed-apk-signed-matrix.test.sh` with the pinned SDK
+image cached locally to replay upgrade and rollback with test-signed
+synthetic payloads on `x86_64`, `aarch64_generic`, and `mips_24kc`.
+Building the optional runtime metadata and verifying the real split
+package payloads are separate release gates.
+
 ---
 
 ## Release manifest
