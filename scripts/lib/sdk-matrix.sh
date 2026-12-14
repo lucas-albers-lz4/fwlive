@@ -672,7 +672,36 @@ sdk_matrix_make() {
 		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
 	fi
 	echo "→ SOURCE_DATE_EPOCH=${sde} make package/luci-app-fwlive/compile V=s${quoted}" >&2
-	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/luci-app-fwlive/compile V=s${quoted}"
+	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/luci-app-fwlive/compile V=s${quoted}" || return 1
+	# A helper overlaid onto an older checkout must not require a tool that
+	# did not exist at that checkout. The source SDK build remains unchanged.
+	if sdk_matrix_needs_poll_runtime && [[ -f "$(sdk_matrix_root)/scripts/lib/repack-poll-runtime.py" ]]; then
+		sdk_matrix_repack_poll_runtime || return 1
+	fi
+}
+
+sdk_matrix_repack_poll_runtime() {
+	sdk_matrix_compose_run sh -ec '
+		arch=$1
+		dir="/builder/bin/packages/$arch/fwlive"
+		set -- "$dir"/luci-app-fwlive-*.apk
+		[ "$#" = 1 ] && [ -f "$1" ] || exit 1
+		app=$1
+		set -- "$dir"/fwlive-poll-runtime-*.apk
+		[ "$#" = 1 ] && [ -f "$1" ] || exit 1
+		runtime=$1
+		tmp="$runtime.metadata.$$"
+		[ ! -e "$tmp" ] && [ ! -L "$tmp" ] || exit 1
+		trap "rm -f \"\$tmp\"" EXIT
+		trap "exit 1" HUP INT TERM
+		/builder/staging_dir/host/bin/fakeroot \
+			-l /builder/staging_dir/host/lib/libfakeroot.so \
+			-f /builder/staging_dir/host/bin/faked \
+			python3 /work/fwlive/scripts/lib/repack-poll-runtime.py \
+			/builder/staging_dir/host/bin/apk "$app" "$runtime" "$arch" "$tmp"
+		mv -f "$tmp" "$runtime"
+		trap - EXIT HUP INT TERM
+	' sh "$SDK_MATRIX_PACKAGE_ARCH"
 }
 
 sdk_matrix_clean_package() {

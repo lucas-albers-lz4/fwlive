@@ -27,4 +27,19 @@ for name in fwlive-poll-runtime luci-app-fwlive; do
  cp "$artifact" /out/
  staging_dir/host/bin/apk adbdump "$artifact" > "/out/$name.adb.txt"
 done
+app=$(find /out -maxdepth 1 -type f -name 'luci-app-fwlive-*.apk')
+runtime=$(find /out -maxdepth 1 -type f -name 'fwlive-poll-runtime-*.apk')
+[ -f "$app" ] && [ -f "$runtime" ]
+tmp="$runtime.metadata.$$"
+[ ! -e "$tmp" ] && [ ! -L "$tmp" ]
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+/builder/staging_dir/host/bin/fakeroot \
+	-l /builder/staging_dir/host/lib/libfakeroot.so \
+	-f /builder/staging_dir/host/bin/faked \
+	python3 /source/scripts/lib/repack-poll-runtime.py \
+	/builder/staging_dir/host/bin/apk "$app" "$runtime" x86_64 "$tmp"
+mv -f "$tmp" "$runtime"
+trap - EXIT HUP INT TERM
+staging_dir/host/bin/apk adbdump "$runtime" > /out/fwlive-poll-runtime.adb.txt
 sha256sum /out/*.apk

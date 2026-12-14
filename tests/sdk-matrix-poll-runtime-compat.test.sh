@@ -40,8 +40,15 @@ sdk_matrix_feeds_ready() { :; }
 sdk_matrix_make
 if ! grep -q 'package/fwlive-poll-runtime/clean' "$log" ||
    ! grep -q 'package/fwlive-poll-runtime/compile' "$log"; then exit 1; fi
+# Pre-metadata split checkouts build without requiring a tool they lack.
+if grep -q 'repack-poll-runtime.py' "$log"; then exit 1; fi
+mkdir -p "$tmp/scripts/lib"
+: >"$tmp/scripts/lib/repack-poll-runtime.py"
+: >"$log"
+sdk_matrix_make
+if ! grep -q 'repack-poll-runtime.py' "$log"; then exit 1; fi
 mv "$tmp/openwrt-feed/fwlive-poll-runtime/Makefile" "$tmp/old-recipe"
 : >"$log"
 sdk_matrix_make
-if grep -q 'package/fwlive-poll-runtime/clean\|package/fwlive-poll-runtime/compile' "$log"; then exit 1; fi
+if grep -q 'package/fwlive-poll-runtime/clean\|package/fwlive-poll-runtime/compile\|repack-poll-runtime.py' "$log"; then exit 1; fi
 printf '%s\n' 'PASS SDK runtime operations follow the checked-out recipe and release'

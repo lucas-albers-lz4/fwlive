@@ -9,10 +9,11 @@ fixed helper paths change to support relocation. The 23.05 and 24.10 feed
 selectors remain unchanged. No runtime test modes or configurable source paths
 are introduced into the shipped entry.
 
-The runtime APK is still optional only in the explicit-install sense: the
-stock OpenWrt 25.12.5 SDK does not emit `install-if` metadata from a package
-recipe. No automatic runtime installation, signed-feed packaging, active
-transition safety, runtime upgrade or broad architecture coverage is claimed.
+The stock OpenWrt 25.12.5 SDK does not emit `install-if` metadata from a
+package recipe. The SDK build helper now applies the separately verified
+runtime-only metadata stage described below. Direct recipe builds remain raw.
+No signed-feed packaging, active transition safety, runtime upgrade or broad
+architecture coverage is claimed.
 The app still has the published `0.1.61-r2` version: a distinct app release is
 required before an exact-version optional companion can be distributed.
 
@@ -26,9 +27,9 @@ version operators, and pass each validated value to `apk mkpkg` as metadata,
 without evaluating shell text. For this runtime, the intended conditions are
 the **exact new app package version** and an installed base package such as
 `libc`; APK's architecture selection then chooses an available matching runtime.
-A deterministic runtime-only repack is an alternative only if payload bytes,
-permissions, all hook scripts, metadata, architecture, and timestamps are
-independently verified before signing. Neither extension is implemented here.
+The implemented runtime-only repack verifies payload manifest, permissions,
+all hook scripts, metadata, architecture and timestamps before output. It
+uses literal argv data, creates no signing keys and does not alter the app.
 The feed must also use architecture-distinct runtime filenames and qualified
 indexes; do not put an x86-only runtime behind a universal hard dependency.
 
@@ -48,7 +49,7 @@ The pinned offline 25.12.5 SDK compiled the actual recipe with
 `f1d57669a0976d2e7a2d79acd0c65a6a101ac3a967f7dc2ca7db762833a2d441`
 and no runtime dependency. The x86/64 runtime, including the ABI marker, had
 SHA-256 `6b8f1a71f961e30bed0d94fafe187628477205843548ed40d287526ac1d00c91`;
-its metadata has no install-if field. Both were copied from the real feed
+its raw SDK recipe metadata had no install-if field. Both were copied from the real feed
 recipe into the SDK `package/` tree; they were not published or signed.
 
 A fresh networkless Q35 guest installed the app alone. Its original status,
@@ -73,3 +74,45 @@ The collector pin helper SHA-256 was
 `d6125fd39f2ceb0e39ebf0485444e43bccdb87b8c1789e41d30486bc457966d4`.
 Neither guest exercised a version-changing package operation or a live runtime
 purge. The runtime must be installed explicitly for the native path here.
+
+
+## Runtime-only metadata stage
+
+The 25.12 SDK build helper inspects the noarch app ADB metadata and requires
+the fixed app name, a version-shaped string and no hard runtime dependency.
+It inspects the native runtime name and requested architecture, refuses an
+existing `install-if`, and adds exactly `libc` plus the **inspected app
+version**. It extracts and repacks only the runtime in a private workspace.
+The script checks that all other ADB fields, full path/file manifest including
+hashes, modes, ownership and timestamps, and hook scripts match exactly. It
+repeats the repack and requires identical bytes before publishing the new
+unsigned file. Apk is called with argv arrays, not generated shell text.
+The SDK wrapper uses fakeroot to preserve package ownership. A plain
+non-root extraction failed the manifest comparison, as intended.
+
+Raw recipe builds remain available: the stage runs after both SDK artifacts
+are built, and the standard SDK wrapper performs it only when both the 25.12
+split recipe and metadata tool exist in the checked-out tree. This preserves
+older app-only and pre-metadata checkouts. It uses no signing key. Negative
+host tests cover identity, architecture, hard dependency, pre-existing
+condition, timestamps, altered manifest, nondeterminism and existing output.
+
+Two complete networkless SDK builds from the same source and epoch produced
+the same app SHA-256
+`39526f3189ae03c3eed5d76c096ba14c09a337fc1f23dfae068bdf97fa77d5d4` and
+metadata-staged runtime SHA-256
+`fa3ae134758293e9c4d3df361dd4c235fb9f5716e2f21a6b42397c1b2bf7dee0`.
+The app remained the SDK output at `0.1.61-r2`; it was not repacked or bumped.
+The runtime metadata contains `libc` and `luci-app-fwlive=0.1.61-r2`. The
+metadata tool SHA-256 was
+`117b18d365bb88c3277dbe881f6ea13fb389c3ea34d3e14b66eac3bb5cb87247`.
+The SDK wrapper was also exercised directly on a separate actual pair, yielding
+the same runtime bytes while retaining the original app bytes. A prior Q35
+trial with a distinct lab app version validated auto-install and downgrade;
+it does not convert this r2 collision into release-safe metadata.
+
+**Do not publish this pair:** the currently inspected version equals stock r2,
+so an install-if index could select the companion for the old stock app too.
+Choose a distinct app release and qualify its package lifecycle and all feed
+architectures first. `install-if` does not make a failed retirement hook an
+atomic veto; the live purge and upgrade safety gates above remain open.
