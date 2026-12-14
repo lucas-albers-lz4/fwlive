@@ -228,6 +228,22 @@ marker 2
 [ ! -e "$dir/reload-intent" ]
 echo "PASS lifecycle $scenario"
 
+scenario=interrupted-no-write-retry
+reset_fixture 2
+rc=0
+invoke enable interrupted || rc=$?
+[ "$rc" = 44 ] || fail 'missed after-commit boundary'
+check 3 1 0
+marker 2
+[ -s "$dir/reload-intent" ] || fail 'missing committed intent'
+# Model an already-on retry terminating between generation and intent writes.
+printf '2\n' >"$dir/generation"
+run false enable
+check 3 3 1
+marker 2
+[ ! -e "$dir/reload-intent" ] || fail 'reload intent retained'
+echo "PASS lifecycle $scenario"
+
 scenario=toggle-rollback
 reset_fixture 6
 run firewall_reload_failed enable fail

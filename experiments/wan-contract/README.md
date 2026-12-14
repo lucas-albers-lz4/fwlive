@@ -413,12 +413,12 @@ Serial transcript SHA-256 `8fa90fca90cc919525d1b7d2bd607de7df26592788e0528ed0f9d
 
 ## Recover across a clean reboot
 
-The native transaction uses a reload intent only when it matches the current
-generation. A newer shell transaction can advance that generation. The
-native writer then clears the older intent only after checking that there
-is no ambiguous private UCI stage. The host lifecycle suite checks that it
-preserves an old private stage and intent, then recovers after the stage
-has been cleared.
+Only an intent from the current generation can authorize reclaiming a
+private UCI stage. A newer shell transaction can advance that generation.
+The writer preserves an ambiguous stage and its intent. If a retry advanced
+the generation and exited before replacing the intent, the writer can verify
+that the committed log mask and baseline still match. It then reloads under
+a fresh plan. The host lifecycle suite verifies both cases.
 
 On a networkless 25.12.5 Q35 guest with KVM, one vCPU and 96 MiB, the native
 worker exited after committing Enable and before reloading. The rule was
@@ -438,6 +438,6 @@ boot, remount the fixture and run `sh guest-boot-recovery.sh --disposable-qemu c
 The package's managed downgrade and unexpected power loss still need
 separate qualification.
 
-Fixture image SHA-256 `359798eb6d0ffe7f6214bda2a2535a8e52bb50f427c4563917f7a51765acaf65`.
-First boot serial SHA-256 `458e134ef66d8f05fa4a46b0230ac756c68c26bd51fbce3a274f9dcfb76e0c02`.
-Second boot serial SHA-256 `b52111e19b0ae9807e302a77f213b894268ca55d57e7d0ea9397600e0341e8ed`.
+Fixture image SHA-256 `700b5274f852cdaa9942ece82703b436b5a568d6a873fca56ea4753c65169384`.
+First boot serial SHA-256 `6167f1429399f224d9e8d52ca795ebf87fa39b46240672cfd583e49ec9024c3a`.
+Second boot serial SHA-256 `8aba099e54f630edcc7ff9feeac61e05dbcb3cbb017c2d3331528dddbaefd55e`.

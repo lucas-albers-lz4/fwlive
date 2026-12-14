@@ -26,12 +26,19 @@ verify_rules() {
 	awk -v count="$1" 'index($0, "log prefix \"reject wan forward: \"") { logs++ } END { exit logs+0 != count }' "$work/forward-wan"
 }
 reload() { fw4 check >&2 && /etc/init.d/firewall reload >&2; }
+absent() {
+	for path in "$@"; do
+		[ ! -e "$path" ] || return 1
+		[ ! -L "$path" ] || return 1
+	done
+}
 
 case "$2" in
 prepare)
-	[ ! -e /etc/fwlive ] && [ ! -e /var/run/fwlive ]
+	absent /etc/fwlive /var/run/fwlive
 	[ "$(uci -q get 'firewall.@zone[1].name')" = wan ]
-	[ -z "$(uci changes firewall)" ]
+	pending=$(uci changes firewall)
+	[ -z "$pending" ]
 	mkdir "$work"
 	cp -p /etc/config/firewall "$work/firewall"
 	sha256sum /etc/config/network /etc/config/rpcd > "$work/untouched"
@@ -48,16 +55,26 @@ prepare)
 		const reply = transactInstalled("enable", () => exit(44));
 		die("missed after-commit boundary: " + sprintf("%J", reply));
 	' || rc=$?
-	[ "$rc" = 44 ] && [ "$(mask)" = 3 ]
-	[ -s "$intent" ] && [ -s "$marker" ] && [ -s "$generation" ] && [ ! -s "$writer/firewall" ]
-	[ ! -e /etc/fwlive/wan-log-reload-intent ]
+	[ "$rc" = 44 ]
+	[ "$(mask)" = 3 ]
+	[ -s "$intent" ]
+	[ -s "$marker" ]
+	[ -s "$generation" ]
+	[ ! -s "$writer/firewall" ]
+	[ ! -L "$writer/firewall" ]
+	absent /etc/fwlive/wan-log-reload-intent
 	verify_rules 0
 	echo 'PASS native process exited after commit and before reload with volatile intent'
 	;;
 check)
-	[ -s "$work/boot-before" ] && ! cmp -s "$work/boot-before" "$boot_id"
-	[ ! -e "$generation" ] && [ ! -e "$intent" ] && [ ! -e "$writer" ]
-	[ -s "$marker" ] && [ "$(mask)" = 3 ]
+	before=$(cat "$work/boot-before")
+	after=$(cat "$boot_id")
+	[ -n "$before" ]
+	[ -n "$after" ]
+	[ "$before" != "$after" ]
+	absent "$generation" "$intent" "$writer"
+	[ -s "$marker" ]
+	[ "$(mask)" = 3 ]
 	verify_rules 1
 	echo 'PASS a fresh OpenWrt boot applied the committed rule with the baseline intact'
 	ucode -S -e '
@@ -66,7 +83,10 @@ check)
 			system(["/bin/sh", "-ec", "/sbin/fw4 check >&2; exec /etc/init.d/firewall reload >&2"]) === 0);
 		assert(reply.changed === true && !exists(reply, "error"), sprintf("%J", reply));
 	'
-	[ "$(mask)" = 002 ] && [ ! -e "$intent" ] && [ ! -e "$marker" ] && [ ! -s "$writer/firewall" ]
+	[ "$(mask)" = 002 ]
+	absent "$intent" "$marker"
+	[ ! -s "$writer/firewall" ]
+	[ ! -L "$writer/firewall" ]
 	verify_rules 0
 	cp -p "$work/firewall" /etc/config/firewall
 	reload
