@@ -3,13 +3,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run only with the known private IPK on a networkless Q35 overlay.
 set -eu
-[ "$#" = 1 ] && [ "$1" = --disposable-qemu ] || exit 2
+stop_mode=0
+case "$#:${1:-}:${2:-}" in
+	1:--disposable-qemu:) ;;
+	2:--disposable-qemu:--stop) stop_mode=1 ;;
+	*) exit 2 ;;
+esac
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1504 ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 release=$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'$/\1/p" /etc/openwrt_release)
 case "$release" in
-	23.05.5) companion_sha=f83dfa70d1ee2e5d535475c36b280fc24e460125250a80b0ce614e1a231cbbf3; guard_sha=4ea6a5e8e7d4c2bc69682f2b5c3724c62c2d16feb1ac5143c9dd9dc451de54a4 ;;
-	24.10.8) companion_sha=6ec613409f65d33e5d9187bab4a6cc91f68d626939fa79443d4bc774e40ce1ff; guard_sha=b0c10a860c1f1042de09279292829f9a70a61879e2f53726e59f69b0e4788590 ;;
+	23.05.5) companion_sha=f83dfa70d1ee2e5d535475c36b280fc24e460125250a80b0ce614e1a231cbbf3; guard_sha=4ea6a5e8e7d4c2bc69682f2b5c3724c62c2d16feb1ac5143c9dd9dc451de54a4; stop_sha=fdaac379cdd2af1baecfae0357c52f85c24a3721da131811f9b0de9d97d50c35 ;;
+	24.10.8) companion_sha=6ec613409f65d33e5d9187bab4a6cc91f68d626939fa79443d4bc774e40ce1ff; guard_sha=b0c10a860c1f1042de09279292829f9a70a61879e2f53726e59f69b0e4788590; stop_sha=97eb7538b65412edf7e2d24f4e7b317c9b76631225c31795679f25c3f063833c ;;
 	*) exit 2 ;;
 esac
 [ "$(uname -m)" = x86_64 ]
@@ -22,6 +27,10 @@ mount_count() { awk -v p="$1" '$5 == p { n++ } END { print n+0 }' /proc/self/mou
 printf '%s  %s\n' \
 	"$companion_sha" "$companion" \
 	"$guard_sha" "$guard" | sha256sum -c -
+if [ "$stop_mode" = 1 ]; then
+	[ -f stop-guard ] && [ ! -L stop-guard ] && [ -x stop-guard ] || exit 1
+	printf '%s  %s\n' "$stop_sha" stop-guard | sha256sum -c -
+fi
 for path in silent slot-one slot-two companion.sh; do
 	[ ! -e "$path" ] || exit 1
 	[ ! -L "$path" ] || exit 1
@@ -65,6 +74,7 @@ before_methods=$(signatures)
 [ "$(printf '%s\n' "$before_methods" | wc -l)" = 6 ]
 before_status=$(ubus -t 2 call fwlive logging_status)
 mount_id=''
+guard_mount_id=''
 lock_held=0
 silent_owned=0
 proc_sink=''
@@ -95,6 +105,10 @@ cleanup() {
 		else
 			result=1
 		fi
+	fi
+	if [ -n "$guard_mount_id" ]; then
+		if pidof rpcd >/dev/null; then /etc/init.d/rpcd stop || result=1; fi
+		if [ -z "$(pidof rpcd || :)" ]; then release_bind "$guard" "$guard_mount_id" || result=1; else result=1; fi
 	fi
 	if [ -n "$mount_id" ]; then release_bind "$companion" "$mount_id" || result=1; fi
 	uci revert rpcd || result=1
@@ -176,6 +190,11 @@ sh stage.sh "$companion"
 mount_id=$(identity companion.sh)
 mount -o bind companion.sh "$companion"
 [ "$(mount_count "$companion")" = 1 ] && [ "$(identity "$companion")" = "$mount_id" ] || exit 1
+if [ "$stop_mode" = 1 ]; then
+	guard_mount_id=$(identity stop-guard)
+	mount -o bind stop-guard "$guard"
+	[ "$(mount_count "$guard")" = 1 ] && [ "$(identity "$guard")" = "$guard_mount_id" ] || exit 1
+fi
 [ "$(signatures)" = "$before_methods" ] && [ "$(ubus -t 2 call fwlive logging_status)" = "$before_status" ] || exit 1
 slots_free
 sid=$(login luci-app-fwlive)
@@ -379,3 +398,88 @@ cmp "$work/local-resolve" "$work/recovered-resolve"
 same_proc "$daemon" "$daemon_start"
 slots_free
 echo 'PASS same-session, same-rpcd rules and loopback PTR recovery'
+
+assert_interrupted() {
+	if wait "$1" && [ -s "$2" ]; then
+		ucode -S -e '
+			import { stdin } from "fs";
+			const reply = json(stdin);
+			assert(reply?.error || reply?.result?.[0] !== 0);
+		' <"$2"
+	fi
+}
+
+if [ -n "$guard_mount_id" ]; then
+	query_count=$(wc -l <"$work/queries")
+	( set -C; : >silent )
+	silent_owned=1
+	exec 8</etc/config/firewall
+	flock -n -x 8
+	lock_held=1
+	restart_start=$(state)
+	fetch rules 8 8<&- >"$work/restart-rules" 2>/dev/null &
+	rules_client=$!
+	fetch slow 6 8<&- >"$work/restart-resolve" 2>/dev/null &
+	resolve_client=$!
+	until rule_chain=$(pin_reader reader-rules) && ptr_chain=$(pin_reader reader-resolve) &&
+		[ "$(wc -l <"$work/queries")" -gt "$query_count" ]; do
+		[ "$(( $(state) - restart_start ))" -lt 100 ]
+		ucode -e 'sleep(10)'
+	done
+	[ "$(( $(state) - restart_start ))" -lt 100 ] || exit 1
+	held_init=$(printf '%s\n' "$rule_chain" | awk '{print $3}')
+	uci_waiting
+	rule_slot=$(readlink "/proc/${rule_chain%% *}/fd/6")
+	ptr_slot=$(readlink "/proc/${ptr_chain%% *}/fd/6")
+	case "$rule_slot:$ptr_slot" in
+		/tmp/fw1504/slot-one:/tmp/fw1504/slot-two|/tmp/fw1504/slot-two:/tmp/fw1504/slot-one) ;;
+		*) exit 1 ;;
+	esac
+	chain_alive "$rule_chain"
+	chain_alive "$ptr_chain"
+	! slot_free "$rule_slot" && ! slot_free "$ptr_slot" || exit 1
+	check_slot_ids
+	same_proc "$daemon" "$daemon_start"
+	printf 'PASS pinned rules and PTR owners, readers and namespaces before stock rpcd stop\n'
+	stop_at=$(state)
+	/etc/init.d/rpcd stop
+	until [ -z "$(pidof rpcd || :)" ] && ! same_proc "$daemon" "$daemon_start" &&
+		chain_gone "$rule_chain" && chain_gone "$ptr_chain" && slots_free; do
+		[ "$(( $(state) - stop_at ))" -lt 150 ]
+		ucode -e 'sleep(20)'
+	done
+	stopped_at=$(state)
+	[ "$((stopped_at - stop_at))" -lt 150 ] || exit 1
+	[ "$((stopped_at - restart_start))" -lt 200 ]
+	check_slot_ids
+	[ -f silent ] && same_proc "$proc_sink" "$sink_start" || exit 1
+	! (flock -n -x 9) 9</etc/config/firewall || exit 1
+	printf 'PASS stock stop removed both guarded chains and namespaces and released their original slots in %s cs (%s cs from launch)\n' \
+		"$((stopped_at - stop_at))" "$((stopped_at - restart_start))"
+	assert_interrupted "$rules_client" "$work/restart-rules"
+	rules_client=''
+	assert_interrupted "$resolve_client" "$work/restart-resolve"
+	resolve_client=''
+	flock -u 8
+	exec 8<&-
+	lock_held=0
+	rm silent
+	silent_owned=0
+	/etc/init.d/rpcd start
+	sleep 2
+	[ "$(signatures)" = "$before_methods" ] && [ "$(ubus -t 2 call fwlive logging_status)" = "$before_status" ] || exit 1
+	new_daemon=$(pidof rpcd)
+	new_start=$(proc_start "$new_daemon")
+	[ -n "$new_start" ] && ! same_proc "$daemon" "$daemon_start" || exit 1
+	new_sid=$(login luci-app-fwlive)
+	[ "$new_sid" != "$sid" ]
+	known_requests "$new_sid"
+	fetch rules 6 >"$work/restarted-rules"
+	fetch resolve 6 >"$work/restarted-resolve"
+	cmp "$work/local-rules" "$work/restarted-rules"
+	cmp "$work/local-resolve" "$work/restarted-resolve"
+	same_proc "$new_daemon" "$new_start"
+	slots_free
+	check_slot_ids
+	echo 'PASS both original methods recovered through a fresh app session after stock rpcd restart'
+fi
