@@ -4,12 +4,17 @@
 # Only for the installed candidate on a disposable networkless 25.12.5 Q35 guest.
 set -eu
 [ "${1:-}" = --disposable-qemu ] && [ "$#" = 2 ] && [ "$(id -u)" = 0 ] || exit 2
-[ "$(pwd -P)" = /mnt/fixture ] && [ "$2" = /mnt/fixture/runtime.apk ] || exit 2
+[ "$(pwd -P)" = /mnt/fixture ] || exit 2
+case "$2" in
+	/mnt/fixture/runtime.apk|--app-revisions) ;;
+	*) exit 2 ;;
+esac
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ] || exit 2
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 for interface in /sys/class/net/*; do [ ! -e "$interface/device" ] || exit 2; done
 
 runtime=/usr/libexec/fwlive-poll-runtime
+entry=/usr/libexec/rpcd/fwlive
 pool=/var/run/fwlive-poll-admission
 sentinel=/var/run/fwlive-adaptive-off
 [ ! -e "$sentinel" ] && [ ! -L "$sentinel" ]
@@ -38,6 +43,7 @@ resume() {
 	rm "$work/paused"
 }
 sid=''
+owned_sessions=''
 clients=''
 watchdog=''
 sentinel_owned=0
@@ -48,9 +54,9 @@ cleanup() {
 	resume || result=1
 	if [ -n "$watchdog" ]; then wait "$watchdog" || result=1; fi
 	for client in $clients; do wait "$client" || :; done
-	if [ -n "$sid" ]; then
-		ubus call session destroy "{\"ubus_rpc_session\":\"$sid\"}" >/dev/null || result=1
-	fi
+	for owned_session in $owned_sessions; do
+		ubus call session destroy "{\"ubus_rpc_session\":\"$owned_session\"}" >/dev/null 2>&1 || :
+	done
 	if [ "$sentinel_owned" = 1 ]; then rm "$sentinel" || result=1; fi
 	rm -r "$work" || result=1
 	exit "$result"
@@ -59,11 +65,18 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 (set -C; : >"$sentinel")
 sentinel_owned=1
-sid=$(ubus call session create '{"timeout":90}' | jsonfilter -e '@.ubus_rpc_session')
-case "$sid" in ''|*[!0-9a-f]*|00000000000000000000000000000000) exit 1 ;; esac
-[ "${#sid}" = 32 ]
-ubus call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"ubus\",\"objects\":[[\"fwlive\",\"poll\"],[\"log\",\"read\"]]}" >/dev/null
-printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["50"]}]}\n' "$sid" >"$work/request"
+new_session() {
+	local previous="$sid" created next
+	created=$(ubus call session create '{"timeout":90}') || return 1
+	next=$(printf '%s\n' "$created" | jsonfilter -e '@.ubus_rpc_session') || return 1
+	case "$next" in ''|*[!0-9a-f]*|00000000000000000000000000000000) return 1 ;; esac
+	[ "${#next}" = 32 ] && [ "$next" != "$previous" ] || return 1
+	sid=$next
+	owned_sessions="$owned_sessions $sid"
+	ubus call session grant "{\"ubus_rpc_session\":\"$sid\",\"scope\":\"ubus\",\"objects\":[[\"fwlive\",\"poll\"],[\"log\",\"read\"]]}" >/dev/null || return 1
+	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["50"]}]}\n' "$sid" >"$work/request" || return 1
+}
+new_session
 rpc() { uclient-fetch -T 8 -q -O "$1" --post-file="$work/request" http://127.0.0.1/ubus; }
 healthy() {
 	logger -t fw4 "DROP $1 IN=wan OUT= SRC=192.0.2.42 DST=198.51.100.42 PROTO=TCP SPT=12345 DPT=443"
@@ -89,6 +102,15 @@ identity() {
 slot_ids() { identity "$pool/slot-one" && identity "$pool/slot-two"; }
 slots_free() { ( flock -n -x 6 && flock -n -x 7 ) 6<"$pool/slot-one" 7<"$pool/slot-two"; }
 apk_local() { apk --no-network --repositories-file /dev/null --allow-untrusted "$@"; }
+installed() {
+	local list
+	list=$(apk_local list --installed "$1") || return 1
+	printf '%s\n' "$list" | awk -v want="$1-$2" '$1 == want { found++ } END { exit !(found == 1 && NR == 1) }'
+}
+runtime_absent() {
+	local list
+	list=$(apk_local list --installed fwlive-poll-runtime) && [ -z "$list" ]
+}
 launch() {
 	local started
 	[ -n "$log_start" ] && case "$(log_state)" in R|S) true ;; *) false ;; esac
@@ -138,16 +160,26 @@ prove_two_pins() {
 	pinned=$(pins)
 	[ "$(printf '%s\n' "$pinned" | awk 'NF==3 && !seen[$3]++ {n++} END {print n+0}')" = 2 ]
 }
+collectors_gone() {
+	local pid start slot
+	while read -r pid start slot; do
+		[ -n "$slot" ] && [ "$(stat_start "$pid" || :)" != "$start" ] || return 1
+	done <<EOF
+$pinned
+EOF
+}
 busy() {
 	rpc "$work/busy"
 	ucode -S -e '
 		import { stdin } from "fs";
-		let reply = json(stdin).result;
-		assert(reply[0] == 0 && reply[1].error == "poll_busy" && !length(reply[1].log));
+		let response = json(stdin);
+		let reply = response.result;
+		printf("Contending Poll status=%J transport=%J error=%J\n", reply?.[0], response.error?.code, reply?.[1]?.error);
+		assert(reply?.[0] == 0 && reply[1].error == "poll_busy" && !length(reply[1].log));
 	' <"$work/busy"
 }
 transition() {
-	local action="$1" guard_before begun completed released
+	local action="$1" guard_before owner_before begun completed released outcome=complete
 	guard_before=$(identity "$runtime/guard")
 	rpcd_pid=$(pidof rpcd)
 	rpcd_start=$(stat_start "$rpcd_pid")
@@ -168,8 +200,31 @@ transition() {
 			[ "$(identity "$runtime/guard")" != "$guard_before" ]
 			;;
 		purge)
+			outcome=timeout
 			apk_local del fwlive-poll-runtime
-			! apk_local info -e fwlive-poll-runtime
+			runtime_absent
+			[ ! -e "$runtime/guard" ]
+			;;
+		app-upgrade)
+			installed luci-app-fwlive 0.1.61-r1603
+			installed fwlive-poll-runtime 1-r1
+			owner_before=$(identity "$entry")
+			apk_local -X /mnt/fixture/newer/packages.adb add luci-app-fwlive=0.1.61-r1604
+			installed luci-app-fwlive 0.1.61-r1604
+			installed fwlive-poll-runtime 1-r2
+			[ "$(identity "$entry")" != "$owner_before" ]
+			[ "$(identity "$runtime/guard")" != "$guard_before" ]
+			! grep -q '^fwlive-poll-runtime' /etc/apk/world || return 1
+			;;
+		app-downgrade)
+			outcome=timeout
+			installed luci-app-fwlive 0.1.61-r1604
+			installed fwlive-poll-runtime 1-r2
+			owner_before=$(identity "$entry")
+			apk_local -X /mnt/fixture/fallback/packages.adb add luci-app-fwlive=0.1.61-r1603
+			installed luci-app-fwlive 0.1.61-r1603
+			runtime_absent
+			[ "$(identity "$entry")" != "$owner_before" ]
 			[ ! -e "$runtime/guard" ]
 			;;
 		*) return 1 ;;
@@ -178,22 +233,46 @@ transition() {
 	[ "$(pidof rpcd)" = "$rpcd_pid" ] && [ "$(stat_start "$rpcd_pid")" = "$rpcd_start" ]
 	[ "$(log_state)" = T ]
 	[ "$(pins)" = "$pinned" ]
+	case "$action" in app-*) new_session ;; esac
 	busy
 	[ "$(pins)" = "$pinned" ]
 	completed=$(ticks)
 	printf 'PASS %s retained both active native pins and both slot inodes; new Poll busy (%s cs)\n' \
 		"$action" "$((completed - begun))"
-	if [ "$action" = replace ]; then resume; fi
-	for client in $clients; do wait "$client" || :; done
+	if [ "$outcome" = complete ]; then resume; fi
+	until collectors_gone && slots_free; do
+		if [ "$(( $(ticks) - begun ))" -ge 650 ]; then
+			echo "Timed out waiting for original collectors and slot release after $action" >&2
+			return 1
+		fi
+		ucode -e 'sleep(20)'
+	done
+	released=$(ticks)
+	if [ "$outcome" = timeout ]; then
+		[ "$(log_state)" = T ] || { echo "logd resumed before $action slot release" >&2; return 1; }
+		[ "$((released - begun))" -lt 650 ]
+		resume
+	fi
+	printf 'PASS %s old collectors and slots released (%s cs)\n' "$action" "$((released - begun))"
+	for client in $clients; do
+		client_status=0
+		wait "$client" || client_status=$?
+		printf 'old Poll client exit=%s\n' "$client_status"
+	done
 	clients=''
 	ucode -S -e '
 		import { readfile } from "fs";
-		const action = shift(ARGV);
+		const outcome = shift(ARGV), action = shift(ARGV);
 		for (let path in ARGV) {
-			let reply;
-			try { reply = json(readfile(path))?.result; } catch (err) {}
+			let response;
+			try { response = json(readfile(path)); } catch (err) {}
+			let reply = response?.result;
+			if (index(action, "app-") == 0 && !reply) {
+				printf("old Poll: HTTP transport outcome %J\n", response?.error?.code);
+				continue;
+			}
 			assert(reply?.[0] == 0 && type(reply[1]?.log) == "array");
-			if (action == "purge") {
+			if (outcome == "timeout") {
 				assert(reply[1].error == "log_read_failed");
 				print("old Poll: log_read_failed\n");
 			} else {
@@ -201,16 +280,7 @@ transition() {
 				print("old Poll: completed\n");
 			}
 		}
-	' "$action" "$work/one" "$work/two"
-	[ -z "$(pins)" ]
-	slots_free
-	released=$(ticks)
-	if [ "$action" = purge ]; then
-		[ "$(log_state)" = T ]
-		[ "$((released - begun))" -lt 650 ]
-		printf 'PASS purge old Poll deadlines released both slots with logd still paused (%s cs)\n' "$((released - begun))"
-		resume
-	fi
+	' "$outcome" "$action" "$work/one" "$work/two"
 	wait "$watchdog"
 	watchdog=''
 	[ "$(slot_ids)" = "$identities" ]
@@ -223,5 +293,10 @@ slot_one=$(identity "$pool/slot-one")
 slot_two=$(identity "$pool/slot-two")
 [ "$slot_one" != "$slot_two" ]
 slots_free
-transition replace "$2"
-transition purge
+if [ "$2" = --app-revisions ]; then
+	transition app-upgrade
+	transition app-downgrade
+else
+	transition replace "$2"
+	transition purge
+fi
