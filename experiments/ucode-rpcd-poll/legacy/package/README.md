@@ -1,6 +1,7 @@
 # Private legacy poll IPK experiment
 
-Build a private x86/64 IPK for OpenWrt 23.05.5 or 24.10.8. The build
+Build a private IPK for OpenWrt 23.05.5 or 24.10.8. The default is
+x86/64. The build
 takes the exact pinned baseline IPK for the release and uses the
 [legacy SDK build](../README.md#local-build-and-test) with private
 installed paths. It retains the original ACL, dependencies, stock
@@ -46,7 +47,44 @@ uses the same bounded regular-file worker fixture as the overlay check.
 | 23.05.5 | `401474828103972cd8d38ae61f3da84350a59391070193f1f7210b144e487ae4` | Stock HTTP access, live source cancellation and recovery, downgrade |
 | 24.10.8 | `267923bcc356de2104c95ef1f977b5f6e7adcd5309c3fd23a9e1890cdb1aceeb` | Stock HTTP access, live fallback and regular-file cancellation and recovery, downgrade |
 
-Both guests restored the original installed executable, source, ACL and
+Both x86/64 guests restored the original installed executable, source, ACL and
 configuration, registered the original six RPC signatures, exited zero and
-powered down. The file-worker hold is a bounded fixture wait and the
-packages were built only for the tested x86/64 releases.
+powered down. The file-worker hold is a bounded fixture wait.
+
+## ARM64
+
+Use `--arch aarch64_generic` with the same release-specific baseline IPK and
+a fresh output directory. The builder uses the cached release-specific
+armsr/armv8 SDK image by digest and runs with pulls and networking disabled.
+The package declares `aarch64_generic` and archives the same original ACL
+and package dependencies. Both guards are ELF64 AArch64 and use
+`/lib/ld-musl-aarch64.so.1`. The default x86/64 builds reproduced both hashes above.
+
+| Release | Official SDK image digest | Private ARM64 IPK SHA-256 |
+| --- | --- | --- |
+| [24.10.8 armsr/armv8](https://downloads.openwrt.org/releases/24.10.8/targets/armsr/armv8/) | `sha256:6e63408098ef89036bd7a49ff70101279affc4db212931a8d528b197f7a48681` | `cf7e0ca0bb805548541615043baa3fdd7024de5a0e4c084f05ef0e63dc42ab25` |
+| [23.05.5 armsr/armv8](https://downloads.openwrt.org/releases/23.05.5/targets/armsr/armv8/) | `sha256:119a3edfe9113681185efe136d14037175baa16813fdde3a7a008d3947f094b9` | `319d920954d302776e1eb1263665ccc795b39264cf71f5d55b12839a68e29433` |
+
+The networkless ARM guest uses QEMU `virt`, EDK2 EFI, one Cortex-A53
+CPU under TCG, 384 MiB, an owned writable overlay on the combined ext4
+image, and a read-only fixture disk. The OpenWrt archive SHA-256 values
+were `d42301ee15eaf693da54577e262a91f03cdd25838caafb30c0d4bd9fddbae13e`
+for 24.10.8 and
+`f5de4c6cdf9ed6f40da4588e4531c214d57efb55cff823b16884551ad84b822a`
+for 23.05.5. Wait for first boot to finish UCI setup, bring up loopback,
+and wait for stock rpcd and uhttpd before running the package fixture.
+The ARM fixture gives the stock `logging_status` call five seconds to
+return under TCG. The guarded poll and process cleanup budgets are unchanged.
+
+Both stock guests registered all six RPC signatures and returned the
+baseline `logging_status` after the upgrade. The upgrade and rollback
+checks matched shared directory modes and source, ACL and configuration
+hashes. Archive inspection found the replaced rpcd executable and the
+three private companion files. opkg restored the pinned baseline and
+the package fixture removed the empty private directory before shutdown.
+
+The stock HTTP listener answered a session request before install in both
+guests. The installed fixture stopped during initial authorized session
+setup before the first poll sample, then ran package rollback. ARM64
+authorized live and file polls, owner-loss cleanup and fresh-session poll
+recovery remain unverified.

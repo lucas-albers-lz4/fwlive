@@ -21,6 +21,10 @@ BASELINES = {
         "81c85c0ef39b036a6c644b48a0d2b7d0fdcdd037a6df613a4b8582b6b5dbe3d9",
     ),
 }
+ARM64_SDKS = {
+    "23.05.5": "sha256:119a3edfe9113681185efe136d14037175baa16813fdde3a7a008d3947f094b9",
+    "24.10.8": "sha256:6e63408098ef89036bd7a49ff70101279affc4db212931a8d528b197f7a48681",
+}
 LEGACY_READER = "5b027e9eb6241cbcc94db9e14d6b27359ed2a03786cfe430cf8579f2dfcca864"
 LAB_PATH = "/usr/libexec/fwlive-poll-lab"
 OWNER_PATH = "/usr/libexec/rpcd/fwlive"
@@ -101,8 +105,10 @@ def stage_owner(lab, payload, guard):
         file.chmod(0o600)
 
 
-def build(release, baseline, output):
+def build(release, baseline, output, arch):
     image, expected = BASELINES[release]
+    if arch == "aarch64_generic":
+        image = ARM64_SDKS[release]
     if digest(baseline) != expected:
         raise ValueError("Unexpected baseline IPK digest")
     lab = Path(__file__).resolve().parents[2]
@@ -117,7 +123,7 @@ def build(release, baseline, output):
         subprocess.run(
             ["docker", "run", "--rm", "--pull", "never", "--network", "none",
              "-v", f"{lab}:/src:ro", "-v", f"{sdk}:/out",
-             f"ghcr.io/openwrt/sdk@{image}", "sh", "/out/build.sh", release],
+             f"ghcr.io/openwrt/sdk@{image}", "sh", "/out/build.sh", release, arch],
             check=True,
         )
 
@@ -130,7 +136,7 @@ def build(release, baseline, output):
         text = metadata.read_text()
         for field, value in (
             ("Version", VERSION),
-            ("Architecture", "x86_64"),
+            ("Architecture", arch),
             ("Installed-Size", str(sum(file.stat().st_size for file in payload.rglob("*") if file.is_file()))),
         ):
             text, matches = re.subn(rf"^{field}: .+$", f"{field}: {value}", text, flags=re.M)
@@ -140,7 +146,7 @@ def build(release, baseline, output):
         pack(outer / "control.tar.gz", control, ".")
         pack(outer / "data.tar.gz", payload, ".")
         output.mkdir(mode=0o700)
-        artifact = output / f"luci-app-fwlive_{VERSION}_{release}_x86_64.ipk"
+        artifact = output / f"luci-app-fwlive_{VERSION}_{release}_{arch}.ipk"
         pack(artifact, outer, "./debian-binary", "./data.tar.gz", "./control.tar.gz")
         (output / "SHA256SUMS").write_text(f"{digest(artifact)}  {artifact.name}\n")
         (output / "guard.sha256").write_text(digest(sdk / "guard") + "\n")
@@ -150,8 +156,9 @@ def build(release, baseline, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disposable-qemu", required=True, action="store_true")
+    parser.add_argument("--arch", choices=("x86_64", "aarch64_generic"), default="x86_64")
     parser.add_argument("release", choices=BASELINES)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("new_output_dir", type=Path)
     args = parser.parse_args()
-    build(args.release, args.baseline.resolve(strict=True), args.new_output_dir)
+    build(args.release, args.baseline.resolve(strict=True), args.new_output_dir, args.arch)
