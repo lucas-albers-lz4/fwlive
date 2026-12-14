@@ -61,8 +61,10 @@ Rules read. The partial check briefly bound a failing nft command inside the
 disposable guest and restored the command before continuing.
 
 Apply `feed-peer-capture.patch` with `patch -o PATH_TO_GUEST_SCRIPT` to
-`experiments/ucode-rpcd-poll/package/split-peers/guest-smoke.sh` from the
-approved split fixture. Stage the resulting script, published r1 APK,
+`experiments/ucode-rpcd-poll/package/split-peers/guest-smoke.sh` from
+`aee3e958784854adc7edd79838119dfcecc0815f` (the merged split trial). Run the
+old trial APK stager from that revision as well. The regular feed recipe
+already ships the readers. Stage the resulting script, published r1 APK,
 regular r5 app, matching 1-r2 runtime, signed resolver feed and
 `SHA256SUMS` on a read-only volume. Run the guest script, then extract the
 exact r5 APK. Pass that extraction and the guest serial to
