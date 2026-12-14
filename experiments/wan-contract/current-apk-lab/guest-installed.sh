@@ -191,6 +191,11 @@ if [ "$candidate_revision" = 4 ]; then
 		uci commit firewall
 	)
 	echo 'PASS the native lock check refused a change to the captured WAN section'
+	generation=/var/run/fwlive/wan-log-generation
+	prior_generation=0
+	if [ -f "$generation" ]; then prior_generation=$(cat "$generation"); fi
+	printf 'interrupted baseline\n' > "$marker.new"
+	printf '999\n' > "$generation.new"
 fi
 
 reset_writer
@@ -198,6 +203,13 @@ assert_toggle enable_wan_logging changed
 [ "$(mask)" = 3 ]
 [ -d "$writer" ]
 [ -s "$marker" ]
+if [ "$candidate_revision" = 4 ]; then
+	[ ! -e "$marker.new" ]
+	[ ! -e "$generation.new" ]
+	[ "$(cat "$generation")" = "$((prior_generation + 1))" ]
+	[ "$(tail -n 1 "$marker")" = 002 ]
+	echo 'PASS native WAN retried after unfinished baseline and generation writes'
+fi
 verify_rules 1
 saved=$(sha256sum "$marker")
 assert_toggle enable_wan_logging unchanged

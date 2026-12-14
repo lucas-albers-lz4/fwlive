@@ -106,9 +106,12 @@ function readState(state, path, limit) {
 	return data;
 }
 
-// Callers hold the lock. Check the exact bytes after closing the temporary.
+// Callers hold the lock. An interrupted writer can leave an unpublished file
+// at this reserved name. Validate its ownership and type before replacing it.
 function publish(state, path, data) {
 	const tmp = path + '.new';
+	if (info(state, tmp))
+		assert(unlink(tmp), 'cannot remove unfinished state file');
 	const file = open(tmp, 'wx', 0600);
 	assert(file, 'cannot create private state file');
 	const written = file.write(data) === length(data);
@@ -168,12 +171,7 @@ export function readReloadIntent(state) {
 };
 
 export function saveReloadIntent(state, plan) {
-	const data = reloadIntentBytes(plan);
-	// A terminated publisher may leave its unfinished temporary file.
-	// The committed record remains the only source of recovery state.
-	if (info(state, state.intent + '.new'))
-		assert(unlink(state.intent + '.new'), 'cannot remove unfinished reload intent');
-	publish(state, state.intent, data);
+	publish(state, state.intent, reloadIntentBytes(plan));
 };
 
 export function clearReloadIntent(state, generation) {
