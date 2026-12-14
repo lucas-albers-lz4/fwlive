@@ -116,19 +116,20 @@ On 24.10.8 the configured-file fixture uses the original packaged
 worker with the existing 1.5-second fixture hold. ARM discovery has
 extra time for HTTP dispatch under TCG. Cancellation must still finish
 within the hold and the collector's two-second file budget. The fixture
+parses whole seconds and fractional digits directly from `/proc/uptime`
+and requires a full centisecond of margin before either deadline. It
 removes the temporary worker mount before checking the regular file
 through a fresh session.
 
 | ARM64 release | Source | Chain gone after stock stop | Chain gone after HTTP launch |
 | --- | --- | --- | --- |
-| 24.10.8 | Live fallback | 670 ms | 2,240 ms |
-| 24.10.8 | Configured regular file | 690 ms | 2,220 ms |
-| 23.05.5 | Live fallback | 560 ms | 2,290 ms |
+| 24.10.8 | Live fallback | 660 ms | 1,930 ms |
+| 24.10.8 | Configured regular file | 630 ms | 1,820 ms |
+| 23.05.5 | Live fallback | 540 ms | 2,040 ms |
 
 The final 24.10.8 run used two TCG vCPUs with the QEMU `max` CPU. The
-file chain was gone 1,490 ms after its hold marker and 1,680 ms after
-collector start. Earlier runs reached the measurement too late to
-establish file cancellation before those deadlines. The 23.05.5 run
+file chain was gone 1,160 ms after its hold marker and 1,340 ms after
+collector start. The 23.05.5 run
 used the single Cortex-A53 profile above. Both final runs recovered
 the authorized source, restored the pinned package and configuration,
 exited zero, and powered down.

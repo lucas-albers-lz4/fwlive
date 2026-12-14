@@ -87,7 +87,16 @@ remove_mount() {
 	esac
 }
 pid_start() { awk -v name="($2)" '$2==name { print $22 }' "/proc/$1/stat"; }
-ticks() { awk '{ printf "%d", $1*100 }' /proc/uptime; }
+ticks() {
+	awk '
+		NR == 1 && NF == 2 && $1 ~ /^[0-9]+\.[0-9][0-9]$/ {
+			split($1, uptime, ".")
+			printf "%.0f", uptime[1] * 100 + uptime[2]
+			valid = 1
+		}
+		END { exit !valid }
+	' "${1:-/proc/uptime}"
+}
 prior=$(hashes)
 original_methods=$(signatures)
 [ "$(printf '%s\n' "$original_methods" | wc -l)" -eq 6 ]
@@ -234,7 +243,6 @@ proc_fields() {
 }
 proc_pid_start() { proc_fields "$1" | awk 'NF >= 20 { print $20 }'; }
 proc_ppid() { proc_fields "$1" | awk 'NF >= 20 { print $2 }'; }
-proc_state() { proc_fields "$1" | awk 'NF >= 20 { print $1 }'; }
 same_pid() { [ -n "$2" ] && [ "$(proc_pid_start "$1")" = "$2" ]; }
 cmdline() { tr '\000' '\n' <"/proc/$1/cmdline" 2>/dev/null; }
 
@@ -321,10 +329,23 @@ find_chain() {
 }
 
 chain_alive() {
-	same_pid "$daemon" "$daemon_start" && same_pid "$worker" "$worker_start" &&
-		same_pid "$collector" "$collector_start" && same_pid "$leaf" "$leaf_start" &&
-		[ "$(proc_ppid "$worker")" = "$daemon" ] && [ "$(proc_ppid "$collector")" = "$worker" ] &&
-		[ "$(proc_ppid "$leaf")" = "$collector" ]
+	# Check all four identity records in one process, before the file hold expires.
+	awk -v ids="$daemon $worker $collector $leaf" \
+		-v starts="$daemon_start $worker_start $collector_start $leaf_start" -v state="${1:-}" '
+		BEGIN {
+			split(ids, pid, " ")
+			split(starts, start, " ")
+			for (i = 1; i <= 4; i++) {
+				path = "/proc/" pid[i] "/stat"
+				if ((getline record < path) != 1) exit 1
+				close(path)
+				sub(/^.*\) /, "", record)
+				if (split(record, field, " ") < 20 || field[20] != start[i]) exit 1
+				if (i > 1 && field[2] != pid[i - 1]) exit 1
+			}
+			if (state != "" && field[1] != state) exit 1
+		}
+	'
 }
 chain_gone() {
 	! same_pid "$daemon" "$daemon_start" && [ -z "$(pidof rpcd || :)" ] &&
@@ -347,8 +368,8 @@ stop_guarded_request() {
 	client=$!
 	until find_chain; do
 		if [ "$(( $(ticks) - launch ))" -ge "$ready_limit" ]; then
-			echo "Timed out waiting for exact $kind chain or source readiness" >&2
-			return 1
+				echo "Timed out waiting for exact $kind chain or source readiness" >&2
+				return 1
 		fi
 		ucode -e 'sleep(10)'
 	done
@@ -358,16 +379,14 @@ stop_guarded_request() {
 	else
 		until [ -s "$candidate/file-ready" ]; do
 			if [ "$(( $(ticks) - launch ))" -ge "$ready_limit" ]; then
-			echo "Timed out waiting for exact $kind chain or source readiness" >&2
-			return 1
-		fi
+				echo "Timed out waiting for exact $kind chain or source readiness" >&2
+				return 1
+			fi
 			ucode -e 'sleep(10)'
 		done
-		chain_alive
-		[ "$(proc_state "$leaf")" = S ]
+		chain_alive S
 		if [ "$trusted_sessions" = 1 ]; then
-			source_started=$(awk 'NF == 2 { printf "%d", $1*100 }' "$candidate/file-ready")
-			[ -n "$source_started" ]
+			source_started=$(ticks "$candidate/file-ready")
 		fi
 	fi
 	printf 'PASS %s %s exact rpcd=%s:%s owner=%s:%s collector=%s:%s source=%s:%s\n' \
@@ -388,9 +407,10 @@ stop_guarded_request() {
 		file_age=$((gone - source_started))
 		# Linux reports proc starttime in 100 Hz user ticks on this target.
 		collector_age=$((gone - collector_start))
-		[ "$file_age" -ge 0 ] && [ "$file_age" -lt 150 ] &&
-			[ "$collector_age" -ge 0 ] && [ "$collector_age" -lt 200 ] || {
-				echo "File hold or collector budget reached ($file_age cs / $collector_age cs)" >&2
+		# Leave a full tick of margin for the centisecond sampling resolution.
+		[ "$file_age" -ge 0 ] && [ "$file_age" -lt 149 ] &&
+			[ "$collector_age" -ge 0 ] && [ "$collector_age" -lt 199 ] || {
+				echo "Insufficient margin before file hold or collector expiry ($file_age cs / $collector_age cs)" >&2
 				return 1
 			}
 		echo "PASS file chain gone $file_age cs into the 150 cs hold, $collector_age cs after collector start"
