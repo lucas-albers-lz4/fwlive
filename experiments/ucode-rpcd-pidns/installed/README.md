@@ -59,8 +59,27 @@ slot at 305 centiseconds from its launch. Both original slot inodes were
 available, and ordinary responses matched with the same session and rpcd. The fixture restored the original companion,
 ACL, status, signatures and configuration and the guest powered down.
 
-This run measures cleanup after the method deadlines. Stock rpcd-stop
-coverage for the private peer object remains separate from the installed
-companion. A method-shaped `rules_unavailable` reply currently contains
-an empty map. Browser snapshot retention on a whole-reader expiry and
-worker package activation remain open.
+This run measures cleanup after the method deadlines. For current view
+behavior after a full worker expiry, see [view expiry](view-expiry.md).
+
+## Guarded installed restart
+
+Build the opt-in restart guard with the same pinned SDK as the shared
+admission fixture. Mount `experiments/` at `/src` and the output directory
+at `/out`, then run `sh /src/ucode-rpcd-pidns/installed/build-restart.sh`
+inside the SDK. It derives the guard from the existing launcher, keeps the
+installed companion and collector paths, and uses the same parent-death
+check for the two peer methods. The original `poll` behavior remains part
+of this guard. Run the same networkless Q35 fixture with
+`sh guest-check.sh --disposable-qemu --restart /mnt/fixture/restart-guard`
+from `/tmp/fw1504`. Present the guard on the read-only fixture volume.
+
+Both real guarded requests held their distinct slot inodes immediately
+before ordinary rpcd stop. The original daemon, both exec owners, both
+readers, and both PID namespaces were gone and the slots were available
+6 centiseconds after stop, 11 centiseconds from request start. The UCI
+file lock and silent loopback fixture were still in place. Following
+release and stock rpcd start, a fresh app session recovered ordinary
+rules and PTR replies. The fixture removed only its overlays, restored the
+installed checksums and six signatures, and powered down with exit zero.
+This was a separate opt-in overlay run. Package activation remains open.
