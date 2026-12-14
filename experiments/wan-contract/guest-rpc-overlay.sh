@@ -20,14 +20,17 @@ target=/usr/libexec/rpcd/fwlive
 helper=/usr/libexec/fwlive-logging.sh
 acl=/usr/share/rpcd/acl.d/luci-app-fwlive.json
 owner=/tmp/fw1505-rpc-owner
-[ -f "$target" ] && [ ! -L "$target" ] && [ -x "$target" ]
-[ ! -e "$owner" ] && [ ! -L "$owner" ]
+[ -f "$target" ] && [ ! -L "$target" ] && [ -x "$target" ] || exit 1
+[ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
 [ "$(awk -v path="$target" '$5 == path { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
 apk --no-network --repositories-file /dev/null list --installed luci-app-fwlive | grep -q '^luci-app-fwlive-0[.]1[.]61-r2 '
 printf '%s  %s\n' f4dbbfc52053581541eb068bf978e88e91ad7ea9c9816d0b2c7b1666407c1348 "$target" | sha256sum -c -
 printf '%s  %s\n' d0c1bf47fc3a9867ed628a9be4a8cf6989fdc3f3bc2ab7a691d664bc3d482fa1 "$helper" | sha256sum -c -
 printf '%s  %s\n' 6bfcb9ae2a9927969a11cd7fcf59e24ed92c44615d043cc61843402a7fd23d49 "$acl" | sha256sum -c -
-[ -z "$(uci changes rpcd)" ] && [ -z "$(uci changes firewall)" ]
+rpcd_pending=$(uci changes rpcd)
+firewall_pending=$(uci changes firewall)
+[ -z "$rpcd_pending" ]
+[ -z "$firewall_pending" ]
 for path in /tmp/.uci/firewall /var/run/uci/firewall; do
 	[ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
 done
@@ -96,7 +99,10 @@ cleanup() {
 	[ "$original_signatures" = "$sig" ] && [ "$original_status" = "$status" ] || failed=1
 	[ "$before" = "$(sha256sum "$target" "$helper" "$acl" /etc/config/rpcd /etc/config/firewall /etc/config/system /etc/config/network)" ] || failed=1
 	[ "$real_state" = "$(file_state)" ] || failed=1
-	[ -z "$(uci changes rpcd)" ] && [ -z "$(uci changes firewall)" ] || failed=1
+	rpcd_pending=$(uci changes rpcd)
+firewall_pending=$(uci changes firewall)
+[ -z "$rpcd_pending" ]
+[ -z "$firewall_pending" ] || failed=1
 	if [ -n "$fixture" ] && [ -e "$fixture/baseline" ]; then
 		ucode -S -- ./installed-fixture.uc "$fixture" restore ok >"$work/cleanup.restore" || failed=1
 		[ ! -s "$work/cleanup.restore" ] && [ ! -e "$fixture/baseline" ] || failed=1
@@ -177,7 +183,7 @@ mounted=1
 [ "$(identity "$target")" = "$mount_id" ]
 /etc/init.d/rpcd restart
 wait_owner
-[ "$sig" = "$original_signatures" ] && [ "$status" = "$original_status" ]
+[ "$sig" = "$original_signatures" ] && [ "$status" = "$original_status" ] || exit 1
 prepare_request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$1" "$2" "$3" "$4" >"$work/request"
 }
@@ -192,7 +198,7 @@ reader_login=$(login reader)
 writer_login=$(login writer)
 reader_sid=$(printf '%s' "$reader_login" | jsonfilter -e '@.result[1].ubus_rpc_session')
 writer_sid=$(printf '%s' "$writer_login" | jsonfilter -e '@.result[1].ubus_rpc_session')
-[ "${#reader_sid}" = 32 ] && [ "${#writer_sid}" = 32 ] && [ "$reader_sid" != "$writer_sid" ]
+[ "${#reader_sid}" = 32 ] && [ "${#writer_sid}" = 32 ] && [ "$reader_sid" != "$writer_sid" ] || exit 1
 # Login ACL data is the effective session grant; neither role changes stock ACL files.
 printf '%s\n' "$reader_login" | ucode -S -e '
 	import { stdin } from "fs"; const r = json(stdin); const a = r?.result?.[1]?.acls?.ubus?.fwlive ?? [];
@@ -218,8 +224,8 @@ fixture_before=$(fixture_inventory)
 for method in enable_wan_logging disable_wan_logging; do
 	call "$reader_sid" "$method" | ucode -S -e 'import { stdin } from "fs"; const r = json(stdin); assert(r?.error?.code === -32002);'
 	[ "$fixture_before" = "$(fixture_inventory)" ]
-	[ ! -e "$fixture/baseline" ] && [ ! -e "$fixture/generation" ] && [ ! -e "$fixture/reloads" ]
-	[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ]
+	[ ! -e "$fixture/baseline" ] && [ ! -e "$fixture/generation" ] && [ ! -e "$fixture/reloads" ] || exit 1
+	[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ] || exit 1
 done
 echo 'PASS stock read-only session denied both WAN writes without fixture changes'
 assert_write() {
@@ -229,14 +235,14 @@ assert_write() {
 	'
 }
 assert_write enable_wan_logging
-[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 1 ]
+[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 1 ] || exit 1
 assert_write disable_wan_logging
-[ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ]
+[ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] || exit 1
 assert_write enable_wan_logging
-[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 3 ]
+[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 3 ] || exit 1
 echo 'PASS stock writer session enables, disables and enables private native fixture'
 ucode -S -- ./installed-fixture.uc "$fixture" restore ok >"$work/restore"
-[ ! -s "$work/restore" ] && [ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ]
-[ "$(cat "$fixture/generation")" = 4 ] && [ "$(wc -l <"$fixture/reloads")" = 4 ]
-[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ]
+[ ! -s "$work/restore" ] && [ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ] || exit 1
+[ "$(cat "$fixture/generation")" = 4 ] && [ "$(wc -l <"$fixture/reloads")" = 4 ] || exit 1
+[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ] || exit 1
 echo 'PASS same fixture writer restores baseline for removal simulation'

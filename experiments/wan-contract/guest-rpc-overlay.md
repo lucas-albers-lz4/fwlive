@@ -58,6 +58,6 @@ the private WAN mask; the same fixture adapter then restored its baseline.
 The executable, six signatures, native status, configuration, ACL and real
 WAN marker checks passed at cleanup, and the guest powered down cleanly.
 The tested fixture archive SHA-256 was
-`e9439332b0f42002f5f1774868f746756f336d5bfba3ddace427d6ffa4f649ef`.
+`7291c755f6904c4ca2397a8742ef6123d6188f4a83aa0adc0b00a4d380384813`.
 The raw serial transcript is lab evidence, not part of the release package.
 These results do not establish real-firewall or package-lifecycle behavior.
