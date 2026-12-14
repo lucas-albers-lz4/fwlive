@@ -78,18 +78,26 @@ APK's view and the guest's LuCI RPC decoder against a loopback replay server.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| r5 noarch app APK | `d1a83ffe47d1596dc2337af57dbb1757a4d223a1711bdecd2abb2ce995d60127` |
+| r5 noarch app APK | `d49f0955ea02e40b4b0f12b4ab452c0374a0063b54aaab90e27462e487d7efe2` |
 | Exact capture script | `c4c77fcb65f345441475146107f2f801169f068529e648ba48f0bff351827e5b` |
-| Shared x86 fixture image | `927559c22f7c1d7a2fe59b4993cec89ad986182809e5395cb3ee7f48e6655be6` |
-| 96 MiB Q35 serial | `839b6a5c54f856c71e64292fe8328d1383fb99346849321e03d1f1eb72c66517` |
-| 128 MiB Q35 serial used in Playwright | `ad251da36284aff156077a2bc904fdc2bed1360bc998338fb8d2f2aee0b69896` |
-| 256 MiB ARM virt fixture image | `74c012d315d95ed6f5d4f1d19b4e3766bd5f71b76f1b46ea120c65617f8ecfc0` |
-| 256 MiB ARM virt serial | `e4d3dab0022b229d4f26f93f47ad0ab712a802b08f74be264e8ab87967746fc0` |
+| 96 MiB Q35 fixture image | `5f6a3bb3ce55478ba701aff6ec311fc3270a62c9dccfb7bc5d8f7032d77746af` |
+| 96 MiB Q35 serial | `90e43547883aa5e32afca0cf6361c469cf40b3431e97ab8c74124a7b6151830b` |
+| 128 MiB Q35 fixture image | `21520c9cfe41ee0b838f4f5f46c1fa383f81ee955d1cee3176f192fa77f06484` |
+| 128 MiB Q35 serial used in Playwright | `c1848056e291a7832fe75d8ac79b3dd111002be6e58a84f1359e1fc8696c4805` |
+| 256 MiB ARM virt fixture image | `7f6521d60379d6d7a07dbcba844b26a26f73ec5d46a302ee3622e577f7653e30` |
+| 256 MiB ARM virt serial | `e21d711dcd977573d7e79005b7bf8e20a09e321d6d7d50a6d49b1e9bfac1aecc` |
 
-The exact x86 and ARM runtime APKs were signed into a disposable feed index
+The app was built from `c65bde457cee839153df84788b188224632f28c5`. The
+x86 and ARM SDKs also produced byte-identical translation APKs. All three
+QEMU guests restored the published r1 and powered down.
+
+The preceding r5 build at `a08665e` was also signed into a disposable feed index
 with SHA-256 `697b766eaa578c9c183ecd47d731e85259e78108815b41d8f92f2e2a39b7d497`.
 The selected SDK receipts and all six staged 25.12 release assets matched.
 With the official guest package databases and post-install scripts disabled,
 the offline solver selected the corresponding runtime on both architectures
 and purged it on downgrade to published r1. This verified archive choice
 separately from the guest checks that ran the actual installed readers.
+
+The [matched mixed RPC sample](../../mixed-feed-sizing.md) records CPU,
+latency, process memory and memory available with all four calls active.
