@@ -26,9 +26,8 @@ In the earlier release-specific fixture, the client timeout was observed at
 102 cs on 24.10.8 and 103 cs on 23.05.5;
 the resolver and rules slots were released at 305/506 cs and 304/504 cs,
 respectively. The second resolver completed at 304 cs on both. These are guest
-clock measurements for one controlled run per release. Neither installed rpcd
-restart under live peer calls, real external DNS, low-memory operation, nor
-other architectures were exercised. The client timeout itself did not stop the
+clock measurements for one controlled run per release. The deadline-only runs did not exercise installed rpcd restart under live
+peer calls, real external DNS, low-memory operation, or other architectures. The client timeout itself did not stop the
 workers; the method deadlines did.
 
 The 23.05.5 stock `uclient-fetch` lacks the required header option and the
@@ -110,7 +109,16 @@ Build `fixture`, `reader-rules` and `reader-resolve` with the pinned SDK and
 23.05.5 also build the loopback client using the command above. Create an
 offline fixture directory with `baseline.ipk`, `candidate.ipk`, the matching
 `Packages`, `Packages.sig`, and versioned resolver IPK. Copy
-`legacy-x86/setup.sh` to its root. Its `peer/` directory must contain:
+`legacy-x86/setup.sh` to its root. For the optional service-stop check, build
+the release-specific `stop-guard` using `legacy-x86/build-stop.sh` in the pinned matching SDK with `experiments/`
+mounted at `/src` and an empty output mounted at `/out`; copy it to `peer/`.
+Its SHA-256 must be
+`fdaac379cdd2af1baecfae0357c52f85c24a3721da131811f9b0de9d97d50c35`
+for 23.05.5 or
+`97eb7538b65412edf7e2d24f4e7b317c9b76631225c31795679f25c3f063833c`
+for 24.10.8. The SDK image digests are pinned by the
+[legacy package builder](../../ucode-rpcd-poll/legacy/package/build.py).
+The `peer/` directory must also contain:
 
 - `guest-check.sh` and `dispatch.sh` from `legacy-x86/`, and `stage.sh` from
   this `installed/` directory.
@@ -119,8 +127,16 @@ offline fixture directory with `baseline.ipk`, `candidate.ipk`, the matching
 - On 23.05.5 only, the pinned `loopback-http` binary.
 
 Place that directory on the read-only guest fixture disk at `/mnt/fixture`,
-then run `sh /mnt/fixture/setup.sh --disposable-qemu` as root. The setup
-installs only the signed resolver and lab candidate into the disposable
+then run one of the following as root:
+
+```sh
+# Deadline-only check; no stop guard is needed.
+sh /mnt/fixture/setup.sh --disposable-qemu
+# Also check guarded rpcd service stop.
+sh /mnt/fixture/setup.sh --disposable-qemu --stop
+```
+
+The setup installs only the signed resolver and lab candidate into the disposable
 overlay, exercises the guarded peers, and reinstalls the baseline IPK.
 
 The consolidated fixture was replayed on fresh overlays of both releases. On
@@ -133,3 +149,36 @@ Both exited zero and powered down after the same restoration checks. The
 The 24.10.8 fixture-image and serial hashes were
 `02dc42e991b865e5f45a86b7acd9c2b0ae90b2e3c14d137e813a7f45f4007f68` and
 `247c7e09c765907c1f271368b0e9e30cc6d6d1311dd0b1eb47d3e500fec8fe11`.
+
+
+## Guarded service-stop replay
+
+A private guard overlay derived from the existing fixed legacy poll launcher
+adds the same parent-death check for `rules` and `resolve`. It retains each
+release's legacy collector settings and is pinned before the bind mount. It
+is an experimental overlay; the installed legacy package itself is unchanged.
+
+In fresh networkless guests the two authorized methods were held by the same
+controlled private fixture while the original slot inodes and both complete
+owner/reader/PID-namespace chains were pinned. Stock rpcd stop removed both
+chains and freed both slots before either method deadline. On 24.10.8 this
+was observed 4 cs after stop and 8 cs from launch; on 23.05.5 it was 4 cs
+after stop and 7 cs from launch. The held firewall lock and local sink were
+still active at observation. A new app session after rpcd start recovered
+both normal methods, and the guard, companion, ACL, signatures, status,
+configurations and baseline IPK passed restoration checks. Both guests
+exited zero and powered down. No unguarded comparison, external DNS, real
+hardware or other architecture is covered.
+
+The 23.05.5 fixture image and serial SHA-256 values were
+`24434896f6e9facf31be678bd457da7b477d45e2f3183703d036305ab9d0893f` and
+`875a70047837a6ae4a81e24c22f6e4add8f528ab899a89607d486d70add4ca4f`; the
+24.10.8 values were
+`325131c4e6f64677aec0265e1aa105d6f45fc0bec3a31decc5a8debaf269712b` and
+`b03c849b3d423d09cacfbec0e433fe3d6d667e2218c6648445bee1d47b2c2585`.
+
+A separate fresh 24.10.8 guest replayed the deadline-only invocation without
+a stop guard and passed the existing checks and baseline restoration. It exited
+zero and powered down. Its fixture-image and serial SHA-256 values were
+`b9ec6df84194681cf851af6b3f81f1d28ed8700ce6111a68821823dafee3627c` and
+`5eaeb30cb25f07dc30875aeb008cfbda12159688b945b1187a5ad47db0dc93a5`.
