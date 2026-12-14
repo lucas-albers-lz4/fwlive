@@ -137,3 +137,40 @@ The serial SHA-256 was
 `8b83ed8a62a7c9200ca8f06595567a7f0e3b079834ab3341d2ef13d1fe674507`.
 The guest used unsigned local indexes. Signed delivery and active
 transitions on other architectures are separate qualification work.
+
+### Fixture preflight replay
+
+Both entry points require a single read-only `/mnt/fixture` mount.
+The active fixture checks every required path independently and
+requires the identified logd to be running or sleeping before pausing it.
+It checks the original rpcd PID and its start time separately.
+
+The version-change replay used the same four APKs. Busy replies arrived
+at 140 ms on upgrade and 130 ms on downgrade. Old collectors and slots
+cleared at 170 ms after the upgrade sample and 5,030 ms after the
+downgrade sample. The original logd remained paused through downgrade
+slot release. All four old HTTP clients again exited 4 without decoded
+JSON. Roles, recovery and baseline restoration passed, and the guest
+exited zero and powered down.
+
+The replay fixture image SHA-256 was
+`185d58b357bc2c9452ada083ae9e437853b02f252a07571218b9efe98e18da39`.
+The serial SHA-256 was
+`480258cca21219a796c8afd6f5be4417e9d4d4fe196f99286787ad6c59a38faa`.
+
+The runtime-only replay used the exact r1604 app and explicitly
+installed 1-r1 runtime. APK had retained 1-r1 when its `install-if`
+matched the installed r1603 app, so the replay used r1604 to exercise
+runtime removal without changing the app or rebuilding either APK.
+The same-version runtime reinstall preserved both active pins and
+returned busy at 80 ms. The collectors and slots cleared at 110 ms
+after the fixture's admission sample, and both old Polls completed.
+Runtime removal returned busy at 90 ms and cleared both slots at
+5,030 ms with logd still paused. Both old replies were
+`log_read_failed`. Fresh Polls, roles and baseline restoration
+passed, and the guest exited zero and powered down.
+
+The runtime-only fixture image SHA-256 was
+`7ed652e41439ba7d86b2b15d1b1b4b1ae91b40822c0909c0580c3a8b0e2ad6da`.
+Its serial SHA-256 was
+`52d5f92b94faf6e2e6a9f2cc3ee607801f35cf3a67c570fc497236392cc08d42`.

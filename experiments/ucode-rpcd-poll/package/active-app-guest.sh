@@ -5,6 +5,10 @@
 set -eu
 [ "$#" = 1 ] && [ "$1" = --disposable-qemu ] && [ "$(id -u)" = 0 ] || exit 2
 [ "$(pwd -P)" = /mnt/fixture ] || exit 2
+awk '
+	$5 == "/mnt/fixture" { mounts++; readonly = index("," $6 ",", ",ro,") }
+	END { exit !(mounts == 1 && readonly) }
+' /proc/self/mountinfo || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 for interface in /sys/class/net/*; do [ ! -e "$interface/device" ]; done
@@ -27,6 +31,7 @@ done
 ip link set lo up
 absent luci-app-fwlive fwlive-poll-runtime
 [ ! -e /var/run/fwlive-poll-admission ]
+[ ! -L /var/run/fwlive-poll-admission ]
 apk_local add /mnt/fixture/baseline.apk
 restart() {
 	/etc/init.d/rpcd restart

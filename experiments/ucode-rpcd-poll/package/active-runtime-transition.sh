@@ -5,6 +5,10 @@
 set -eu
 [ "${1:-}" = --disposable-qemu ] && [ "$#" = 2 ] && [ "$(id -u)" = 0 ] || exit 2
 [ "$(pwd -P)" = /mnt/fixture ] || exit 2
+awk '
+	$5 == "/mnt/fixture" { mounts++; readonly = index("," $6 ",", ",ro,") }
+	END { exit !(mounts == 1 && readonly) }
+' /proc/self/mountinfo || exit 2
 case "$2" in
 	/mnt/fixture/runtime.apk|--app-revisions) ;;
 	*) exit 2 ;;
@@ -17,9 +21,15 @@ runtime=/usr/libexec/fwlive-poll-runtime
 entry=/usr/libexec/rpcd/fwlive
 pool=/var/run/fwlive-poll-admission
 sentinel=/var/run/fwlive-adaptive-off
-[ ! -e "$sentinel" ] && [ ! -L "$sentinel" ]
-[ -x "$runtime/guard" ] && [ -f "$runtime/abi-1" ]
-[ ! -e "$runtime/slot-one" ] && [ ! -e "$runtime/slot-two" ]
+for path in "$sentinel" "$runtime/slot-one" "$runtime/slot-two"; do
+	[ ! -e "$path" ] || exit 2
+	[ ! -L "$path" ] || exit 2
+done
+[ -f "$runtime/guard" ] || exit 2
+[ -x "$runtime/guard" ] || exit 2
+[ ! -L "$runtime/guard" ] || exit 2
+[ -f "$runtime/abi-1" ] || exit 2
+[ ! -L "$runtime/abi-1" ] || exit 2
 umask 077
 work=$(mktemp -d /tmp/fwlive-active.XXXXXX)
 stat_start() { awk '{ sub(/^.*\) /, ""); if (NF >= 20) print $20 }' "/proc/$1/stat" 2>/dev/null; }
@@ -113,7 +123,11 @@ runtime_absent() {
 }
 launch() {
 	local started
-	[ -n "$log_start" ] && case "$(log_state)" in R|S) true ;; *) false ;; esac
+	[ -n "$log_start" ] || return 1
+	case "$(log_state)" in
+		R|S) ;;
+		*) return 1 ;;
+	esac
 	: >"$work/paused"
 	(
 		trap - EXIT
@@ -152,13 +166,14 @@ pins() {
 		slot=$(identity "/proc/$pid/fd/6" 2>/dev/null) || continue
 		case "$slot" in "$slot_one"|"$slot_two") ;; *) continue ;; esac
 		start=$(stat_start "$pid") || continue
-		[ -n "$start" ]
+		[ -n "$start" ] || continue
 		printf '%s %s %s\n' "$pid" "$start" "$slot"
 	done | sort
 }
 prove_two_pins() {
-	pinned=$(pins)
-	[ "$(printf '%s\n' "$pinned" | awk 'NF==3 && !seen[$3]++ {n++} END {print n+0}')" = 2 ]
+	pinned=$(pins) || return 1
+	printf '%s\n' "$pinned" |
+		awk 'NF == 3 && !seen[$3]++ { n++ } END { exit !(NR == 2 && n == 2) }'
 }
 collectors_gone() {
 	local pid start slot
@@ -230,7 +245,8 @@ transition() {
 		*) return 1 ;;
 	esac
 	[ "$(slot_ids)" = "$identities" ]
-	[ "$(pidof rpcd)" = "$rpcd_pid" ] && [ "$(stat_start "$rpcd_pid")" = "$rpcd_start" ]
+	[ "$(pidof rpcd)" = "$rpcd_pid" ]
+	[ "$(stat_start "$rpcd_pid")" = "$rpcd_start" ]
 	[ "$(log_state)" = T ]
 	[ "$(pins)" = "$pinned" ]
 	case "$action" in app-*) new_session ;; esac
