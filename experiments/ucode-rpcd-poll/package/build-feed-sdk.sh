@@ -4,6 +4,15 @@ set -eu
 cd /builder
 cp -an /cached/build_dir/. build_dir/
 cp -an /cached/staging_dir/. staging_dir/
+# The SDK image can retain host compiler links to its original build path.
+# Repair only unusable links before Lua host tools are rebuilt.
+for compiler in gcc g++; do
+	host="staging_dir/host/bin/$compiler"
+	if [ ! -x "$host" ]; then
+		[ -x "/usr/bin/$compiler" ] || exit 1
+		ln -sfn "/usr/bin/$compiler" "$host"
+	fi
+done
 cp /cached/.config .
 for expected in CONFIG_TARGET_x86=y CONFIG_TARGET_x86_64=y CONFIG_USE_APK=y; do
 	grep -qx "$expected" .config

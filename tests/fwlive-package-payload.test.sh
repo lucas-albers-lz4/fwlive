@@ -192,9 +192,11 @@ if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.
 		24.10|24.10.*) expected_series=24.10 ;;
 	esac
 	owner="$EXTRACT/usr/libexec/rpcd/fwlive"
-	if [[ "$FORMAT" == apk && "$release" =~ ^25\.12(\.|$) &&
-		-f "$PKG_DIR/current/fwlive-entry" ]]; then
-		cmp "$PKG_DIR/current/fwlive-entry" "$owner"
+	current_entry="$PKG_DIR/current/fwlive-entry"
+	if [[ "$FORMAT" == apk && -f "$current_entry" ]] &&
+		{ [[ "$release" =~ ^25\.12(\.|$) ]] ||
+			{ [[ -z "$release" ]] && cmp -s "$current_entry" "$owner"; }; }; then
+		cmp "$current_entry" "$owner"
 		for script in fwlive.sh fwlive-stock.sh; do
 			companion="$EXTRACT/usr/libexec/fwlive-poll/$script"
 			test -x "$companion" &&
