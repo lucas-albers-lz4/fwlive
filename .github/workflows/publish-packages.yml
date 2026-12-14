@@ -15,9 +15,9 @@ on:
         type: boolean
         default: true
       smoke_version:
-        description: 'OpenWrt version for feed smoke (one cell; default 24.10)'
+        description: 'OpenWrt version for feed smoke (auto uses the release profile)'
         type: string
-        default: '24.10'
+        default: 'auto'
       allow_rollback:
         description: 'Allow deploying a feed older than the live GitHub Pages manifest'
         type: boolean
@@ -44,6 +44,8 @@ jobs:
     timeout-minutes: 180
     # Required reviewers / secret gate — configure Environment "feed-publish" in repo settings.
     environment: feed-publish
+    outputs:
+      apk-profile: ${{ steps.apk-profile.outputs.profile }}
     permissions:
       contents: write
     steps:
@@ -142,6 +144,42 @@ jobs:
       - name: Validate baseline
         run: ./scripts/validate-baseline.sh
 
+      # Use helpers from the same immutable commit as this workflow, even when
+      # dispatch selects an older release tag.
+      - name: Fetch current release helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: lucas-albers-lz4/fwlive
+          ref: ${{ github.workflow_sha }}
+          path: .ci-sdk-copyout-tools
+          sparse-checkout: |
+            scripts/lib/sdk-matrix.sh
+            scripts/lib/feeds-lock.sh
+            scripts/lib/feed-publish.sh
+            scripts/lib/feed-keys.sh
+            scripts/lib/sdk-secret-pin.sh
+            scripts/validate-feed-keys.sh
+            scripts/guard-release-assets.py
+            scripts/publish-packages.sh
+            scripts/stage-optional-apk-feed.sh
+            scripts/lib/feed-apk-profile.py
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Select checked-out APK recipe
+        id: apk-profile
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/lib/feed-publish.sh
+          source .ci-sdk-copyout-tools/scripts/lib/feed-publish.sh
+          profile="$(feed_publish_apk_recipe_profile "$PWD")" || {
+            echo "Invalid APK recipe profile in release checkout" >&2
+            exit 1
+          }
+          printf 'profile=%s\n' "$profile" >> "$GITHUB_OUTPUT"
+          printf 'FWLIVE_APK_RECIPE_PROFILE=%s\n' "$profile" >> "$GITHUB_ENV"
+
       - name: Write signing keys
         env:
           OPKG_SECRET: ${{ secrets.OPKG_FEED_SECRET_KEY }}
@@ -159,27 +197,8 @@ jobs:
           test -n "$OPKG_SECRET" && test -n "$APK_SECRET"
           mkdir -p "${RUNNER_TEMP}/fwlive-keys"
           # shellcheck source=scripts/lib/feed-keys.sh
-          source ./scripts/lib/feed-keys.sh
+          source .ci-sdk-copyout-tools/scripts/lib/feed-keys.sh
           feed_keys_write_from_env "${RUNNER_TEMP}/fwlive-keys"
-
-      # Use helpers from the same immutable commit as this workflow, even when
-      # dispatch selects an older release tag.
-      - name: Fetch current release helpers
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          repository: lucas-albers-lz4/fwlive
-          ref: ${{ github.workflow_sha }}
-          path: .ci-sdk-copyout-tools
-          sparse-checkout: |
-            scripts/lib/sdk-matrix.sh
-            scripts/lib/feed-publish.sh
-            scripts/lib/feed-keys.sh
-            scripts/lib/sdk-secret-pin.sh
-            scripts/validate-feed-keys.sh
-            scripts/guard-release-assets.py
-          sparse-checkout-cone-mode: false
-          fetch-depth: 1
-          persist-credentials: false
 
       - name: Validate signing keys
         env:
@@ -263,11 +282,20 @@ jobs:
             echo "error: signing key material found in workspace before build: $leaked" >&2
             exit 1
           fi
+          if [[ "$FWLIVE_APK_RECIPE_PROFILE" == optional-install-if-v1 ]]; then
+            [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+            git ls-files -z -- openwrt-feed/luci-app-fwlive openwrt-feed/fwlive-poll-runtime |
+              xargs -0 -r touch -h -d "@${SOURCE_DATE_EPOCH}" --
+            find openwrt-feed/luci-app-fwlive openwrt-feed/fwlive-poll-runtime -type d -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
+          fi
           mkdir -p out
           for ver in 23.05 24.10 25.12; do
             echo "=== docker-sdk build: OpenWrt ${ver} ==="
             ./scripts/docker-sdk.sh build --target x86-64 --version "$ver"
           done
+          if [[ "$FWLIVE_APK_RECIPE_PROFILE" == optional-install-if-v1 ]]; then
+            ./scripts/docker-sdk.sh build --target armsr-armv8 --version 25.12
+          fi
 
       - name: Fix SDK cache and output permissions
         if: always()
@@ -309,7 +337,12 @@ jobs:
           key: ${{ steps.sdk-feeds-cache.outputs.cache-primary-key }}
 
       - name: Verify reproducible builds
-        run: ./scripts/verify-reproducible-build.sh
+        run: |
+          set -euo pipefail
+          ./scripts/verify-reproducible-build.sh
+          if [[ "$FWLIVE_APK_RECIPE_PROFILE" == optional-install-if-v1 ]]; then
+            ./scripts/verify-reproducible-build.sh --target armsr-armv8 --version 25.12
+          fi
 
       - name: Restore release-tag SDK helper
         if: always()
@@ -341,7 +374,18 @@ jobs:
           APK_FEED_PUBLIC_KEY: ${{ runner.temp }}/fwlive-keys/fwlive-feed.rsa.pub
           FWLIVE_GIT_TAG: ${{ env.FWLIVE_RELEASE_TAG }}
           FWLIVE_PKG_VERSION: ${{ env.FWLIVE_PKG_VERSION }}
-        run: ./scripts/publish-packages.sh feed-staging
+        run: |
+          set -euo pipefail
+          if [[ "$FWLIVE_APK_RECIPE_PROFILE" == optional-install-if-v1 ]]; then
+            # Install reviewed signing code from the workflow SHA. The tag
+            # still supplies the package recipes and the built artifacts.
+            for path in scripts/publish-packages.sh scripts/stage-optional-apk-feed.sh scripts/lib/feed-apk-profile.py; do
+              [[ -f "$path" && ! -L "$path" ]]
+              cp -- "$path" "$RUNNER_TEMP/${path##*/}.release-tag"
+              install -m 0755 ".ci-sdk-copyout-tools/$path" "$path"
+            done
+          fi
+          ./scripts/publish-packages.sh feed-staging
 
       # #269 (CodeRabbit): scrub the signing-key directory as soon as staging is
       # done — nothing after this step needs the keys (release assets are
@@ -408,7 +452,7 @@ jobs:
           staging="${RUNNER_TEMP}/fwlive-release-assets"
           # shellcheck source=scripts/lib/feed-publish.sh
           source ./scripts/lib/feed-publish.sh
-          feed_publish_stage_release_assets "$staging" "${FWLIVE_PKG_VERSION}"
+          feed_publish_stage_release_assets "$staging" "${FWLIVE_PKG_VERSION}" feed-staging
           python3 .ci-sdk-copyout-tools/scripts/guard-release-assets.py "$FWLIVE_RELEASE_TAG" "$staging"
 
       - name: Upload GitHub Release assets
@@ -497,12 +541,19 @@ jobs:
             rm -f scripts/lib/sdk-secret-pin.sh
           fi
           rm -f "$RUNNER_TEMP/feed-publish-release-tag.sh"
+          for path in scripts/publish-packages.sh scripts/stage-optional-apk-feed.sh scripts/lib/feed-apk-profile.py; do
+            saved="$RUNNER_TEMP/${path##*/}.release-tag"
+            if [[ -f "$saved" ]]; then
+              mode="$(stat -c '%a' "$saved")"
+              install -m "$mode" "$saved" "$path"
+              rm -- "$saved"
+            fi
+          done
           rm -rf .ci-sdk-copyout-tools
 
-  # Single-cell QEMU feed smoke (#10): TCG on hosted runners; default OpenWrt 24.10.
-  # Tag pushes always smoke that one 24.10 cell (do not add a second QEMU smoke
-  # on every tag). workflow_dispatch can skip via feed_smoke=false or pick
-  # another cell via smoke_version.
+  # Keep one QEMU smoke per release. Marked releases exercise the optional
+  # companion in 25.12. Older releases retain the 24.10 default.
+  # Dispatch can skip or explicitly select a different reference cell.
   smoke-from-feed:
     if: >-
       github.event_name == 'push' ||
@@ -573,8 +624,19 @@ jobs:
       - name: Feed smoke (single reference cell)
         env:
           FWLIVE_FEED_BASE_URL: ${{ env.FWLIVE_FEED_BASE_URL }}
-          SMOKE_VERSION: ${{ github.event.inputs.smoke_version || '24.10' }}
+          SMOKE_VERSION: ${{ github.event.inputs.smoke_version || 'auto' }}
+          APK_PROFILE: ${{ needs.build-publish.outputs.apk-profile }}
         run: |
+          set -euo pipefail
           ver="$SMOKE_VERSION"
+          extra=()
+          case "$APK_PROFILE" in
+            stock) [[ "$ver" != auto ]] || ver=24.10 ;;
+            optional-install-if-v1)
+              [[ "$ver" != auto ]] || ver=25.12
+              extra+=(--expect-optional-profile)
+              ;;
+            *) echo "Unknown APK recipe profile for release smoke" >&2; exit 1 ;;
+          esac
           echo "Feed smoke OpenWrt version: $ver"
-          ./scripts/validate-feed-smoke.sh --version "$ver"
+          ./scripts/validate-feed-smoke.sh --version "$ver" "${extra[@]}"

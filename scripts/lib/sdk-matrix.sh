@@ -657,6 +657,32 @@ sdk_matrix_clear_builder_package_artifacts() {
 	' sh "$arch"
 }
 
+# Refresh optional APK language selection in reused SDK volumes and evict
+# stale translation archives before each marked 25.12 build.
+sdk_matrix_prepare_optional_apk() {
+	sdk_matrix_compose_run sh -ec '
+		cd /builder
+		export TERM=dumb
+		reconfigure=0
+		for locale in de ru zh_Hans; do
+			key="CONFIG_LUCI_LANG_$locale"
+			if ! grep -qx "$key=y" .config; then
+				sed -i "/^$key=/d; /^# $key is not set$/d" .config
+				printf "%s=y\n" "$key" >> .config
+				reconfigure=1
+			fi
+		done
+		if [ "$reconfigure" -eq 1 ]; then make defconfig; fi
+		for locale in de ru zh-cn; do
+			grep -Eq "^CONFIG_PACKAGE_luci-i18n-fwlive-$locale=[my]$" .config
+		done
+		for dir in "/builder/bin/packages/$1" "/builder/bin/packages/$1/fwlive"; do
+			[ -d "$dir" ] || continue
+			rm -f "$dir"/luci-i18n-fwlive-*.apk
+		done
+	' sh "$SDK_MATRIX_PACKAGE_ARCH"
+}
+
 sdk_matrix_make() {
 	local -a args=() quoted
 	local jobs has_j=0
@@ -685,7 +711,10 @@ sdk_matrix_make() {
 		[[ -f "$profile" && ! -L "$profile" && "$(cat "$profile")" == optional-install-if-v1 ]] || {
 			echo "sdk-matrix: invalid APK recipe profile" >&2; return 1;
 		}
-		if sdk_matrix_needs_poll_runtime; then epoch_arg=" PKG_SOURCE_DATE_EPOCH=${sde}"; fi
+		if sdk_matrix_needs_poll_runtime; then
+			epoch_arg=" PKG_SOURCE_DATE_EPOCH=${sde}"
+			sdk_matrix_prepare_optional_apk || return 1
+		fi
 	fi
 	if sdk_matrix_needs_poll_runtime; then
 		echo "→ SOURCE_DATE_EPOCH=${sde} make${epoch_arg} package/fwlive-poll-runtime/compile V=s${quoted}" >&2
@@ -820,6 +849,9 @@ sdk_matrix_copy_out() {
 	# Clear those paths before copy so the post-copy existence check is
 	# fail-closed for this invocation (docker copy also uses || true).
 	sdk_matrix_clear_out_packages "$dest_host" || return 1
+	if sdk_matrix_needs_poll_runtime && [[ -f "$root/openwrt-feed/luci-app-fwlive/apk-recipe-profile" ]]; then
+		rm -f "$dest_host"/luci-i18n-fwlive-*.apk "$dest_host"/fwlive/luci-i18n-fwlive-*.apk || return 1
+	fi
 	if ! (
 		cd "$root"
 		OWRT_SDK_IMAGE="$SDK_MATRIX_IMAGE" \

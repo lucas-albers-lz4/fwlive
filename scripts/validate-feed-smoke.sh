@@ -16,6 +16,7 @@ source "${ROOT}/scripts/lib/feed-publish.sh"
 VERSION="${OWRT_VALIDATE_VERSION:-24.10}"
 QEMU_TARGET="${OWRT_VALIDATE_QEMU_TARGET:-x86}"
 FEED_URL="${FWLIVE_FEED_BASE_URL:?set FWLIVE_FEED_BASE_URL}"
+INSTALL_ARGS=()
 
 usage() {
 	cat <<EOF
@@ -23,6 +24,7 @@ Usage: validate-feed-smoke.sh [options]
 
 Options:
   --version VERSION   23.05 | 24.10 | 25.12 (default: 24.10)
+  --expect-optional-profile  verify the checked-out APK recipe and native runtime
   --feed-url URL      override FWLIVE_FEED_BASE_URL
   -h, --help
 EOF
@@ -32,6 +34,7 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--version) VERSION="${2:?}"; shift 2 ;;
 		--feed-url) FEED_URL="${2:?}"; shift 2 ;;
+		--expect-optional-profile) INSTALL_ARGS+=("$1"); shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) echo "unknown arg: $1" >&2; usage >&2; exit 1 ;;
 	esac
@@ -67,7 +70,7 @@ validate_matrix_wait_ssh "$QEMU_TARGET"
 
 export FWLIVE_FEED_BASE_URL="$FEED_URL"
 pkg_version="$(feed_publish_pkg_version)"
-"${ROOT}/scripts/qemu-install-from-feed.sh" --version "$VERSION" --expect-version "$pkg_version"
+"${ROOT}/scripts/qemu-install-from-feed.sh" --version "$VERSION" --expect-version "$pkg_version" "${INSTALL_ARGS[@]}"
 
 validate_matrix_stop_qemu
 echo "== feed smoke passed: ${VERSION} ==" >&2

@@ -85,8 +85,16 @@ package payloads are separate release gates.
 The local publish entry point selects the optional stager only when the
 checked-out recipe has the optional profile marker. It uses the exact recipe
 revisions and the SDK pin receipts for both targets. On earlier checkouts
-without the marker, the stock signing path remains available. Public workflow
-build and smoke coverage are tracked separately.
+without the marker, the workflow uses the stock signing path. Marked releases
+build and check both x86/64 and ARM64 SDK outputs for 25.12. Reproducibility
+checks reuse each build's pinned SDK digest and compare the app, runtime
+and all three translations within each target. The signed staging step verifies that the noarch archives also
+match between targets.
+
+The default post-deploy smoke remains 24.10 for unmarked tags and is 25.12
+for marked tags. On 25.12 the smoke installs only the app, then checks the
+installed app and runtime revisions, the runtime architecture and the
+packaged guard. A workflow dispatch can still override the reference cell.
 
 ## Release manifest
 
@@ -248,13 +256,13 @@ Expected apk secret shape: PEM `-----BEGIN PRIVATE KEY-----` (openssl genrsa out
 On **tag push** (`v*`) or **workflow_dispatch**, [`.github/workflows/publish-packages.yml`](../.github/workflows/publish-packages.yml):
 
 1. Checks the signing keys via [`validate-feed-keys.sh`](../scripts/validate-feed-keys.sh) (before build).
-2. Builds `luci-app-fwlive` for **23.05**, **24.10**, **25.12** (Docker SDK, pinned feeds).
-3. Runs [`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh) (double-build sha256 gate).
+2. Builds `luci-app-fwlive` for **23.05**, **24.10**, **25.12** with pinned SDK feeds. Marked releases also build the ARM64 25.12 cell.
+3. Runs [`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh) to compare consecutive builds for the required cells.
 4. Stages signed feed via [`publish-packages.sh`](../scripts/publish-packages.sh).
 5. Guards against a live-feed downgrade ([`guard-feed-deploy.sh`](../scripts/guard-feed-deploy.sh); HTTP 404 still checks the staged `git_tag`).
-6. Deploys to **`fwlive-packages`** `gh-pages`.
-7. Uploads `.ipk` / `.apk` to the GitHub Release.
-8. Boots one QEMU x86 reference guest (**24.10** by default) and installs from the **live Pages URL** ([`validate-feed-smoke.sh`](../scripts/validate-feed-smoke.sh); TCG on hosted runners — [#10](https://github.com/lucas-albers-lz4/fwlive/issues/10)).
+6. Uploads and verifies the `.ipk` and `.apk` assets in the GitHub Release.
+7. Deploys to **`fwlive-packages`** `gh-pages`.
+8. Boots one QEMU x86 reference guest and installs from the **live Pages URL**. Marked releases default to **25.12** and older tags default to **24.10**. [Feed smoke script](../scripts/validate-feed-smoke.sh)
 
 ### Downgrade guard (#590)
 
