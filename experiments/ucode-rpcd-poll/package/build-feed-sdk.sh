@@ -32,7 +32,7 @@ for compiler in gcc g++; do
 done
 # shellcheck disable=SC2016 # Check the literal SDK make expression.
 grep -Fxq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.5)' include/version.mk
-mkdir -p feeds package/feeds
+mkdir -p host feeds package/feeds
 for feed in base base_root luci packages; do cp -a "/feed-cache/feeds/$feed" feeds/; done
 cp -a /feed-cache/dl/. dl/
 for feed in base luci packages; do cp -a "/cached/package/feeds/$feed" package/feeds/; done
