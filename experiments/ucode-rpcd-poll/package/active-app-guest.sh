@@ -76,4 +76,4 @@ restart
 [ "$(signatures)" = "$sigs" ]
 [ "$(ubus call fwlive logging_status)" = "$status" ]
 absent fwlive-poll-runtime
-echo 'PASS exact published r2 package, ACL, config, package world and six signatures restored'
+echo 'PASS exact pinned local r2 package, ACL, config, package world and six signatures restored'
