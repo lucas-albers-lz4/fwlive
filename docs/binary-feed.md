@@ -43,9 +43,9 @@ the noarch app from the same index without the runtime. The 23.05 and
 24.10 IPK feeds use their existing layout.
 
 Use a separate build root containing the optional candidate artifacts
-in `<arch>/25.12.5/fwlive/`. Place the noarch app and translation
-archives in the x86/64 cell, and place each runtime in its matching
-architecture cell. Use a new local output directory and a disposable
+in `<arch>/25.12.5/fwlive/`. Place byte-identical copies of the noarch app
+and translations in both architecture cells, with each runtime in its
+matching cell. Use a new local output directory and a disposable
 RSA key pair for staging.
 
 ```sh
@@ -82,6 +82,12 @@ package payloads are separate release gates.
 
 ---
 
+The local publish entry point selects the optional stager only when the
+checked-out recipe has the optional profile marker. It uses the exact recipe
+revisions and the SDK pin receipts for both targets. On earlier checkouts
+without the marker, the stock signing path remains available. Public workflow
+build and smoke coverage are tracked separately.
+
 ## Release manifest
 
 `manifest.json` records release metadata plus one entry per published cell
@@ -117,6 +123,13 @@ Each cell also lists every published package in `artifacts` (app plus
 `luci-i18n-fwlive-{de,ru,zh-cn}`). Feed basenames match gh-pages; GitHub
 Release download names may add a line suffix such as `_23.05` to disambiguate
 assets.
+
+The optional publishing candidate adds both runtime APKs to the 25.12
+entry. Each runtime artifact records its architecture and pinned SDK image
+digest. The manifest hashes the exact signed-feed archives, whose names
+include their architectures. GitHub assets retain the previous noarch
+download names and include both architecture-qualified runtime names.
+The optional asset step consumes the validated signed feed directory.
 
 Each cell records the package hash, the SDK image and digest, the feeds lock
 hash, and the `base` / `packages` / `luci` commits from that lock. Those SHAs

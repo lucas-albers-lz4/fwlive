@@ -354,22 +354,68 @@ feed_publish_release_asset_basename() {
 	fi
 }
 
+# Collect the exact files from the already validated signed optional stage.
+# The app stays first to preserve the manifest's primary package fields.
+feed_publish_optional_artifacts() {
+	local root="$1" staging="$2" cell="$2/25.12/all"
+	local app runtime locale path
+	FEED_PUBLISH_ARTIFACTS=()
+	[[ -n "$staging" && -s "$cell/packages.adb" && ! -L "$cell/packages.adb" ]] || {
+		echo "Missing signed optional 25.12 index" >&2
+		return 1
+	}
+	app="$(feed_publish_apk_recipe_version "$root/openwrt-feed/luci-app-fwlive/Makefile")" || return 1
+	runtime="$(feed_publish_apk_recipe_version "$root/openwrt-feed/fwlive-poll-runtime/Makefile")" || return 1
+	FEED_PUBLISH_ARTIFACTS=("$cell/luci-app-fwlive-$app-noarch.apk")
+	while IFS= read -r locale; do
+		path="$(feed_publish_find_i18n_artifact "$cell" "luci-i18n-fwlive-$locale")" || return 1
+		[[ "$path" =~ -noarch\.apk$ ]] || return 1
+		FEED_PUBLISH_ARTIFACTS+=("$path")
+	done < <(feed_publish_i18n_locales)
+	FEED_PUBLISH_ARTIFACTS+=("$cell/fwlive-poll-runtime-$runtime-x86_64.apk"
+		"$cell/fwlive-poll-runtime-$runtime-aarch64_generic.apk")
+	for path in "${FEED_PUBLISH_ARTIFACTS[@]}"; do
+		[[ -s "$path" && ! -L "$path" ]] || {
+			echo "Missing optional APK archive: $path" >&2
+			return 1
+		}
+	done
+}
+
 # Copy built artifacts into a flat dir with unique release asset names.
+# For the optional profile, pass the validated signed feed root as argument 3.
 feed_publish_stage_release_assets() {
 	local dest="$1"
 	local pkg_version="${2:-}"
-	local ver ver_label path name
+	local ver ver_label path name root profile
+	local -a optional_artifacts=()
+	root="$(feed_publish_root)" || return 1
+	profile="$(feed_publish_apk_recipe_profile "$root")" || return 1
+	if [[ "$profile" == optional-install-if-v1 ]]; then
+		feed_publish_optional_artifacts "$root" "${3:-}" || return 1
+		optional_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
+	fi
 	if [[ -z "$pkg_version" ]]; then
 		pkg_version="$(feed_publish_pkg_version)" || return 1
 	fi
 	mkdir -p "$dest"
 	find "$dest" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 	for ver in 23.05 24.10 25.12; do
-		ver_label="$(sdk_matrix_version_label "$ver")"
-		feed_publish_resolve_artifacts_or_abort "$ver_label" "$pkg_version" || return 1
+		if [[ "$ver" == 25.12 && "$profile" == optional-install-if-v1 ]]; then
+			FEED_PUBLISH_ARTIFACTS=("${optional_artifacts[@]}")
+		else
+			ver_label="$(sdk_matrix_version_label "$ver")"
+			feed_publish_resolve_artifacts_or_abort "$ver_label" "$pkg_version" || return 1
+		fi
 		[[ ${#FEED_PUBLISH_ARTIFACTS[@]} -gt 0 ]] || continue
 		for path in "${FEED_PUBLISH_ARTIFACTS[@]}"; do
-			name="$(feed_publish_release_asset_basename "$path")"
+			name="$(feed_publish_release_asset_basename "$path")" || return 1
+			if [[ "$ver" == 25.12 && "$profile" == optional-install-if-v1 ]]; then
+				# Keep the pre-existing noarch GitHub asset names.
+				if [[ "$name" == *-noarch.apk ]]; then
+					name="${name%-noarch.apk}.apk"
+				fi
+			fi
 			if [[ -e "${dest}/${name}" ]]; then
 				echo "duplicate release asset name: ${name} (${path})" >&2
 				return 1
@@ -781,6 +827,23 @@ feed_publish_stage_apk() {
 	printf '%s' "$artifact"
 }
 
+# Run the exact recipe gate with no trial override and move only the signed
+# 25.12 cell into the publisher's staging tree. Root keys are copied separately.
+feed_publish_stage_optional_apk() (
+	local staging="$1" root work
+	root="$(feed_publish_root)" || return 1
+	work="$(mktemp -d "$staging/.fwlive-optional-publish.XXXXXX")" || return 1
+	trap 'rm -r -- "$work"' EXIT
+	"$root/scripts/stage-optional-apk-feed.sh" "$root/out" "$work/feed" \
+		"${APK_FEED_SECRET_KEY:?missing APK_FEED_SECRET_KEY}" \
+		"${APK_FEED_PUBLIC_KEY:?missing APK_FEED_PUBLIC_KEY}" || return 1
+	mv -T --no-clobber -- "$work/feed/25.12" "$staging/25.12" || return 1
+	[[ ! -e "$work/feed/25.12" ]] || {
+		echo "Optional APK feed destination already exists" >&2
+		return 1
+	}
+)
+
 feed_publish_copy_keys() {
 	local staging="$1"
 	[[ -n "${OPKG_FEED_PUBLIC_KEY:-}" && -f "$OPKG_FEED_PUBLIC_KEY" ]] || {
@@ -827,7 +890,9 @@ feed_publish_write_manifest() {
 	local staging="$1" git_tag="${2:-unknown}"
 	local pkg_version="${3:-}"
 	local manifest ver artifact ver_label sum sdk_digest sdk_image
-	local path artifacts_json
+	local path artifacts_json root profile arch target target_image target_digest
+	root="$(feed_publish_root)" || return 1
+	profile="$(feed_publish_apk_recipe_profile "$root")" || return 1
 	if [[ -z "$pkg_version" ]]; then
 		pkg_version="$(feed_publish_pkg_version)" || return 1
 	fi
@@ -839,15 +904,34 @@ feed_publish_write_manifest() {
 		ver_label="$(sdk_matrix_version_label "$ver")"
 		artifact=""
 		artifacts_json=""
-		feed_publish_resolve_artifacts_or_abort "$ver_label" "$pkg_version" || return 1
+		if [[ "$ver" == 25.12 && "$profile" == optional-install-if-v1 ]]; then
+			feed_publish_optional_artifacts "$root" "$staging" || return 1
+		else
+			feed_publish_resolve_artifacts_or_abort "$ver_label" "$pkg_version" || return 1
+		fi
 		[[ ${#FEED_PUBLISH_ARTIFACTS[@]} -gt 0 ]] || continue
 		for path in "${FEED_PUBLISH_ARTIFACTS[@]}"; do
 			[[ -n "$artifact" ]] || artifact="$path"
-			sum="$(sha256sum "$path" | awk '{print $1}')"
+			sum="$(sha256sum "$path" | awk '{print $1}')" || return 1
 			if [[ -n "$artifacts_json" ]]; then
 				artifacts_json+=', '
 			fi
-			artifacts_json+='{"file": "'"${path##*/}"'", "sha256": "'"$sum"'"}'
+			artifacts_json+='{"file": "'"${path##*/}"'", "sha256": "'"$sum"'"'
+			case "$ver:$profile:${path##*/}" in
+				25.12:optional-install-if-v1:fwlive-poll-runtime-*.apk)
+					arch="${path##*-}"
+					arch="${arch%.apk}"
+					target=x86-64
+					[[ "$arch" != aarch64_generic ]] || target=armsr-armv8
+					target_image="ghcr.io/openwrt/sdk:$(sdk_matrix_image_tag "$target" "$ver")"
+					target_digest="$(sdk_matrix_read_digest_cache "$target" "$ver")" || {
+						echo "Missing build SDK digest for $target $ver runtime" >&2
+						return 1
+					}
+					artifacts_json+=', "arch": "'"$arch"'", "sdk_image": "'"$target_image"'", "sdk_digest": "'"$target_digest"'"'
+					;;
+			esac
+			artifacts_json+='}'
 		done
 		sum="$(sha256sum "$artifact" | awk '{print $1}')"
 		# Record the immutable digest of the SDK image this cell was built from
