@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+'use strict';
+import { installedReply } from './installed-map.uc';
+function equal(a, b) { assert(sprintf('%J', a) == sprintf('%J', b)); }
+for (let action in ['enable', 'disable']) {
+	for (let changed in [true, false])
+		equal(installedReply(action, { changed }, '@zone[1]'),
+			{ status: 0, body: { ok: true, changed, wan_zone: '@zone[1]' } });
+	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: true }, '@zone[1]'),
+		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+}
+equal(installedReply('restore', { changed: false }, '@zone[1]'), { status: 0, body: null });
+equal(installedReply('restore', { error: 'firewall_reload_failed', rolledBack: false }, '@zone[1]'), { status: 1, body: null });
+assert(installedReply('enable', { error: 'unsupported_fixture' }, '@zone[1]') === null);
+assert(installedReply('disable', { changed: true, retained: true }, '@zone[1]') === null);
+assert(installedReply('enable', { changed: true }, 'wan') === null);
+print('PASS narrow fixture DTO mapping and unsupported-result refusal\n');

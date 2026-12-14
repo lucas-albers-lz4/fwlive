@@ -278,3 +278,9 @@ The installed helper uses relocated state, a private UCI wrapper and
 stubbed backend and reload functions. This exercises the guest runtime
 and file formats. It does not install the experimental writer, mutate
 live UCI, reload fw4, exercise rpcd or verify package transitions.
+
+## Shipped response comparison
+
+The [installed writer fixture](installed-writer.md) compares the private native
+transaction with the packaged shell helper, including failed reloads and a
+restore retry.
