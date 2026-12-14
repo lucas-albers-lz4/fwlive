@@ -133,7 +133,8 @@ case "$mode" in
 		[ "$(native_uci get firewall.sample.input)" = ACCEPT ] ;;
 esac
 if [ "$mode" != timing ]; then
-	[ -z "$(native_uci changes firewall)" ]
+	pending=$(native_uci changes firewall)
+	[ -z "$pending" ] && [ ! -s "$WORK/delta/firewall" ] || exit 1
 	printf '%s ' "$(($(cat "$WORK/start") - $(cat "$WORK/first-attempt")))"
 fi
 printf '%s %s %s %s\n' "$(($(cat "$WORK/end") - $(cat "$WORK/start")))" "$((operation_end - operation_start))" "$(cat "$WORK/reload")" "$(wc -l <"$WORK/calls")"

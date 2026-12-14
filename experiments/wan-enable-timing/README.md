@@ -166,12 +166,12 @@ fixture and size.
 
 | RAM MiB | Fixture | Mode | Wait median / max ms | Lock median / max ms | Enable median / max ms | Stock reload median / max ms | Locked UCI calls |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 96 | small | control | 0 / 0 | 40 / 50 | 100 / 110 | 50 / 60 | 72 |
+| 96 | small | control | 0 / 0 | 40 / 40 | 100 / 110 | 50 / 60 | 72 |
 | 96 | small | contended | 1000 / 1000 | 40 / 50 | 1110 / 1110 | 50 / 60 | 72 |
-| 96 | quoted | control | 0 / 0 | 80 / 80 | 170 / 180 | 50 / 60 | 72 |
-| 96 | quoted | contended | 1010 / 1010 | 70 / 70 | 1175 / 1180 | 55 / 60 | 72 |
-| 128 | small | control | 0 / 0 | 40 / 100 | 105 / 180 | 50 / 60 | 72 |
-| 128 | small | contended | 1000 / 1010 | 40 / 50 | 1110 / 1120 | 50 / 60 | 72 |
+| 96 | quoted | control | 0 / 0 | 80 / 80 | 170 / 170 | 50 / 50 | 72 |
+| 96 | quoted | contended | 1000 / 1010 | 75 / 80 | 1170 / 1180 | 50 / 60 | 72 |
+| 128 | small | control | 0 / 0 | 40 / 40 | 100 / 110 | 50 / 60 | 72 |
+| 128 | small | contended | 1000 / 1000 | 40 / 50 | 1110 / 1110 | 60 / 60 | 72 |
 | 128 | quoted | control | 0 / 0 | 80 / 80 | 170 / 170 | 50 / 50 | 72 |
 | 128 | quoted | contended | 1010 / 1010 | 70 / 80 | 1170 / 1180 | 50 / 60 | 72 |
 
