@@ -8,6 +8,7 @@ import { acquire, contentionText } from './lock.uc';
 
 const MAX_GENERATION = 2147483646;
 const PREFIX = 'FWLIVE_WAN_LOG_BASELINE_V2\n';
+const RELOAD_INTENT_LIMIT = 32768;
 
 function info(dir, name) {
 	const entry = lstat(dir + '/' + name);
@@ -58,8 +59,8 @@ function readState(dir, name, limit) {
 	return data;
 }
 
-// No unlocked writer or stale-temp recovery in this fixture. The older
-// ucode fs module inverts flush() success, so verify the bytes after close.
+// Callers hold the lock. The older ucode fs module inverts flush() success,
+// so verify the bytes after close.
 function publish(dir, name, data) {
 	const tmp = name + '.new';
 	const path = dir + '/' + tmp;
@@ -91,6 +92,48 @@ export function bumpGeneration(dir) {
 	assert(next <= MAX_GENERATION, 'generation exhausted');
 	publish(dir, 'generation', next + '\n');
 	return next;
+};
+
+function validMask(raw) {
+	return type(raw) == 'string' && (raw === '' || match(raw, /^[0-9]{1,10}$/));
+}
+
+function reloadIntentBytes(plan) {
+	assert(type(plan) == 'object', 'invalid reload intent');
+	const generation = plan.generation, action = plan.action, identity = plan.identity;
+	const previous = plan.previous, target = plan.target, baseline = plan.baseline;
+	assert(type(generation) == 'int' && generation > 0 && generation <= MAX_GENERATION &&
+	       index(['enable', 'disable', 'restore'], action) >= 0 &&
+	       type(identity) == 'string' && length(identity) > 0 &&
+	       validMask(previous) && validMask(target) &&
+	       (baseline === null || (validMask(baseline) && !(int(baseline || '0', 10) & 1))),
+	       'invalid reload intent');
+	const data = sprintf('%J', { generation, action, identity, previous, target, baseline }) + '\n';
+	assert(length(data) <= RELOAD_INTENT_LIMIT, 'oversized reload intent');
+	return data;
+}
+
+export function readReloadIntent(dir) {
+	const data = readState(dir, 'reload-intent', RELOAD_INTENT_LIMIT);
+	if (data === null)
+		return null;
+	const intent = json(data);
+	assert(data === reloadIntentBytes(intent), 'invalid reload intent encoding');
+	return intent;
+};
+
+export function saveReloadIntent(dir, plan) {
+	const data = reloadIntentBytes(plan);
+	// A terminated publisher may leave its unfinished temporary file.
+	// The committed record remains the only source of recovery state.
+	if (info(dir, 'reload-intent.new'))
+		assert(unlink(dir + '/reload-intent.new'), 'cannot remove unfinished reload intent');
+	publish(dir, 'reload-intent', data);
+};
+
+export function clearReloadIntent(dir, generation) {
+	assert(readReloadIntent(dir)?.generation === generation, 'reload intent changed');
+	assert(unlink(dir + '/reload-intent'), 'cannot clear reload intent');
 };
 
 function markerPrefix(binding) {

@@ -4,6 +4,7 @@
 // Disposable host fixture only. No rpcd method, system UCI or real reload.
 import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
 import { withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
 function begin(dir, action) {
 	if (action == 'restore' && !hasBaseline(dir))
@@ -27,21 +28,35 @@ function begin(dir, action) {
 	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
+	const pendingReload = readReloadIntent(dir);
+	let reload = changed || (action != 'enable' && baseline !== null);
+	if (pendingReload) {
+		// Publication precedes commit. Either value can be the committed
+		// state at interruption, including after a failed reload rollback.
+		const compatible = identity === pendingReload.identity && baseline === pendingReload.baseline &&
+		                   (decimal(previous) == decimal(pendingReload.previous) || decimal(previous) == decimal(pendingReload.target));
+		if (!compatible && action === pendingReload.action)
+			return { error: 'wan_zone_identity_changed' };
+		reload = reload || compatible;
+	}
+
 	// Even a restore retry without a UCI write supersedes older intent.
 	const generation = bumpGeneration(dir);
 	if (action == 'enable' && baseline === null) {
 		saveBaseline(dir, off, binding);
 		baseline = off;
 	}
+	if (!reload)
+		return { changed: false };
+
+	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
+	saveReloadIntent(dir, plan);
 	if (changed) {
 		const result = writeFixture(dir, previous, target, identity);
 		if (result.error)
 			return result;
 	}
-	if (!changed && (action == 'enable' || baseline === null))
-		return { changed: false };
-
-	return { changed, generation, previous, target, baseline, identity, binding, reload: true };
+	return plan;
 }
 
 function stillOwned(dir, plan) {
@@ -75,18 +90,21 @@ function finish(dir, action, plan, succeeded, onRetry, retries) {
 		}
 		return { error: 'firewall_reload_failed', rolledBack };
 	}
-	if (action == 'enable' || plan.baseline === null)
-		return { changed: plan.changed };
-
 	return withLock(dir, function() {
 		if (!stillOwned(dir, plan)) {
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')
 				return { error: 'restore_raced' };
+			if (action == 'enable' || plan.baseline === null)
+				return { changed: plan.changed };
 			return { changed: plan.changed, retained: hasBaseline(dir) };
 		}
-		dropBaseline(dir, plan.baseline, plan.binding);
+		clearReloadIntent(dir, plan.generation);
+		// If interrupted here, the existing baseline permits a repeated
+		// restore to verify reload before trying to retire it again.
+		if (action != 'enable' && plan.baseline !== null)
+			dropBaseline(dir, plan.baseline, plan.binding);
 		return { changed: plan.changed };
 	}, onRetry, retries);
 }

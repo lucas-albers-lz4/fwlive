@@ -285,28 +285,42 @@ The [installed writer fixture](installed-writer.md) compares the private native
 transaction with the packaged shell helper, including failed reloads and a
 restore retry.
 
-## Enable interrupted before applying the reload
+## Recover a reload interrupted after commit
 
-The networkless 25.12.5 x86/64 Q35 fixture starts from a private UCI mask of
-`002` and terminates the test writer after its reload callback is entered,
-before the stub can report success. At that point the committed mask was
-`3` and the baseline marker remained. A new Enable returned
-`{"changed":false}` without entering the reload callback again. An explicit
-Restore ran its callback, restored `002`, and retired the marker. Both
-private UCI delta files were empty and the router configuration hashes
-matched after the run. A production candidate needs to recover or report
-an unfinished reload before it can acknowledge a repeated Enable.
+The [original fixture](https://github.com/lucas-albers-lz4/fwlive/pull/1598)
+showed the native transaction could commit an Enable and then lose its
+reload. A retry saw the changed mask and returned unchanged without reload.
 
-To repeat, create a read-only fixture volume containing
+The transaction now records the selected zone, masks, baseline, and
+generation under the existing lock before committing. A retry can apply
+the observed configuration after verifying a matching zone and mask.
+The retry preserves the committed bytes and keeps the intent after a
+reload failure. Successful completion rechecks ownership under the lock
+before retiring the intent and any applicable baseline. An abandoned
+regular intent temporary can be replaced under the lock. The finished
+intent is the source of recovery state.
+
+The networkless 25.12.5 x86/64 Q35 fixture terminates one private writer
+after UCI commit during each of Enable, Disable and Restore. A failed
+Enable retry preserves the committed mask and marker. Successful retries
+run the stub callback and avoid rewriting UCI, including a Restore of
+the original `002` spelling. An interrupted Enable or Disable preserves pending CLI edits and a later
+operator mask when retried. The stock config hashes match
+on exit. The [staged APK fixture](current-apk-applied/README.md) also
+verifies recovery with an independent snapshot of private fw4 rules.
+
+To repeat the stub cases, create a read-only fixture volume containing
 `guest-interrupted-enable.sh`, `test-lifecycle.uc`, `lifecycle.uc`, `direct.uc`,
 `state.uc` and `lock.uc`, with their hashes in `SHA256SUMS`. Boot a
 disposable 25.12.5 x86/64 Q35 guest with no network adapter. Mount the
 fixture at `/mnt/fixture` and run
 `sh ./guest-interrupted-enable.sh --disposable-qemu` from that directory.
-Power down and discard the overlay. The fixture only measures the
-transaction and stub callback. The separately tested applied fw4 path is
-described in [the applied package fixture](current-apk-applied/README.md).
+Power down and discard the overlay.
 
-The guest powered down after exit zero. Fixture image SHA-256
-`c0db8c9f06943ff76b50cd3c7f87d371ab485a47c15283e516d06bf7a4870679`. Serial SHA-256
-`7557dd0f3f244faa2ff7505bcf80115a3fc089fbad1410f40599c10e374d77f6`.
+These tests cover process interruption after commit in a private UCI
+fixture. Recovery from an interrupted UCI write or a power loss, the
+production writer paths and the public package lifecycle still require
+qualification.
+
+The replay image SHA-256 was `0afc84734a12d71104924f317ea9e8d4bec56a66c53579640ebd16996442a8f3`.
+The serial transcript SHA-256 was `2891e656fc9d1a9456dd16b6f815af9e9206057ac9c553abf1ff7240d5e751e3`.

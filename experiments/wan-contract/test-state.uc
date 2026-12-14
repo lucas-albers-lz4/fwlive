@@ -5,6 +5,7 @@
 import { lstat, lsdir, open, readfile, symlink, unlink } from 'fs';
 import { acquire, contentionText } from './lock.uc';
 import { withLock, readGeneration, bumpGeneration, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
 const dir = ARGV[0];
 assert(type(dir) == 'string' && match(dir, /^\/tmp\/fw1505\.[a-zA-Z0-9]{8}(\/state)?$/) &&
@@ -65,6 +66,28 @@ const result = withLock(dir, () => {
 		reject(() => readGeneration(dir));
 		assert(unlink(dir + '/generation'));
 	}
+
+	const intent = { generation: 1, action: 'enable', identity: 'zone identity', previous: '002', target: '3', baseline: '002' };
+	assert(readReloadIntent(dir) === null);
+	put('reload-intent.new', 'incomplete');
+	saveReloadIntent(dir, intent);
+	assert(!lstat(dir + '/reload-intent.new'));
+	assert(sprintf('%J', readReloadIntent(dir)) === sprintf('%J', intent));
+	reject(() => clearReloadIntent(dir, 2));
+	clearReloadIntent(dir, 1);
+	assert(readReloadIntent(dir) === null);
+	for (let bad in [{ ...intent, generation: 0 }, { ...intent, action: 'unknown' },
+	                 { ...intent, previous: '-2' }, { ...intent, baseline: '3' }])
+		reject(() => saveReloadIntent(dir, bad));
+	put('reload-intent', '{}\n');
+	reject(() => readReloadIntent(dir));
+	assert(unlink(dir + '/reload-intent'));
+	assert(symlink('missing', dir + '/reload-intent'));
+	reject(() => readReloadIntent(dir));
+	assert(unlink(dir + '/reload-intent'));
+	assert(symlink('missing', dir + '/reload-intent.new'));
+	reject(() => saveReloadIntent(dir, intent));
+	assert(unlink(dir + '/reload-intent.new'));
 
 	const binding = { name: 'wan', network: 'wan', device: 'eth9', section: 'wide' };
 	for (let invalid in [null, 'wide', {}, { name: 'wan', section: '-' }]) {

@@ -4,7 +4,7 @@ set -eu
 [ "$(id -u)" = 0 ] && [ "$PWD" = /tmp/fw1505-hook-lab ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
-ucode -S -e 'import { lstat } from "fs"; const d=lstat(ARGV[0]); assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700); for (let n in ["hook", "installed-fixture.uc", "installed-map.uc", "direct.uc", "lifecycle.uc", "state.uc", "lock.uc", "guest-run.sh", "worker.sh", "applied-reader", "applied-ns"]) { let f=lstat(ARGV[0]+"/"+n); assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0022)); }' "$PWD"
+ucode -S -e 'import { lstat } from "fs"; const d=lstat(ARGV[0]); assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700); for (let n in ["hook", "installed-fixture.uc", "installed-map.uc", "direct.uc", "lifecycle.uc", "state.uc", "lock.uc", "test-lifecycle.uc", "guest-run.sh", "worker.sh", "applied-reader", "applied-ns"]) { let f=lstat(ARGV[0]+"/"+n); assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0022)); }' "$PWD"
 for digest in "$2" "$3" "$4"; do case "$digest" in *[!0-9a-f]*|'') exit 2;; esac; [ "${#digest}" = 64 ]; done
 printf '%s  %s\n' "$2" luci-app-fwlive-0.1.61-r2.apk "$3" luci-app-fwlive-0.1.61-r1505.apk "$4" luci-app-fwlive-0.1.61-r1506.apk | sha256sum -c -
 package=luci-app-fwlive
@@ -84,10 +84,30 @@ add() { apk --no-network --repositories-file /dev/null add --allow-untrusted --f
 remove() { apk --no-network --repositories-file /dev/null del "$package" >"$fixture/apk.log" 2>&1 || { cat "$fixture/apk.log"; return 1; }; cat "$fixture/apk.log"; grep -Fq "Executing $package-0.1.61-r$1.pre-deinstall" "$fixture/apk.log"; }
 add 1505
 [ "$original_acl" = "$(sha256sum /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ]
+# Terminate the private writer after its UCI commit and before asking fw4
+# to apply the changed state. The installed adapter must replay the reload.
+ucode -S -- ./test-lifecycle.uc "$fixture" enable hold-ok >"$fixture/interrupted.result" &
+interrupted=$!
+attempt=0
+while [ ! -s "$fixture/reloads" ] && [ "$attempt" -lt 50 ]; do
+	kill -0 "$interrupted"
+	ucode -e 'sleep(100)'
+	attempt=$((attempt + 1))
+done
+[ -s "$fixture/reloads" ]
+kill "$interrupted"
+status=0
+wait "$interrupted" || status=$?
+[ "$status" = 143 ] && [ ! -s "$fixture/interrupted.result" ] || exit 1
+[ "$(mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ -s "$fixture/reload-intent" ] || exit 1
+snapshot 0
+committed=$(sha256sum "$fixture/config/firewall" "$fixture/baseline")
 ucode -S -- ./installed-fixture.uc "$fixture" enable applied >"$fixture/enable.result"
-ucode -S -e 'import { readfile } from "fs"; const r=json(readfile(ARGV[0])); assert(r?.ok === true && r.changed === true);' "$fixture/enable.result"
-[ "$(mask)" = 3 ] && [ -s "$fixture/baseline" ] || exit 1
+ucode -S -e 'import { readfile } from "fs"; const r=json(readfile(ARGV[0])); assert(r?.ok === true && r.changed === false);' "$fixture/enable.result"
+[ "$committed" = "$(sha256sum "$fixture/config/firewall" "$fixture/baseline")" ]
+[ ! -e "$fixture/reload-intent" ]
 snapshot 1
+echo 'PASS installed adapter applied an interrupted Enable without rewriting the committed mask'
 saved=$(sha256sum "$fixture/config/firewall" "$fixture/baseline" "$fixture/generation" "$fixture/reloads")
 add 1506
 [ "$original_acl" = "$(sha256sum /usr/share/rpcd/acl.d/luci-app-fwlive.json)" ]
@@ -99,7 +119,7 @@ grep -Fq 'Downgrading luci-app-fwlive' "$fixture/apk.log"
 snapshot 1
 echo 'PASS APK transitions preserve marker; applied on sampled after downgrade'
 remove 1505
-[ "$(mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] && [ "$(wc -l <"$fixture/hook.calls")" = 1 ] && [ "$(cat "$fixture/hook.calls")" = restore ] && [ "$(wc -l <"$fixture/reloads")" = 2 ] || exit 1
+[ "$(mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ ! -e "$fixture/reload-intent" ] && [ "$(cat "$fixture/generation")" = 3 ] && [ "$(wc -l <"$fixture/hook.calls")" = 1 ] && [ "$(cat "$fixture/hook.calls")" = restore ] && [ "$(wc -l <"$fixture/reloads")" = 3 ] || exit 1
 snapshot 0
 echo 'PASS actual fwlive APK removal invoked one private native restore and applied off state'
 add 1505
@@ -108,13 +128,13 @@ ucode -S -e 'import { readfile } from "fs"; const r=json(readfile(ARGV[0])); ass
 snapshot 1
 printf 'fail\n' >"$fixture/mode"
 remove 1505
-[ "$(mask)" = 2 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 4 ] && [ "$(wc -l <"$fixture/hook.calls")" = 2 ] || exit 1
+[ "$(mask)" = 2 ] && [ -s "$fixture/baseline" ] && [ -s "$fixture/reload-intent" ] && [ "$(cat "$fixture/generation")" = 5 ] && [ "$(wc -l <"$fixture/hook.calls")" = 2 ] || exit 1
 snapshot 1
 echo 'PASS controlled reload failure retained marker and observed applied on state'
 add 1505
 printf 'applied\n' >"$fixture/mode"
 remove 1505
-[ "$(mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 5 ] && [ "$(wc -l <"$fixture/hook.calls")" = 3 ] && [ "$(wc -l <"$fixture/reloads")" = 5 ] || exit 1
+[ "$(mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ ! -e "$fixture/reload-intent" ] && [ "$(cat "$fixture/generation")" = 6 ] && [ "$(wc -l <"$fixture/hook.calls")" = 3 ] && [ "$(wc -l <"$fixture/reloads")" = 6 ] || exit 1
 snapshot 0
 echo 'PASS subsequent package removal retried private restore and applied off state'
 : >"$fixture/applied.stop"
