@@ -167,6 +167,47 @@ else
 	echo "SKIP: effective ownership check needs a non-root caller with passwordless sudo"
 fi
 
+# 25.12 requires both newly copied packages; stale runtime cannot satisfy it.
+sdk_matrix_resolve x86-64 25.12
+dest="${TMP}/out/${SDK_MATRIX_PACKAGE_ARCH}/${SDK_MATRIX_VERSION_LABEL}"
+mkdir -p "$dest/fwlive"
+: >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
+docker() {
+	mkdir -p "$dest/fwlive"
+	: >"$dest/fwlive/luci-app-fwlive-0.1.61-r2.apk"
+}
+if sdk_matrix_copy_out >"$TMP/missing-runtime.out" 2>"$TMP/missing-runtime.err"; then
+	bad "25.12 app without a fresh runtime must fail"
+else
+	ok "25.12 app without a fresh runtime fails"
+fi
+[[ ! -e "$dest/fwlive/fwlive-poll-runtime-1-r1.apk" ]] \
+	&& ok "stale runtime removed before copy" || bad "stale runtime survived"
+grep -q 'expected exactly one fwlive-poll-runtime APK' "$TMP/missing-runtime.err" \
+	&& ok "missing runtime is identified" || bad "missing runtime error absent"
+docker() {
+	mkdir -p "$dest/fwlive"
+	: >"$dest/fwlive/luci-app-fwlive-0.1.61-r2.apk"
+	: >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
+}
+if sdk_matrix_copy_out >"$TMP/paired.out" 2>"$TMP/paired.err"; then
+	ok "25.12 copied app and runtime accepted"
+else
+	bad "25.12 copied pair must succeed"
+fi
+docker() {
+	mkdir -p "$dest/fwlive"
+	: >"$dest/fwlive/luci-app-fwlive-0.1.61-r2.apk"
+	: >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
+	: >"$dest/fwlive/fwlive-poll-runtime-2-r1.apk"
+}
+if sdk_matrix_copy_out >"$TMP/ambiguous.out" 2>"$TMP/ambiguous.err"; then
+	bad "25.12 ambiguous runtimes must fail"
+else
+	ok "25.12 ambiguous runtimes fail"
+fi
+
+
 mv "$TMP/out" "$TMP/out-real"
 ln -s "$TMP/out-real" "$TMP/out"
 rm -f "$DOCKER_COMMAND_FILE"

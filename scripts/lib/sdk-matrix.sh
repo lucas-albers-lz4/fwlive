@@ -507,6 +507,9 @@ sdk_matrix_feeds_ready() {
 		[ -d /builder/feeds/luci/.git ] || { echo "probe: missing luci .git" >&2; exit 1; }
 		find -L /builder/feeds -maxdepth 8 -path "*/luci-app-fwlive/Makefile" 2>/dev/null | grep -q . \
 			|| { echo "probe: luci-app-fwlive Makefile not found" >&2; exit 1; }
+		case "$1" in
+			25.12.*) [ -f /builder/package/feeds/fwlive/fwlive-poll-runtime/Makefile ] || { echo "probe: fwlive-poll-runtime not installed" >&2; exit 1; } ;;
+		esac
 		# shellcheck disable=SC1091
 		. /work/fwlive/scripts/lib/feeds-lock.sh
 		feeds_lock_assert_heads "$lock" /builder/feeds base packages luci \
@@ -573,6 +576,7 @@ sdk_matrix_feeds_setup() {
 		./scripts/feeds install -p base ${base_pkgs_q}
 		./scripts/feeds install luci-base
 		./scripts/feeds update fwlive
+		case \"\$label\" in 25.12.*) ./scripts/feeds install -p fwlive fwlive-poll-runtime ;; esac
 		./scripts/feeds install luci-app-fwlive
 		rm -rf tmp
 		make defconfig
@@ -626,7 +630,8 @@ sdk_matrix_clear_builder_package_artifacts() {
 			[ -d "$dir" ] || continue
 			rm -f "$dir"/luci-app-fwlive_*.ipk \
 				"$dir"/luci-app-fwlive_*.apk \
-				"$dir"/luci-app-fwlive-*.apk
+				"$dir"/luci-app-fwlive-*.apk \
+				"$dir"/fwlive-poll-runtime-*.apk
 		done
 	' sh "$arch"
 }
@@ -651,6 +656,10 @@ sdk_matrix_make() {
 	quoted="$(printf ' %q' "${args[@]}")"
 	local sde
 	sde="$(sdk_matrix_source_date_epoch)"
+	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+		echo "→ SOURCE_DATE_EPOCH=${sde} make package/fwlive-poll-runtime/compile V=s${quoted}" >&2
+		sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/fwlive-poll-runtime/compile V=s${quoted}" || return 1
+	fi
 	echo "→ SOURCE_DATE_EPOCH=${sde} make package/luci-app-fwlive/compile V=s${quoted}" >&2
 	sdk_matrix_compose_run sh -ec "cd /builder && export TERM=dumb SOURCE_DATE_EPOCH=${sde} && make package/luci-app-fwlive/compile V=s${quoted}"
 }
@@ -658,7 +667,10 @@ sdk_matrix_make() {
 sdk_matrix_clean_package() {
 	sdk_matrix_feeds_ready \
 		|| { echo "Run: ./scripts/docker-sdk.sh setup --target $SDK_MATRIX_TARGET --version $SDK_MATRIX_VERSION" >&2; return 1; }
-	sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/luci-app-fwlive/clean V=s'
+	sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/luci-app-fwlive/clean V=s' || return 1
+	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+		sdk_matrix_compose_run sh -ec 'cd /builder && export TERM=dumb && make package/fwlive-poll-runtime/clean V=s' || return 1
+	fi
 }
 
 # Fill nameref array with matching luci-app-fwlive ipk/apk paths under dest.
@@ -681,6 +693,19 @@ sdk_matrix_out_package_candidates() {
 	[[ $nullglob_was -eq 1 ]] || shopt -u nullglob
 }
 
+# Runtime is an architecture-specific companion only on the 25.12 line.
+sdk_matrix_out_poll_runtime_candidates() {
+	local dest="$1"
+	local -n _sdk_matrix_runtime="$2"
+	local nullglob_was=0
+	_sdk_matrix_runtime=()
+	[[ -d "$dest" ]] || return 0
+	shopt -q nullglob && nullglob_was=1
+	shopt -s nullglob
+	_sdk_matrix_runtime=("${dest}"/fwlive-poll-runtime-*.apk "${dest}"/fwlive/fwlive-poll-runtime-*.apk)
+	[[ $nullglob_was -eq 1 ]] || shopt -u nullglob
+}
+
 # True when dest holds a luci-app-fwlive ipk/apk (fwlive/ subdir or dest root).
 sdk_matrix_out_has_package() {
 	local dest="$1"
@@ -699,6 +724,9 @@ sdk_matrix_clear_out_packages() {
 	local -a candidates=()
 	local f
 	sdk_matrix_out_package_candidates "$dest" candidates
+	local -a runtimes=()
+	sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
+	candidates+=("${runtimes[@]}")
 	for f in "${candidates[@]}"; do
 		rm -f "$f" || return 1
 	done
@@ -762,6 +790,14 @@ sdk_matrix_copy_out() {
 		echo "sdk-matrix: no luci-app-fwlive package artifact under ${dest_host}" >&2
 		echo "sdk-matrix: expected luci-app-fwlive_*_all.ipk or luci-app-fwlive-*.apk (or luci-app-fwlive_*.apk)" >&2
 		return 1
+	fi
+	if [[ "$SDK_MATRIX_VERSION_LABEL" == 25.12.* ]]; then
+		local -a runtimes=()
+		sdk_matrix_out_poll_runtime_candidates "$dest_host" runtimes
+		if [[ ${#runtimes[@]} != 1 || ! -f "${runtimes[0]:-}" ]]; then
+			echo "sdk-matrix: expected exactly one fwlive-poll-runtime APK under ${dest_host}; found ${#runtimes[@]}" >&2
+			return 1
+		fi
 	fi
 	echo "Packages under: ${SDK_MATRIX_OUT_DIR}/" >&2
 }

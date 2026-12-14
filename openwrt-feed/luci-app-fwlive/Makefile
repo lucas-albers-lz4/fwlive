@@ -62,6 +62,7 @@ exit 0
 endef
 
 -include ./legacy/prepare.mk
+-include ./current/prepare.mk
 
 include $(TOPDIR)/feeds/luci/luci.mk
 
