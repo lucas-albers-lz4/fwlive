@@ -14,8 +14,9 @@ package recipe. The SDK build helper now applies the separately verified
 runtime-only metadata stage described below. Direct recipe builds remain raw.
 No signed-feed packaging, active transition safety, runtime upgrade or broad
 architecture coverage is claimed.
-The app still has the published `0.1.61-r2` version: a distinct app release is
-required before an exact-version optional companion can be distributed.
+The earlier trial used `0.1.61-r2`, the pinned local stock variant's
+revision. The published v0.1.61 release uses `r1`. The current split
+recipe uses `r3`.
 
 ## SDK metadata interface boundary
 

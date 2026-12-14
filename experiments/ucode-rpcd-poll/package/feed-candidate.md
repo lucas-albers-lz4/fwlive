@@ -28,8 +28,9 @@ architectures beyond the current x86/64 and ARM64 build cells. Its unconditional
 runtime dependency cannot be published until compatible runtime artifacts cover
 every supported architecture, or an architecture-selected optional companion
 and tested stock fallback preserve installation and operation on the rest.
-The local candidate also retains package release `r2`, which collides with the
-published version; select a distinct release before any publication.
+This historical trial used the same `r2` revision as the pinned local
+stock variant. The published v0.1.61 release uses `r1`. The current
+split recipe uses the distinct `r3` build revision.
 
 The collector bounds application serialization before the shell buffers it.
 It does not cap earlier ubus/logd allocations, and its source and publication
