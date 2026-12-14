@@ -80,7 +80,8 @@ until ubus -v list session 2>/dev/null | grep -q '"create"' && pidof uhttpd >/de
 done
 installed=$(apk_local list --installed "$app" ucode-mod-resolv)
 [ -z "$installed" ]
-[ ! -e "$owner" ] && [ ! -L "$owner" ]
+[ ! -e "$owner" ]
+[ ! -L "$owner" ]
 apk_local add --allow-untrusted "$baseline"
 package_version 2
 /etc/init.d/rpcd restart
@@ -94,7 +95,8 @@ package_version 1504
 [ "$(wait_signatures)" = "$before_signatures" ]
 [ "$(configuration)" = "$before_configuration" ]
 [ "$(ubus -t 2 call fwlive logging_status)" = "$before_status" ]
-[ "$(sha256sum "$target" "$view")" != "$before_payload" ]
+candidate_payload=$(sha256sum "$target" "$view")
+[ "$candidate_payload" != "$before_payload" ]
 echo 'PASS ARM64 install preserved all six signatures, WAN status, configuration, and ACL bytes'
 
 work=$(mktemp -d /tmp/fwlive-arm64.XXXXXX)
@@ -153,7 +155,8 @@ echo 'PASS ARM64 installed HTTP Poll separate System Log grant and controlled lo
 
 /etc/init.d/rpcd stop
 for slot in "$owner/slot-one" "$owner/slot-two" "$owner/peers/slot-one" "$owner/peers/slot-two"; do
-	[ -f "$slot" ] && [ ! -L "$slot" ]
+	[ -f "$slot" ]
+	[ ! -L "$slot" ]
 	(flock -n -x 9) 9<"$slot"
 done
 apk_local add --allow-untrusted --force-reinstall "$baseline"
@@ -163,5 +166,6 @@ package_version 2
 [ "$(configuration)" = "$before_configuration" ]
 [ "$(ubus -t 2 call fwlive logging_status)" = "$before_status" ]
 [ "$(sha256sum "$target" "$view")" = "$before_payload" ]
-[ ! -e "$owner" ] && [ ! -L "$owner" ]
+[ ! -e "$owner" ]
+[ ! -L "$owner" ]
 echo 'PASS ARM64 downgrade restored original owner, view, configuration, ACL, status and signatures'

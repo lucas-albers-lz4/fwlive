@@ -82,9 +82,9 @@ recipe also rebuilt with matching tested file hashes and dependencies.
 | ARM64 evidence | SHA-256 |
 | --- | --- |
 | r1504 APK | `acc2b7ce3fffff495b4245e3b3de5e11a47250be26701b419df49169c392aa5c` |
-| Read-only fixture image | `ae6d431ab33f5b446be93a3d87e73ee9b4eda3527fe72699b5c3e29f2e6956d6` |
-| Guest smoke script | `89f79ac7b257913b6589e28056670c69400aeb24335a6f466c7f754c14b8c1fa` |
-| Guest serial transcript | `7401fa26892262cdd5a107fd4b9a6454ceb9ca18b938becee18c4ef88b6fec64` |
+| Read-only fixture image | `f504c0a40f476ee89fc3d44462c0ebc2a47432e1bc685735da302ed4a8b8dabe` |
+| Guest smoke script | `b25193af7128c322878a4ac0227bf88dc66e8e01b4a1ef1aae006530a77825bb` |
+| Guest serial transcript | `3ab081054b642fff9ba10b37e943aa24f0f4c56d6805c1c9a814644d59257e36` |
 
 ## Observed x86/64 package and guest result
 
