@@ -14,8 +14,12 @@
 
 #define FAILURE 125
 #define EXEC_FAILURE 127
+#ifndef COMPANION
 #define COMPANION "/tmp/fw1502-owner/fwlive.sh"
+#endif
+#ifndef COLLECTOR
 #define COLLECTOR "/tmp/fw1502/guarded-reply.uc"
+#endif
 
 static int decimal(const char *text, unsigned int maximum, unsigned int *result)
 {
@@ -60,6 +64,14 @@ static int guard_parent(pid_t expected)
 	return getppid() == expected;
 }
 
+#ifdef FWLIVE_LAB_LEGACY_FILE
+static int file_identity(const char *text)
+{
+	size_t length = strspn(text, "0123456789");
+	return length > 0 && length <= 18 && text[length] == '\0';
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef FWLIVE_LAB_NATIVE_SOURCE
@@ -85,6 +97,18 @@ int main(int argc, char **argv)
 			execl(COMPANION, COMPANION, "call", argv[2], (char *)NULL);
 		return EXEC_FAILURE;
 	}
+#ifdef FWLIVE_LAB_LEGACY_FILE
+	if (argc == 7 && !strcmp(argv[1], "file")) {
+		if (!decimal(argv[2], INT_MAX, &expected) || expected <= 1 ||
+		    !guard_parent((pid_t)expected) ||
+		    !decimal(argv[3], 2000, &value) || value == 0 ||
+		    !file_identity(argv[4]) || !file_identity(argv[5]) || !file_identity(argv[6]))
+			return FAILURE;
+		execl("/usr/bin/ucode", "ucode", "-S", "/usr/libexec/fwlive-log-file.uc",
+		      argv[3], argv[4], argv[5], argv[6], (char *)NULL);
+		return EXEC_FAILURE;
+	}
+#endif
 	if (argc != 4 || !decimal(argv[2], INT_MAX, &expected) || expected <= 1 ||
 	    !guard_parent((pid_t)expected))
 		return FAILURE;
@@ -95,7 +119,12 @@ int main(int argc, char **argv)
 		if (snprintf(lines, sizeof(lines), "%u", value) < 0)
 			return FAILURE;
 		if (!strcmp(argv[1], "collector")) {
+#ifdef FWLIVE_LAB_LEGACY_SERIES
+			execl("/usr/bin/ucode", "ucode", "-S", COLLECTOR, "read",
+			      FWLIVE_LAB_LEGACY_SERIES, lines, (char *)NULL);
+#else
 			execl("/usr/bin/ucode", "ucode", "-S", COLLECTOR, lines, (char *)NULL);
+#endif
 		} else {
 #ifdef FWLIVE_LAB_NATIVE_SOURCE
 			execl("/tmp/fw1502/read-log", "read-log", lines, (char *)NULL);
