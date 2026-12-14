@@ -52,12 +52,13 @@ function replaceOne(source, before, after) {
 
 let boot = readFileSync(path.join(fixture, 'luci-view-boot.js'), 'utf8');
 boot = replaceOne(boot, 'const rpc = {', 'const mockRpc = {');
-boot = replaceOne(boot, 'const viewDesc = viewFn(', 'const rpc = await rulesRpcBridge(baseclass, mockRpc);\n\t\tconst viewDesc = viewFn(');
+boot = replaceOne(boot, 'const viewDesc = viewFn(', 'const rpc = await rulesRpcBridge(baseclass, mockRpc, poll);\n\t\tconst viewDesc = viewFn(');
 const requireStrip = "\n\t\t\t.replace(/^'require [^']+';[^\\n]*\\n/gm, '');";
 assert.equal(boot.split(requireStrip).length, 3, 'the minified package keeps its LuCI directive strings');
 boot = boot.replaceAll(requireStrip, ';');
 boot = replaceOne(boot, 'log: CANNED_LOGS.slice(),', 'log: window.rulesReplayLogs,');
 boot = replaceOne(boot, 'messages_received: CANNED_LOGS.length,', 'messages_received: window.rulesReplayLogs.length,');
+boot = replaceOne(boot, "'fwlive.poll': function() {", "'fwlive.poll': function() {\n\t\t\twindow.rulesReplayPollTimes.push(performance.now());");
 boot = readFileSync(path.join(here, 'rules-rpc-bridge.js'), 'utf8') + '\n' + boot;
 
 const replies = [ordinary, expiry, partial, ordinary];
@@ -123,6 +124,7 @@ try {
 	page.on('pageerror', (error) => pageErrors.push(error.message));
 	await page.route('**/*', (route) => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
 	await page.addInitScript(() => {
+		window.rulesReplayPollTimes = [];
 		window.rulesReplayLogs = [{ id: 1, time: 1704067200000,
 			msg: 'allow-dhcp-renew: IN=wan OUT= SRC=192.0.2.1 DST=198.51.100.1 LEN=60 PROTO=UDP SPT=67 DPT=68' }];
 	});
@@ -152,15 +154,27 @@ try {
 	assert.equal(await labelText(), `${label} · ${target}`);
 	const timing = await page.evaluate(() => {
 		const v = window.fwliveView;
-		return { delay: v.nextRulesRetryAt - v.nowMs(), error: v.lastRulesError, attempt: v.rulesRetryAttempt };
+		return { delay: v.nextRulesRetryAt - v.nowMs(), error: v.lastRulesError, attempt: v.rulesRetryAttempt,
+			deadline: v.nextRulesRetryAt };
 	});
-	assert.deepEqual(timing, { delay: 5000, error: 'rules_unavailable', attempt: 1 });
+	const { deadline, ...retry } = timing;
+	assert.deepEqual(retry, { delay: 5000, error: 'rules_unavailable', attempt: 1 });
 	assert.match(await page.locator('#fwlive-rules-details-body').textContent(), /previously loaded names are still shown/);
 	await page.clock.runFor(4999);
 	assert.deepEqual(statuses, [0, 5]);
-	await page.clock.runFor(2);
+	const earlyPoll = await page.evaluate(async () => {
+		const before = window.rulesReplayPollTimes.length;
+		await window.rulesReplayPollOnce();
+		return { before, after: window.rulesReplayPollTimes.length, at: window.rulesReplayPollTimes.at(-1) };
+	});
+	assert.equal(earlyPoll.after, earlyPoll.before + 1);
+	assert.equal(earlyPoll.at, deadline - 1);
+	assert.deepEqual(statuses, [0, 5]);
+	await page.clock.runFor(1);
 	await page.waitForFunction(() => window.fwliveView.lastRulesError === 'no_backend', null, { polling: 50 });
 	assert.deepEqual(statuses, [0, 5, 0]);
+	assert.deepEqual(await page.evaluate(() => ({ poll: window.rulesReplayPollTimes.at(-1),
+		rules: window.rulesReplayRuleTimes.at(-1) })), { poll: deadline, rules: deadline });
 	const { error, ...partialSnapshot } = partial.result[1];
 	assert.deepEqual(await snapshot(), partialSnapshot);
 	assert.equal(await labelText(), `${label} · ${target}`);
@@ -178,7 +192,7 @@ try {
 	assert.ok(served.has('/captured/rpc.js'));
 	assert.ok(served.has(assetPrefix + '/view/status/fwlive.js'));
 	console.log(`PASS Chromium ${browser.version()}; rendered ${label} · ${target} survived real status [5]`);
-	console.log('PASS no Rules RPC before 5000 ms; regular polling retried into the captured UCI partial reply');
+	console.log('PASS registered poll at 4999 ms sent no Rules RPC; timer poll at 5000 ms applied the captured UCI partial reply');
 	console.log('PASS the next ordinary reply cleared the diagnostic and preserved the rendered rule');
 } finally {
 	try {

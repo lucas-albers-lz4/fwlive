@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Test-only browser bridge. Leave non-Rules RPCs in the stock test harness.
-async function rulesRpcBridge(baseclass, mockRpc) {
+async function rulesRpcBridge(baseclass, mockRpc, poll) {
+	window.rulesReplayRuleTimes = [];
+	window.rulesReplayPollOnce = () => {
+		if (poll._entries.length !== 1) throw new Error('Expected one registered poll callback');
+		return poll._entries[0].fn();
+	};
 	const source = await fetch('/captured/rpc.js').then((reply) => {
 		if (!reply.ok) throw new Error('Could not load the captured LuCI decoder');
 		return reply.text();
@@ -13,6 +18,7 @@ async function rulesRpcBridge(baseclass, mockRpc) {
 	};
 	const request = {
 		post: async (url, body) => {
+			window.rulesReplayRuleTimes.push(performance.now());
 			const reply = await fetch(url, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },

@@ -40,9 +40,10 @@ page and runs its poll callback. Browser time advances deterministically.
 The rendered `Allow-DHCP-Renew · ACCEPT` survived the captured HTTP 200
 `result: [5]`. The rules, target and fold maps, backend and truncation flag
 stayed equal to their prior snapshot. The diagnostic reported that prior
-names were still shown. No Rules request left the view before the
-5,000 ms retry delay. The next regular poll triggered the retry and the
-captured completed UCI partial reply applied its labels, targets and
+names were still shown. Independently invoking the registered poll
+callback at 4,999 ms fetched poll data without a Rules request. The
+first timer tick at 5,000 ms issued the Rules retry and the captured
+completed UCI partial reply applied its labels, targets and
 `no_backend` diagnostic. An ordinary refresh then cleared the diagnostic
 and preserved the rendered rule.
 
