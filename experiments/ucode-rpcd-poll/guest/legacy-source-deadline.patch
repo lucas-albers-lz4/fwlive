@@ -1,0 +1,35 @@
+--- fwlive-poll-legacy.uc
++++ overlay-legacy.uc
+@@ -5,0 +6 @@
++import { captureReply, publishReply } from "/tmp/fw1502/reply-budget.uc";
+@@ -152 +153 @@
+-	let result;
++	let reply;
+@@ -157 +158 @@
+-		result = system([
++		reply = captureReply([
+@@ -160 +161 @@
+-		], 2000);
++		], 2000, true);
+@@ -162 +163 @@
+-		result = system([
++		reply = captureReply([
+@@ -165 +166 @@
+-		], 5500);
++		], 5500, false);
+@@ -168,3 +169 @@
+-	// The shell retains the result only on success. If the configured
+-	// source changed during the read, discard the sample and retry.
+-	if (result !== 0 && (source.kind != "file" || result !== 3))
++	if (!reply)
+@@ -172 +171,6 @@
+-	if (sprintf("%J", resolveAgain(series, source)) != expected)
++	if (sprintf("%J", resolveAgain(series, source)) != expected) {
++		reply.file.close();
++		exit(1);
++	}
++	const published = publishReply(reply);
++	if (!published)
+@@ -175 +179 @@
+-	exit(result);
++	exit(reply.status);
