@@ -4,7 +4,7 @@
 // Acquire the peer lock on an independent open file description. Release
 // only when the writer has actually failed its first nonblocking attempt.
 import { open, readfile, rename } from 'fs';
-import { bumpGeneration } from './state.uc';
+import { bumpGeneration, fixtureState } from './state.uc';
 import { checkFixture } from './direct.uc';
 import { transactFixture } from './lifecycle.uc';
 
@@ -40,7 +40,7 @@ function retry(attempt) {
 	if (attempt < expected)
 		return;
 	if (mode == 'superseded')
-		assert(bumpGeneration(dir) === 2, 'advance peer intent');
+		assert(bumpGeneration(fixtureState(dir)) === 2, 'advance peer intent');
 	if (index(['timeout', 'rollback-timeout', 'cleanup-timeout'], mode) >= 0)
 		return;
 	if (mode == 'replace') {

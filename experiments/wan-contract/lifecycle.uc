@@ -3,20 +3,20 @@
 
 // Disposable host fixture only. No rpcd method, system UCI or real reload.
 import { checkFixture, inspectFixture, decimal, toggleTarget, writeFixture } from './direct.uc';
-import { withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
+import { fixtureState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
-function begin(dir, action, afterStage) {
-	if (action == 'restore' && !hasBaseline(dir))
+function begin(dir, state, action, afterStage) {
+	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
-	const pendingReload = readReloadIntent(dir);
-	const recovery = pendingReload?.generation === readGeneration(dir) ? pendingReload : null;
+	const pendingReload = readReloadIntent(state);
+	const recovery = pendingReload?.generation === readGeneration(state) ? pendingReload : null;
 	const view = inspectFixture(dir, recovery);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
-	let baseline = readBaseline(dir, binding);
+	let baseline = readBaseline(state, binding);
 	if (action == 'restore' && baseline === null)
 		return { error: 'restore_raced' };
 	const off = toggleTarget(previous, false);
@@ -42,16 +42,16 @@ function begin(dir, action, afterStage) {
 	}
 
 	// Even a restore retry without a UCI write supersedes older intent.
-	const generation = bumpGeneration(dir);
+	const generation = bumpGeneration(state);
 	if (action == 'enable' && baseline === null) {
-		saveBaseline(dir, off, binding);
+		saveBaseline(state, off, binding);
 		baseline = off;
 	}
 	if (!reload)
 		return { changed: false };
 
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
-	saveReloadIntent(dir, plan);
+	saveReloadIntent(state, plan);
 	if (changed) {
 		const result = writeFixture(dir, previous, target, identity, afterStage);
 		if (result.error)
@@ -60,31 +60,31 @@ function begin(dir, action, afterStage) {
 	return plan;
 }
 
-function stillOwned(dir, plan) {
+function stillOwned(dir, state, plan) {
 	// A shell restore can retire the marker without changing generation.
-	if (readGeneration(dir) !== plan.generation || readBaseline(dir, plan.binding) !== plan.baseline)
+	if (readGeneration(state) !== plan.generation || readBaseline(state, plan.binding) !== plan.baseline)
 		return false;
 	const view = inspectFixture(dir);
 	return !view.error && view.identity === plan.identity && view.previous === plan.target;
 }
 
-function compensate(dir, plan) {
-	if (!stillOwned(dir, plan))
+function compensate(dir, state, plan) {
+	if (!stillOwned(dir, state, plan))
 		return false;
-	const generation = bumpGeneration(dir);
-	saveReloadIntent(dir, { ...plan, generation, previous: plan.target, target: plan.previous });
+	const generation = bumpGeneration(state);
+	saveReloadIntent(state, { ...plan, generation, previous: plan.target, target: plan.previous });
 	const reverted = writeFixture(dir, plan.target, plan.previous, plan.identity);
 	return reverted.changed === true;
 }
 
-function finish(dir, action, plan, succeeded, onRetry, retries) {
+function finish(dir, state, action, plan, succeeded, onRetry, retries) {
 	if (!succeeded) {
 		// A failed uninstall reload leaves the restored mask committed. The
 		// marker is the retry record even when there is no more UCI work.
 		let rolledBack = false;
 		if (action != 'restore' && plan.changed) {
 			try {
-				rolledBack = withLock(dir, () => compensate(dir, plan), onRetry, retries) === true;
+				rolledBack = withLock(state, () => compensate(dir, state, plan), onRetry, retries) === true;
 			} catch (e) {
 				// A failed recovery must not turn a reload failure into success.
 				rolledBack = false;
@@ -92,36 +92,40 @@ function finish(dir, action, plan, succeeded, onRetry, retries) {
 		}
 		return { error: 'firewall_reload_failed', rolledBack };
 	}
-	return withLock(dir, function() {
-		if (!stillOwned(dir, plan)) {
+	return withLock(state, function() {
+		if (!stillOwned(dir, state, plan)) {
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')
 				return { error: 'restore_raced' };
 			if (action == 'enable' || plan.baseline === null)
 				return { changed: plan.changed };
-			return { changed: plan.changed, retained: hasBaseline(dir) };
+			return { changed: plan.changed, retained: hasBaseline(state) };
 		}
-		clearReloadIntent(dir, plan.generation);
+		clearReloadIntent(state, plan.generation);
 		// If interrupted here, the existing baseline permits a repeated
 		// restore to verify reload before trying to retire it again.
 		if (action != 'enable' && plan.baseline !== null)
-			dropBaseline(dir, plan.baseline, plan.binding);
+			dropBaseline(state, plan.baseline, plan.binding);
 		return { changed: plan.changed };
 	}, onRetry, retries);
 }
 
-export function transactFixture(dir, action, reload, onRetry, retries, afterStage) {
+export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
 	checkFixture(dir);
 	try {
-		const plan = withLock(dir, () => begin(dir, action, afterStage), onRetry, retries);
+		const plan = withLock(state, () => begin(dir, state, action, afterStage), onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
 		const succeeded = reload() === true;
-		return finish(dir, action, plan, succeeded, onRetry, retries);
+		return finish(dir, state, action, plan, succeeded, onRetry, retries);
 	} catch (e) {
 		return { error: 'state_failed' };
 	}
+};
+
+export function transactFixture(dir, action, reload, onRetry, retries, afterStage) {
+	return transactWithState(dir, fixtureState(dir), action, reload, onRetry, retries, afterStage);
 };

@@ -347,3 +347,30 @@ remain open.
 
 Fixture image SHA-256 `32de9cfd593a600f025faef4d1c3b0277fcd08246057d251c6c6a5bd7e24d9b2`.
 Serial transcript SHA-256 `b0a21b924d93ac6aa2c422a50d30c76dd9a7c7a7845773fab61620eb8b0390a2`.
+
+## Installed WAN state paths
+
+The native transaction accepts an explicit state layout. The installed layout
+uses the shell's lock and baseline in `/etc/fwlive` and generation in
+`/var/run/fwlive`. Its reload intent also lives under `/etc/fwlive`. It validates
+directory and file ownership and compares the opened lock descriptor with
+the stable path. The current UCI adapter still uses a private configuration
+and staging directory.
+
+A fresh networkless OpenWrt 25.12.5 Q35 guest ran the installed shell and
+native transaction against the same state paths and private UCI. The shell
+restored a native baseline, the native path restored the shell's baseline,
+and both preserved the original `002` spelling. The same lock inode rejected
+native Disable while an independent descriptor held it. The legacy marker
+stayed in place, and the stock firewall, network and rpcd config hashes
+matched. The reload callback recorded the operation without applying it.
+
+To repeat, copy `guest-state-layout.sh`, `direct.uc`, `lifecycle.uc`,
+`state.uc` and `lock.uc` onto a read-only fixture volume with `SHA256SUMS`.
+Boot a disposable networkless Q35 guest with the stock app installed and
+its WAN state files absent. From `/mnt/fixture` run
+`sh ./guest-state-layout.sh --disposable-qemu`. Verify it exits zero, then
+power down and discard the writable overlay.
+
+Fixture image SHA-256 `fd95683c0f3f59852ed68ba99a947f6208b2d84222704dbdaefcb11cc7368a30`.
+Serial transcript SHA-256 `e78e25e2af73a30159352303153db621211f51c850c8643720b042c07a213fab`.

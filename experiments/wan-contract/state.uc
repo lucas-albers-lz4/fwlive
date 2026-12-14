@@ -1,42 +1,89 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Host lab only. The caller owns a private fixture directory and holds
-// withLock() across each state transition. Never replace the lock inode.
-import { lstat, lsdir, open, readfile, rename, unlink } from 'fs';
+// The state owner holds the same logging lock across each transition.
+// Paths come from the fixed installed layout or from a private lab fixture.
+import { basename, dirname, lstat, lsdir, mkdir, open, readfile, rename, stat, unlink } from 'fs';
 import { acquire, contentionText } from './lock.uc';
 
 const MAX_GENERATION = 2147483646;
 const PREFIX = 'FWLIVE_WAN_LOG_BASELINE_V2\n';
 const RELOAD_INTENT_LIMIT = 32768;
 
-function info(dir, name) {
-	const entry = lstat(dir + '/' + name);
+export function fixtureState(dir) {
+	const entry = lstat(dir);
+	assert(entry?.type == 'directory' && !(entry.mode & 077), 'expected private fixture directory');
+	return {
+		uid: entry.uid,
+		lock: dir + '/lock',
+		baseline: dir + '/baseline',
+		legacy: dir + '/baseline.legacy',
+		generation: dir + '/generation',
+		intent: dir + '/reload-intent'
+	};
+};
+
+function checkDirectory(dir, uid) {
+	const entry = lstat(dir);
+	assert(entry?.type == 'directory' && entry.uid === uid && !(entry.mode & 022), 'invalid state directory');
+}
+
+function info(state, path) {
+	const dir = dirname(path);
+	checkDirectory(dir, state.uid);
+	const entry = lstat(path);
 	if (!entry) {
 		// lstat also returns null on errors. Confirm absence independently.
-		const files = lsdir(dir, name);
-		assert(type(files) == 'array' && !length(files), 'cannot inspect fixture state');
+		const files = lsdir(dir, basename(path));
+		assert(type(files) == 'array' && !length(files), 'cannot inspect state file');
 		return null;
 	}
-	assert(entry.type == 'file' && entry.nlink == 1 && !(entry.mode & 077), 'invalid state file');
+	assert(entry.type == 'file' && entry.uid === state.uid && entry.nlink == 1 &&
+	       !(entry.mode & 077), 'invalid state file');
 	return entry;
 }
 
-// Host fixture only. Retry contention on the same descriptor, never a
-// setup error or the transaction itself. Unrecognized fs errors stop.
-export function withLock(dir, fn, onRetry, retries) {
+export function installedState() {
+	const state = {
+		uid: 0,
+		lock: '/etc/fwlive/logging.lock',
+		baseline: '/etc/fwlive/wan-log-baseline-v2',
+		legacy: '/etc/fwlive/wan-log-baseline',
+		generation: '/var/run/fwlive/wan-log-generation',
+		intent: '/etc/fwlive/wan-log-reload-intent'
+	};
+	for (let dir in [dirname(state.lock), dirname(state.generation)]) {
+		if (!lstat(dir))
+			mkdir(dir, 0700);
+		checkDirectory(dir, state.uid);
+	}
+	if (!info(state, state.lock)) {
+		const lock = open(state.lock, 'wx', 0600);
+		if (lock)
+			assert(lock.close(), 'cannot close new lock');
+		assert(info(state, state.lock), 'cannot create logging lock');
+	}
+	return state;
+};
+
+function sameFile(first, second) {
+	return second && second.inode === first.inode &&
+	       second.dev.major === first.dev.major && second.dev.minor === first.dev.minor;
+}
+
+// Retry contention on the same open description. Checking both the fd and
+// pathname excludes a lock that was replaced before or during acquisition.
+export function withLock(state, fn, onRetry, retries) {
 	retries = retries ?? (onRetry != null ? 1 : 0);
-	const entry = info(dir, 'lock');
-	assert(entry, 'expected existing fixture lock');
-	const lock = open(dir + '/lock', 'r+');
-	assert(lock, 'cannot open fixture lock');
+	const entry = info(state, state.lock);
+	assert(entry, 'expected existing logging lock');
+	const lock = open(state.lock, 'r+');
+	assert(lock, 'cannot open logging lock');
 	let result;
 	try {
-		if (acquire(lock, retries, onRetry, () => contentionText(dir))) {
-			const current = info(dir, 'lock');
-			assert(current && current.inode === entry.inode &&
-			       current.dev.major === entry.dev.major && current.dev.minor === entry.dev.minor,
-			       'fixture lock changed');
+		assert(sameFile(entry, stat('/proc/self/fd/' + lock.fileno())), 'logging lock changed during open');
+		if (acquire(lock, retries, onRetry, () => contentionText(dirname(state.lock)))) {
+			assert(sameFile(entry, info(state, state.lock)), 'logging lock was replaced');
 			result = fn();
 		} else {
 			result = { error: 'lock_failed' };
@@ -45,40 +92,38 @@ export function withLock(dir, fn, onRetry, retries) {
 		lock.close();
 		die(e.message);
 	}
-	assert(lock.close(), 'cannot close fixture lock');
+	assert(lock.close(), 'cannot close logging lock');
 	return result;
 };
 
-function readState(dir, name, limit) {
-	const entry = info(dir, name);
+function readState(state, path, limit) {
+	const entry = info(state, path);
 	if (!entry)
 		return null;
 	assert(entry.size > 0 && entry.size <= limit, 'invalid state size');
-	const data = readfile(dir + '/' + name, limit + 1);
+	const data = readfile(path, limit + 1);
 	assert(type(data) == 'string' && length(data) == entry.size, 'incomplete state read');
 	return data;
 }
 
-// Callers hold the lock. The older ucode fs module inverts flush() success,
-// so verify the bytes after close.
-function publish(dir, name, data) {
-	const tmp = name + '.new';
-	const path = dir + '/' + tmp;
-	const file = open(path, 'wx', 0600);
+// Callers hold the lock. Check the exact bytes after closing the temporary.
+function publish(state, path, data) {
+	const tmp = path + '.new';
+	const file = open(tmp, 'wx', 0600);
 	assert(file, 'cannot create private state file');
 	const written = file.write(data) === length(data);
 	const closed = file.close();
 	try {
-		assert(written && closed && readState(dir, tmp, length(data)) === data, 'state write failed');
-		assert(rename(path, dir + '/' + name), 'state publication failed');
+		assert(written && closed && readState(state, tmp, length(data)) === data, 'state write failed');
+		assert(rename(tmp, path), 'state publication failed');
 	} catch (e) {
-		unlink(path);
+		unlink(tmp);
 		die(e.message);
 	}
 }
 
-export function readGeneration(dir) {
-	const data = readState(dir, 'generation', 11);
+export function readGeneration(state) {
+	const data = readState(state, state.generation, 11);
 	if (data === null)
 		return 0;
 	const n = int(data, 10);
@@ -87,10 +132,10 @@ export function readGeneration(dir) {
 	return n;
 };
 
-export function bumpGeneration(dir) {
-	const next = readGeneration(dir) + 1;
+export function bumpGeneration(state) {
+	const next = readGeneration(state) + 1;
 	assert(next <= MAX_GENERATION, 'generation exhausted');
-	publish(dir, 'generation', next + '\n');
+	publish(state, state.generation, next + '\n');
 	return next;
 };
 
@@ -113,8 +158,8 @@ function reloadIntentBytes(plan) {
 	return data;
 }
 
-export function readReloadIntent(dir) {
-	const data = readState(dir, 'reload-intent', RELOAD_INTENT_LIMIT);
+export function readReloadIntent(state) {
+	const data = readState(state, state.intent, RELOAD_INTENT_LIMIT);
 	if (data === null)
 		return null;
 	const intent = json(data);
@@ -122,18 +167,18 @@ export function readReloadIntent(dir) {
 	return intent;
 };
 
-export function saveReloadIntent(dir, plan) {
+export function saveReloadIntent(state, plan) {
 	const data = reloadIntentBytes(plan);
 	// A terminated publisher may leave its unfinished temporary file.
 	// The committed record remains the only source of recovery state.
-	if (info(dir, 'reload-intent.new'))
-		assert(unlink(dir + '/reload-intent.new'), 'cannot remove unfinished reload intent');
-	publish(dir, 'reload-intent', data);
+	if (info(state, state.intent + '.new'))
+		assert(unlink(state.intent + '.new'), 'cannot remove unfinished reload intent');
+	publish(state, state.intent, data);
 };
 
-export function clearReloadIntent(dir, generation) {
-	assert(readReloadIntent(dir)?.generation === generation, 'reload intent changed');
-	assert(unlink(dir + '/reload-intent'), 'cannot clear reload intent');
+export function clearReloadIntent(state, generation) {
+	assert(readReloadIntent(state)?.generation === generation, 'reload intent changed');
+	assert(unlink(state.intent), 'cannot clear reload intent');
 };
 
 function markerPrefix(binding) {
@@ -158,16 +203,16 @@ function baselineBytes(mask, binding) {
 	return markerPrefix(binding) + mask + '\n';
 }
 
-export function hasBaseline(dir) {
-	assert(!info(dir, 'baseline.legacy'), 'legacy baseline present');
-	return !!info(dir, 'baseline');
+export function hasBaseline(state) {
+	assert(!info(state, state.legacy), 'legacy baseline present');
+	return !!info(state, state.baseline);
 };
 
-export function readBaseline(dir, binding) {
+export function readBaseline(state, binding) {
 	const prefix = markerPrefix(binding);
-	if (!hasBaseline(dir))
+	if (!hasBaseline(state))
 		return null;
-	const data = readState(dir, 'baseline', length(prefix) + 11);
+	const data = readState(state, state.baseline, length(prefix) + 11);
 	if (data === null)
 		return null;
 	assert(length(data) > length(prefix), 'missing baseline field');
@@ -176,16 +221,16 @@ export function readBaseline(dir, binding) {
 	return mask;
 };
 
-export function saveBaseline(dir, mask, binding) {
-	assert(readBaseline(dir, binding) === null, 'existing baseline');
-	publish(dir, 'baseline', baselineBytes(mask, binding));
+export function saveBaseline(state, mask, binding) {
+	assert(readBaseline(state, binding) === null, 'existing baseline');
+	publish(state, state.baseline, baselineBytes(mask, binding));
 	return true;
 };
 
-export function dropBaseline(dir, mask, binding) {
+export function dropBaseline(state, mask, binding) {
 	const data = baselineBytes(mask, binding);
-	assert(readBaseline(dir, binding) === mask && readfile(dir + '/baseline', length(data) + 1) === data,
+	assert(readBaseline(state, binding) === mask && readfile(state.baseline, length(data) + 1) === data,
 	       'baseline mismatch');
-	assert(unlink(dir + '/baseline'), 'cannot remove baseline');
+	assert(unlink(state.baseline), 'cannot remove baseline');
 	return true;
 };
