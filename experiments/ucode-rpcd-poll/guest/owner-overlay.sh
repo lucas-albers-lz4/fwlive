@@ -6,12 +6,18 @@ admission_mode=
 admission_dir=
 expect_unguarded=
 sampler=
+memory_mode=guarded
 case "$#:${1:-}:${3:-}:${4:-}" in
 	2:--disposable-qemu::) ;;
 	3:--disposable-qemu:--expect-unguarded:) expect_unguarded=$3 ;;
-	4:--disposable-qemu:--measure-reply-memory:*)
+	4:--disposable-qemu:--measure-reply-memory:*|4:--disposable-qemu:--measure-mixed:*)
 		sampler=$4
 		[ -f "$sampler" ] && [ ! -L "$sampler" ] && [ -x "$sampler" ] || exit 1
+		if [ "$3" = --measure-mixed ]; then
+			admission_mode=dedicated
+			admission_dir=/tmp/fw1502-owner
+			memory_mode=mixed
+		fi
 		;;
 	4:--disposable-qemu:--poll-admission:dedicated)
 		admission_mode=dedicated
@@ -153,7 +159,7 @@ wait_owner
 [ "$owner_signatures" = "$original_signatures" ]
 [ "$owner_status" = "$original_status" ]
 if [ -n "$sampler" ]; then
-	sh reply-memory.sh --disposable-qemu guarded "$sampler"
+	sh reply-memory.sh --disposable-qemu "$memory_mode" "$sampler"
 	exit 0
 fi
 sh roles.sh --disposable-qemu --installed-reply-budget
