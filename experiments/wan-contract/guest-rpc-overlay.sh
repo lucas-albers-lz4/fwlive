@@ -254,7 +254,9 @@ wait_owner
 prepare_request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}' "$1" "$2" "$3" "$4" >"$work/request"
 }
-fetch() { uclient-fetch -T 20 -q -O - --header='Content-Type: application/json' --post-file="$work/request" http://127.0.0.1/ubus; }
+fetch_timeout=5
+if [ "$applied" = 1 ]; then fetch_timeout=20; fi
+fetch() { uclient-fetch -T "$fetch_timeout" -q -O - --header='Content-Type: application/json' --post-file="$work/request" http://127.0.0.1/ubus; }
 login() {
 	prepare_request 00000000000000000000000000000000 session login "{\"username\":\"fw1505-fixture-$1\",\"password\":\"$password\"}"
 	fetch

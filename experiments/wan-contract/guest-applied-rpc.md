@@ -81,3 +81,11 @@ guest stateless nft listing and filesystem/configuration checks matched after
 cleanup, and the guest powered down cleanly. A fresh ordinary-mode run with
 the same archive also passed. These observations have the isolation and
 coverage limits described above.
+
+After review hardening, a fresh applied-mode guest and a separate ordinary-mode
+guest both passed and powered down. The applied run requires a successful nft
+listing before asserting canary absence and publishes the control response by
+atomic rename. The SDK compiler selection refuses an ambiguous match. The
+ordinary HTTP timeout remains five seconds; the applied-mode timeout is 20
+seconds. The retested fixture archive SHA-256 was
+`0d5264053be8132ea0badfc584f5605f9e766b83849f9f23267d8ac348fbb4f9`.

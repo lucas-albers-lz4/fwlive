@@ -62,8 +62,10 @@ while [ ! -e "$fixture/applied.stop" ]; do
 		# Exactly one handle, generated locally by nft; no arbitrary command.
 		case "$handles" in *[!0-9]*|'') exit 1 ;; esac
 		nft delete rule inet fw4 forward_lan handle "$handles"
-		if nft list chain inet fw4 forward_lan | grep -Fq 'comment "!fw4: fwlive_applied_canary"'; then exit 1; fi
-		printf 'removed-canary\n' >"$fixture/applied.control.response"
+		nft list chain inet fw4 forward_lan >"$fixture/applied.control.rules" || exit 1
+		if grep -Fq 'comment "!fw4: fwlive_applied_canary"' "$fixture/applied.control.rules"; then exit 1; fi
+		printf 'removed-canary\n' >"$fixture/applied.control.response.new"
+		mv "$fixture/applied.control.response.new" "$fixture/applied.control.response"
 		printf 'control:removed-canary\n' >>"$fixture/applied.events"
 		continue
 	fi
