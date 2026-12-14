@@ -18,6 +18,16 @@ sed -i '/^CONFIG_SIGNED_PACKAGES=/d; /^# CONFIG_SIGNED_PACKAGES is not set$/d' .
 printf '%s\n' '# CONFIG_SIGNED_PACKAGES is not set' >> .config
 cp -a /source/openwrt-feed/luci-app-fwlive package/luci-app-fwlive
 cp -a /source/openwrt-feed/fwlive-poll-runtime package/fwlive-poll-runtime
+trial_release() {
+	local recipe="$1" revision="$2"
+	case "$revision" in ''|0*|*[!0-9]*) return 1 ;; esac
+	[ "$(grep -c '^PKG_RELEASE:=[0-9][0-9]*$' "$recipe")" = 1 ] || return 1
+	sed -i "s/^PKG_RELEASE:=[0-9][0-9]*$/PKG_RELEASE:=$revision/" "$recipe"
+}
+if [ -n "${FWLIVE_TRIAL_APP_RELEASE:-}${FWLIVE_TRIAL_RUNTIME_RELEASE:-}" ]; then
+	trial_release package/luci-app-fwlive/Makefile "${FWLIVE_TRIAL_APP_RELEASE:-}"
+	trial_release package/fwlive-poll-runtime/Makefile "${FWLIVE_TRIAL_RUNTIME_RELEASE:-}"
+fi
 make defconfig > /out/defconfig.log 2>&1
 make package/fwlive-poll-runtime/compile V=s > /out/runtime.log 2>&1
 make package/luci-app-fwlive/compile V=s > /out/app.log 2>&1
