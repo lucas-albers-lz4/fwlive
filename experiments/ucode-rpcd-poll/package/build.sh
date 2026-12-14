@@ -58,8 +58,9 @@ docker run --rm --pull never --network none \
 	grep -qx "# CONFIG_SIGNED_PACKAGES is not set" .config
 	make package/luci-app-fwlive/compile V=s
 	apk_name="luci-app-fwlive-0.1.61-r$FWLIVE_LAB_APK_RELEASE.apk"
-	set -- $(find bin -type f -name "$apk_name")
-	[ "$#" -eq 1 ] && [ -f "$1" ]
+	apk_matches=$(find bin -type f -name "$apk_name") || exit 1
+	set -- $apk_matches
+	[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
 	apk="$PWD/staging_dir/host/bin/apk"
 	"$apk" adbdump "$1" > /out/package.adb.txt
 	grep -Eq "^[[:space:]]+arch: x86_64([[:space:]]|$)" /out/package.adb.txt

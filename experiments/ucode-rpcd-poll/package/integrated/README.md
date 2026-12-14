@@ -39,7 +39,9 @@ extract the regular poll fixture in `/tmp/fw1502`. Place the r1504
 integrated `guest-check.sh` there as `integrated-reads.sh`. Present the
 baseline and candidate APKs, the signed optional module feed, and the
 existing `fixture` DNS receiver as `read-sink` on a read-only fixture
-volume. Begin with the optional resolver module absent. Run the regular
+volume. If the disposable image already has the resolver module, setup
+removes it before taking the baseline snapshot. The fixture restores this
+prepared module-absent baseline. Run the regular
 package `guest-check.sh --disposable-qemu BASELINE_APK CANDIDATE_APK` from
 `/tmp/fw1502`. It calls `integrated-reads.sh` during the installed r1504
 phase, then checks the downgrade and restored files and configuration.
@@ -60,7 +62,7 @@ owner cleanup, and separate poll admission and recovery. The integrated
 Rules and PTR checks passed stock HTTP denial for a log-only role,
 completed UCI partial results, typed `no_resolver` before module install,
 and IPv4/IPv6 loopback PTR after the signed module install. Full Rules
-expiry produced wire status 5 at 501 centiseconds. The installed Rules
+expiry produced wire status 5 at 502 centiseconds. The installed Rules
 view declaration selected rejection, which the separate private LuCI
 status fixture verified against the actual status-5 response. With Rules and PTR held in
 their private fixtures, stock rpcd stop cleared both chains, both PID

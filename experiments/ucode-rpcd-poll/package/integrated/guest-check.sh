@@ -15,8 +15,11 @@ peers=$owner/peers
 resolver=ucode-mod-resolv
 version=2026.07.09~b885dd0f-r5
 [ ! -L "$sink" ] && [ -x "$sink" ] || exit 1
-if apk --no-network info -e "$resolver" >/dev/null 2>&1; then exit 1; fi
-[ -z "$(uci changes rpcd)" ]
+resolver_inventory() { apk --no-network --repositories-file /dev/null list --installed "$resolver"; }
+prepared_inventory=$(resolver_inventory) || exit 1
+[ -z "$prepared_inventory" ]
+rpcd_pending=$(uci changes rpcd) || exit 1
+[ -z "$rpcd_pending" ]
 for marker in omit-nft silent hot; do
 	[ ! -e "$peers/$marker" ] && [ ! -L "$peers/$marker" ] || exit 1
 done
@@ -83,10 +86,18 @@ cleanup() {
 			result=1
 		fi
 	fi
-	if [ "$module_owned" = 1 ] && apk --no-network info -e "$resolver" >/dev/null 2>&1; then
-		apk --no-network --repositories-file /dev/null del "$resolver" || result=1
+	if inventory=$(resolver_inventory); then
+		if [ "$module_owned" = 1 ] && [ -n "$inventory" ]; then
+			apk --no-network --repositories-file /dev/null del "$resolver" || result=1
+		fi
+	else
+		result=1
 	fi
-	if apk --no-network info -e "$resolver" >/dev/null 2>&1; then result=1; fi
+	if inventory=$(resolver_inventory); then
+		[ "$inventory" = "$prepared_inventory" ] || result=1
+	else
+		result=1
+	fi
 	uci revert rpcd || result=1
 	cp -p "$work/original" /etc/config/rpcd || result=1
 	if pidof rpcd >/dev/null; then /etc/init.d/rpcd restart || result=1; else /etc/init.d/rpcd start || result=1; fi
