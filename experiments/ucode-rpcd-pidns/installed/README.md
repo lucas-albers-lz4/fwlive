@@ -49,13 +49,14 @@ nonempty UCI labels and targets.
 
 With an ordinary UCI file lock and the silent loopback DNS receiver,
 the same session started both methods. The resolver HTTP client expired
-at 102 centiseconds while both namespace readers still held their distinct
+at 101 centiseconds while both namespace readers still held their distinct
 slot descriptors. The resolver namespace was gone and its exact slot was
-reusable at 306 centiseconds. The rules slot remained busy at that point.
-The rules client received the method-shaped unavailable reply at 503
-centiseconds. Subsequent calls verified the resolver's typed timeout reply,
-both original slot inodes available, and matching ordinary responses with
-the same session and rpcd. The fixture restored the original companion,
+reusable at 304 centiseconds. The rules slot remained busy at that point.
+The rules chain was gone and its original slot was available at 504
+centiseconds. The second resolver issued fresh loopback queries in a new
+namespace, returned the typed unavailable reply, and released its exact
+slot at 305 centiseconds from its launch. Both original slot inodes were
+available, and ordinary responses matched with the same session and rpcd. The fixture restored the original companion,
 ACL, status, signatures and configuration and the guest powered down.
 
 This run measures cleanup after the method deadlines. Stock rpcd-stop

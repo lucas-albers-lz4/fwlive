@@ -323,20 +323,42 @@ chain_alive "$rule_chain"
 slot_free "$ptr_slot"
 ! slot_free "$rule_slot" || exit 1
 check_slot_ids
+query_count=$(wc -l <"$work/queries")
+second_start=$(state)
 fetch slow 6 >"$work/full-timeout" &
 resolve_client=$!
+until second_chain=$(pin_reader reader-resolve) && [ "$(wc -l <"$work/queries")" -gt "$query_count" ]; do
+	[ "$(( $(state) - second_start ))" -lt 100 ]
+	ucode -e 'sleep(20)'
+done
+[ "$second_chain" != "$ptr_chain" ]
+chain_alive "$second_chain"
+[ "$(readlink "/proc/${second_chain%% *}/fd/6")" = "$ptr_slot" ]
+! slot_free "$ptr_slot" || exit 1
 wait "$rules_client"
 rules_client=''
-rules_gone=$(state)
 assert_error rules_unavailable <"$work/held-rules"
-chain_gone "$rule_chain"
+until chain_gone "$rule_chain" && slot_free "$rule_slot"; do
+	[ "$(( $(state) - start ))" -lt 560 ]
+	ucode -e 'sleep(20)'
+done
+rules_gone=$(state)
+chain_alive "$second_chain"
+! slot_free "$ptr_slot" || exit 1
 wait "$resolve_client"
 resolve_client=''
 assert_error resolve_unavailable <"$work/full-timeout"
+until chain_gone "$second_chain" && slot_free "$ptr_slot"; do
+	[ "$(( $(state) - second_start ))" -lt 360 ]
+	ucode -e 'sleep(20)'
+done
+second_gone=$(state)
 slots_free
 check_slot_ids
 [ "$((ptr_gone - start))" -ge 280 ] && [ "$((rules_gone - start))" -ge 480 ] || exit 1
-printf 'PASS resolver released one slot in %s cs and rules the other in %s cs\n' "$((ptr_gone - start))" "$((rules_gone - start))"
+[ "$((second_gone - second_start))" -ge 280 ]
+printf 'PASS resolver released its slot in %s cs, rules in %s cs, and second resolver in %s cs with timed typed reply\n' \
+	"$((ptr_gone - start))" "$((rules_gone - start))" "$((second_gone - second_start))"
 flock -u 8
 exec 8<&-
 lock_held=0
@@ -347,5 +369,6 @@ fetch rules 6 >"$work/recovered-rules"
 fetch resolve 6 >"$work/recovered-resolve"
 cmp "$work/local-rules" "$work/recovered-rules"
 cmp "$work/local-resolve" "$work/recovered-resolve"
+same_proc "$daemon" "$daemon_start"
 slots_free
 echo 'PASS same-session, same-rpcd rules and loopback PTR recovery'
