@@ -20,7 +20,7 @@ lab_admit_peer() {
 }
 
 lab_run_peer() {
-	local method="$1" reply
+	local method="$1" reply status=0
 	if [ "$method" = resolve ] && fwlive_adaptive_is_hot; then
 		printf '{"names":{},"disabled":"load"}\n'
 		return 0
@@ -32,15 +32,18 @@ lab_run_peer() {
 	case "$method" in
 		rules)
 			if [ -f /tmp/fw1504/omit-nft ]; then
-				reply=$(PATH="/tmp/fw1504/failure-bin:$PATH" exec /tmp/fw1504/reader-rules) || reply=''
+				reply=$(PATH="/tmp/fw1504/failure-bin:$PATH" exec /tmp/fw1504/reader-rules) || status=$?
 			else
-				reply=$(exec /tmp/fw1504/reader-rules) || reply=''
+				reply=$(exec /tmp/fw1504/reader-rules) || status=$?
 			fi
 			;;
-		resolve) reply=$(exec /tmp/fw1504/reader-resolve) || reply='' ;;
+		resolve) reply=$(exec /tmp/fw1504/reader-resolve) || status=$? ;;
 		*) return 1 ;;
 	esac
-	if [ -n "$reply" ]; then
+	if [ "$method" = rules ] && [ "$status" = 124 ] && [ -f /tmp/fw1504/rules-expiry-status ]; then
+		return "$status"
+	fi
+	if [ "$status" = 0 ] && [ -n "$reply" ]; then
 		printf '%s\n' "$reply"
 	else
 		lab_method_failure "$method"

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run only with the known private APK on a networkless Q35 overlay.
 set -eu
+expiry_status=0
 restart_guard=''
 case "$#:${1:-}:${2:-}" in
 	1:--disposable-qemu:) ;;
@@ -10,6 +11,7 @@ case "$#:${1:-}:${2:-}" in
 		restart_guard=$3
 		[ -f "$restart_guard" ] && [ ! -L "$restart_guard" ] && [ -x "$restart_guard" ] || exit 2
 		;;
+	2:--disposable-qemu:--rules-expiry-status) expiry_status=1 ;;
 	*) exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1504 ] || exit 2
@@ -25,7 +27,7 @@ mount_count() { awk -v p="$1" '$5 == p { n++ } END { print n+0 }' /proc/self/mou
 printf '%s  %s\n' \
 	279bd4dac69befab6b19d2dcd715cd5a6b989af0383c7ab1c1eb293d4148b592 "$companion" \
 	e3aca7356bfe67e1caf4234d873c5abf312a9cd9d95fd44bf1fe667e4475e2fe "$guard" | sha256sum -c -
-for path in silent omit-nft slot-one slot-two companion.sh failure-bin; do
+for path in silent omit-nft slot-one slot-two companion.sh failure-bin rules-expiry-status; do
 	[ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
 done
 for package in firewall rpcd; do
@@ -71,6 +73,7 @@ guard_mount_id=''
 lock_held=0
 silent_owned=0
 nft_owned=0
+expiry_owned=0
 proc_sink=''
 sink_start=''
 rules_client=''
@@ -91,6 +94,7 @@ cleanup() {
 	if [ "$lock_held" = 1 ]; then flock -u 8 || result=1; exec 8<&-; fi
 	if [ "$silent_owned" = 1 ]; then rm silent || result=1; fi
 	if [ "$nft_owned" = 1 ]; then rm omit-nft || result=1; fi
+	if [ "$expiry_owned" = 1 ]; then rm rules-expiry-status || result=1; fi
 	if [ -n "$rules_client" ]; then wait "$rules_client" || :; fi
 	if [ -n "$resolve_client" ]; then wait "$resolve_client" || :; fi
 	if [ -n "$proc_sink" ] && same_proc "$proc_sink" "$sink_start"; then
@@ -200,6 +204,11 @@ for method in rules resolve; do
 	[ "$(fetch denied 3 | jsonfilter -e '@.error.code')" = -32002 ]
 done
 echo 'PASS stock log-only role denied both original RPC methods'
+if [ "$expiry_status" = 1 ]; then
+	( set -C; : >rules-expiry-status )
+	expiry_owned=1
+	sha256sum /www/luci-static/resources/rpc.js
+fi
 fetch rules 6 >"$work/local-rules"
 fetch resolve 6 >"$work/local-resolve"
 ucode -S -e '
@@ -367,7 +376,16 @@ chain_alive "$second_chain"
 ! slot_free "$ptr_slot" || exit 1
 wait "$rules_client"
 rules_client=''
-assert_error rules_unavailable <"$work/held-rules"
+if [ "$expiry_status" = 1 ]; then
+	ucode -S -e '''
+		import { stdin } from "fs";
+		const wire = json(stdin);
+		assert(wire?.jsonrpc == "2.0" && wire.id == 1);
+		printf("RULES_EXPIRY_HTTP %J\n", wire);
+	''' <"$work/held-rules"
+else
+	assert_error rules_unavailable <"$work/held-rules"
+fi
 until chain_gone "$rule_chain" && slot_free "$rule_slot"; do
 	[ "$(( $(state) - start ))" -lt 560 ]
 	ucode -e 'sleep(20)'
