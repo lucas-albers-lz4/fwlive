@@ -172,15 +172,20 @@ fi
 sdk_matrix_resolve x86-64 25.12
 dest="${TMP}/out/${SDK_MATRIX_PACKAGE_ARCH}/${SDK_MATRIX_VERSION_LABEL}"
 mkdir -p "$dest/fwlive"
+: >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
 docker() {
 	mkdir -p "$dest/fwlive"
+	[[ ! -e "$dest/fwlive/fwlive-poll-runtime-1-r1.apk" ]] || return 1
 	: >"$dest/fwlive/luci-app-fwlive-0.1.61-r2.apk"
+	: >"$dest/fwlive/fwlive-poll-runtime-1-r1.apk"
 }
 if sdk_matrix_copy_out >"$TMP/legacy-25.out" 2>"$TMP/legacy-25.err"; then
 	ok "historical 25.12 app-only checkout accepted"
 else
 	bad "historical 25.12 app-only checkout must not require runtime"
 fi
+[[ ! -e "$dest/fwlive/fwlive-poll-runtime-1-r1.apk" ]] \
+	&& ok "historical copy-out evicts stale runtime from reused SDK" || bad "historical copy-out leaked runtime"
 # A checkout carrying the split recipe requires a freshly copied runtime.
 mkdir -p "$TMP/openwrt-feed/fwlive-poll-runtime"
 : >"$TMP/openwrt-feed/fwlive-poll-runtime/Makefile"

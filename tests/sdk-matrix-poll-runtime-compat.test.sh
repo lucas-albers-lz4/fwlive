@@ -24,7 +24,8 @@ run_checks() {
 	[[ "$(tail -n 1 "$log")" == *" 25.12.5 $expected" ]] || return 1
 	: >"$log"
 	sdk_matrix_clear_builder_package_artifacts
-	[[ "$(tail -n 1 "$log")" == *" x86_64 $expected" ]] || return 1
+	[[ "$(tail -n 1 "$log")" == *" x86_64" ]] || return 1
+	grep -q 'fwlive-poll-runtime-\*\.apk' "$log" || return 1
 }
 run_checks 0
 mkdir -p "$tmp/openwrt-feed/fwlive-poll-runtime"

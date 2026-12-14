@@ -633,18 +633,17 @@ sdk_matrix_default_jobs() {
 }
 
 sdk_matrix_clear_builder_package_artifacts() {
-	local arch="$SDK_MATRIX_PACKAGE_ARCH" need_runtime=0
-	if sdk_matrix_needs_poll_runtime; then need_runtime=1; fi
+	local arch="$SDK_MATRIX_PACKAGE_ARCH"
 	sdk_matrix_compose_run sh -ec '
 		arch=$1
 		for dir in "/builder/bin/packages/$arch" "/builder/bin/packages/$arch/fwlive"; do
 			[ -d "$dir" ] || continue
 			rm -f "$dir"/luci-app-fwlive_*.ipk \
 				"$dir"/luci-app-fwlive_*.apk \
-				"$dir"/luci-app-fwlive-*.apk
-			[ "$2" != 1 ] || rm -f "$dir"/fwlive-poll-runtime-*.apk
+				"$dir"/luci-app-fwlive-*.apk \
+				"$dir"/fwlive-poll-runtime-*.apk
 		done
-	' sh "$arch" "$need_runtime"
+	' sh "$arch"
 }
 
 sdk_matrix_make() {
@@ -758,24 +757,21 @@ sdk_matrix_out_has_package() {
 	return 1
 }
 
-# Drop leftover luci-app-fwlive artifacts so a reused out/ cannot satisfy copy_out.
+# Drop leftover app and runtime artifacts before copying from a reused SDK.
 sdk_matrix_clear_out_packages() {
 	local dest="$1"
-	local -a candidates=()
+	local -a candidates=() runtimes=()
 	local f
 	sdk_matrix_out_package_candidates "$dest" candidates
-	if sdk_matrix_needs_poll_runtime; then
-		local -a runtimes=()
-		sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
-		candidates+=("${runtimes[@]}")
-	fi
-	for f in "${candidates[@]}"; do
+	sdk_matrix_out_poll_runtime_candidates "$dest" runtimes
+	for f in "${candidates[@]}" "${runtimes[@]}"; do
 		rm -f "$f" || return 1
 	done
 }
 
 sdk_matrix_copy_out() {
-	local root out_mount dest_host out_uid out_gid
+	local root out_mount dest_host out_uid out_gid f
+	local -a runtimes=()
 	root="$(sdk_matrix_root)"
 	out_mount="${root}/out"
 	dest_host="${out_mount}/${SDK_MATRIX_PACKAGE_ARCH}/${SDK_MATRIX_VERSION_LABEL}"
@@ -833,13 +829,15 @@ sdk_matrix_copy_out() {
 		echo "sdk-matrix: expected luci-app-fwlive_*_all.ipk or luci-app-fwlive-*.apk (or luci-app-fwlive_*.apk)" >&2
 		return 1
 	fi
+	sdk_matrix_out_poll_runtime_candidates "$dest_host" runtimes
 	if sdk_matrix_needs_poll_runtime; then
-		local -a runtimes=()
-		sdk_matrix_out_poll_runtime_candidates "$dest_host" runtimes
 		if [[ ${#runtimes[@]} != 1 || ! -f "${runtimes[0]:-}" ]]; then
 			echo "sdk-matrix: expected exactly one fwlive-poll-runtime APK under ${dest_host}; found ${#runtimes[@]}" >&2
 			return 1
 		fi
+	else
+		# SDK volumes are reused and copy-out can be called without a build.
+		for f in "${runtimes[@]}"; do rm -f "$f" || return 1; done
 	fi
 	echo "Packages under: ${SDK_MATRIX_OUT_DIR}/" >&2
 }
