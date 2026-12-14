@@ -191,8 +191,20 @@ if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.
 		23.05|23.05.*) expected_series=23.05 ;;
 		24.10|24.10.*) expected_series=24.10 ;;
 	esac
-	grep -qxF "LEGACY_POLL_SERIES=$expected_series" "$EXTRACT/usr/libexec/rpcd/fwlive" \
-		|| { echo "incorrect legacy poll series in payload for $release" >&2; exit 1; }
+	owner="$EXTRACT/usr/libexec/rpcd/fwlive"
+	if [[ "$FORMAT" == apk && "$release" =~ ^25\.12(\.|$) &&
+		-f "$PKG_DIR/current/fwlive-entry" ]]; then
+		cmp "$PKG_DIR/current/fwlive-entry" "$owner"
+		for script in fwlive.sh fwlive-stock.sh; do
+			companion="$EXTRACT/usr/libexec/fwlive-poll/$script"
+			test -x "$companion" &&
+				grep -qxF 'LEGACY_POLL_SERIES=' "$companion" ||
+				{ echo "invalid current Poll companion: $script" >&2; exit 1; }
+		done
+	else
+		grep -qxF "LEGACY_POLL_SERIES=$expected_series" "$owner" \
+			|| { echo "incorrect legacy poll series in payload for $release" >&2; exit 1; }
+	fi
 	if [ -n "$expected_series" ]; then
 		cmp "$PKG_DIR/legacy/fwlive-poll-legacy.uc" "$EXTRACT/usr/libexec/fwlive-poll-legacy.uc"
 	else
