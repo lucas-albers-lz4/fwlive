@@ -53,8 +53,10 @@ The serial transcript SHA-256 was
 
 ## Installed native writer APK
 
-Build the separate `0.1.61-r1610` trial with the same pinned x86 SDK,
-read-only feed cache and SDK volume:
+Build the historical `0.1.61-r1610` trial from commit
+`0b961ac9f6dcf46dafd88ceb3cd1e0df66710471` with the pinned x86 SDK,
+read-only feed cache and SDK volume. That revision predates the regular
+feed writer, so its staging script can wire the private entry points:
 
 ```sh
 sh experiments/wan-contract/current-apk-lab/build.sh --disposable-qemu \
@@ -93,3 +95,56 @@ public feed activation remain separate checks.
 | Local r2 app APK | `9af4b7dca443443cbedb5a571edca46ef58a2a938568f150195428cbef1e39a2` |
 | Read-only fixture image | `557f27d38049a601e5fe29d9dee5b5f629887969d589577ac87579d4a7b65a43` |
 | Guest serial transcript | `50dfe4688cc6e9b63538d9f70d11092d7bad00bd6a22d771741a66f95a518b2d` |
+
+## Check the regular current feed recipe
+
+Build the regular 25.12 package with the pinned SDK. The current recipe
+includes the native WAN writer alongside the existing rpcd owner and ACL.
+Use the resulting r4 APK and the published v0.1.61-r1 APK in the read-only
+Q35 fixture. Run `sh guest-installed.sh --disposable-qemu --feed-package`
+from `/mnt/fixture` after the guest exposes the rpcd session object and LuCI
+HTTP port. This mode uses the regular package entry points without the
+trial's activation directory.
+
+On a one-vCPU, 128 MiB networkless Q35 guest, the regular package passed
+the stock HTTP role tests, delegated a legacy marker to the shell, and
+refused a change to the selected section between capture and the transaction
+lock. Legacy fallback left the native writer directory absent. Native Enable
+and Disable created it, preserved shared staging, and applied the expected
+rules. The fixture supplied unfinished baseline and generation files, then
+verified that Enable removed the temporary records, retained the exact saved
+mask, and advanced from the published generation. Downgrade preserved the
+baseline, and both stock and native removal restored the saved mask. The
+guest restored the published r1 APK, the original
+ACL, configuration, package world and stateless rules. It then exited zero
+and powered down.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Regular x86 noarch r4 APK | `13bebf60cb261fefa3beb22389a68619053a0f145f41a23288dbad0272168d34` |
+| Published r1 APK | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
+| Read-only fixture image | `d2249d11b36d87d84dd18d609372a0a9173be6c8f66be998e87553a7d09c2dcb` |
+| Guest serial transcript | `447dd162ea6a434d197a255d8a6e543f6f2a67edc2f65275d21e505142a78aef` |
+
+Both SDKs built `c4bfa338aa2fa227457c18e60dba4c2fc847c048` at epoch
+`1797272820` and produced the same noarch r4 app and translation APKs. A
+one-vCPU, 512 MiB networkless ARM virt guest repeated the eight WAN checks
+against published r1, including the stock legacy fallback and the native
+pre-deinstall restore. It restored the original app and firewall state
+and powered down. This run exercised the WAN writer with the app alone.
+The ARM optional Poll runtime was built and inspected separately.
+
+The ARM fixture image SHA-256 was
+`8d6376462b194948a857aac1cc2b974effd3fa787b9daa4a638f1597e01fad55`.
+The successful serial transcript SHA-256 was
+`2c42101d3515f9c7716378a17ab15ca94bc88a75628f91740287aa6b03c66835`.
+
+The regular APK fixture verifies transitions between completed requests.
+The active WAN downgrade and removal trials in #1611 used the private APK.
+Active upgrade and restart, power loss during a libuci write, and public
+feed deployment are outside the regular fixture's scope.
+
+The host lifecycle fixture also commits an operator value before native
+read-back. It checks that a successful reload reports a raced commit, that
+a failed reload leaves the operator value intact, and that both outcomes
+preserve the saved baseline. It checks that the reload runs outside the lock.

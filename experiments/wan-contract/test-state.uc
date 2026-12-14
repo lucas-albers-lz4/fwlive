@@ -55,9 +55,13 @@ const result = withLock(state, () => {
 	assert(withLock(state, () => true, () => die('zero budget retried'), 0).error == 'lock_failed', 'zero budget');
 	assert(withLock(state, () => die('reentered lock')).error == 'lock_failed', 'lock contention');
 	assert(readGeneration(state) === 0 && bumpGeneration(state) === 1 && readGeneration(state) === 1, 'generation');
-	put('generation.new', 'left behind');
+	put('generation.new', '28');
+	assert(readGeneration(state) === 1, 'unfinished generation became visible');
+	assert(bumpGeneration(state) === 2 && readGeneration(state) === 2);
+	assert(!lstat(dir + '/generation.new'));
+	assert(symlink('missing', dir + '/generation.new'));
 	reject(() => bumpGeneration(state));
-	assert(readGeneration(state) === 1 && readfile(dir + '/generation.new') === 'left behind', 'generation clobbered');
+	assert(readGeneration(state) === 2 && lstat(dir + '/generation.new')?.type == 'link', 'generation clobbered');
 	assert(unlink(dir + '/generation.new') && unlink(dir + '/generation'));
 	put('generation', '2147483645\n');
 	assert(bumpGeneration(state) === 2147483646, 'last generation');
@@ -108,7 +112,13 @@ const result = withLock(state, () => {
 		reject(() => saveBaseline(state, '2', { ...binding, section }));
 
 	const anonymous = { name: 'internet', network: 'wan wan6', device: 'eth9 ppp+', section: '-' };
+	assert(symlink('missing', dir + '/baseline.new'));
+	reject(() => saveBaseline(state, '02', anonymous));
+	assert(lstat(dir + '/baseline.new')?.type == 'link' && unlink(dir + '/baseline.new'));
+	put('baseline.new', 'interrupted');
+	assert(readBaseline(state, anonymous) === null, 'unfinished baseline became visible');
 	assert(saveBaseline(state, '02', anonymous));
+	assert(!lstat(dir + '/baseline.new'));
 	const expected = 'FWLIVE_WAN_LOG_BASELINE_V2\ninternet\nwan wan6\neth9 ppp+\n-\n02\n';
 	assert(readfile(dir + '/baseline') === expected, 'anonymous marker spelling');
 	for (let changed in [{ ...anonymous, name: 'external' }, { ...anonymous, network: 'wan6 wan' },

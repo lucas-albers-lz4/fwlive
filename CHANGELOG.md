@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Use native UCI for logging status on the 25.12 feed. Oversized firewall input reports no WAN while retaining independent diagnostics. The 23.05 and 24.10 feeds retain the shell reader (#1499).
+- Use native UCI for WAN logging changes and uninstall restore on OpenWrt 25.12 with supported configuration layouts.
 
 ## [v0.1.61] — 2026-12-09
 

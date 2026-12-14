@@ -174,6 +174,10 @@ sed -i 's|include $(TOPDIR)/feeds/luci/luci.mk|include ../../luci.mk|' \
 rm -rf "$OUT/legacy" "$OUT/current"
 rm -f "$OUT/apk-recipe-profile"
 sed -Ei '/^-include \.\/(legacy|current)\/prepare\.mk$/d' "$OUT/Makefile"
+sed -i '/^# Feed WAN restore route$/,/^# End feed WAN restore route$/ {
+	/^\trestore_wan_log_baseline /!d
+	s/^\t//
+	}' "$OUT/Makefile"
 
 # Drop the monorepo feed-wiring header comment — it references files that do
 # not exist in the luci tree (openwrt-feed/README.md, feeds.conf.example).

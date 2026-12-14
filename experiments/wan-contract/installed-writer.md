@@ -47,7 +47,6 @@ all other methods to a pinned companion. A separate fixture-only prerm entry
 must invoke the same transaction writer, without opening real system UCI or
 changing installed package hooks. Verify allowed and denied HTTP sessions,
 pre/post hashes and mount removal, and discard the guest on failed cleanup.
-That harness is not implemented here: the narrow mapper and unlocked selector
-are not ready to serve a real installed RPC. Applied-fw4 and upgrade,
-reinstall, downgrade and uninstall behavior require separate proofs before any
-package activation.
+This historical fixture used a private transaction and a reload stub. The
+[current APK lab](current-apk-lab/README.md) records the follow-up with the
+regular 25.12 feed package, installed RPC owner and live fw4.
