@@ -24,6 +24,7 @@ native() {
 }
 reset_fixture() {
 	rm -f "$dir/generation" "$dir/baseline" "$dir/baseline.legacy" "$dir/reloads"
+	rm -f "$dir/reload-intent"
 	rm -f "$dir/delta/firewall" "$dir/writer/firewall"
 	cat >"$dir/config/firewall" <<CONFIG
 config zone 'wide'

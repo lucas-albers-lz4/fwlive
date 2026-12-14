@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Exercise only the private native fixture and its stub reload.
+# Exercise recovery in the private native fixture with a stub reload.
 set -eu
 [ "$#" = 1 ] && [ "$1" = --disposable-qemu ] || exit 2
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /mnt/fixture ] || exit 2
@@ -25,9 +25,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 original=$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)
-mkdir "$work/config" "$work/delta" "$work/overrides" "$work/writer"
-: > "$work/lock"
-cat > "$work/config/firewall" <<'CONFIG'
+reset_fixture() {
+	rm -f "$work/generation" "$work/baseline" "$work/reload-intent" "$work/reloads" "$work/interrupted"
+	rm -rf "$work/config" "$work/delta" "$work/overrides" "$work/writer"
+	mkdir "$work/config" "$work/delta" "$work/overrides" "$work/writer"
+	: > "$work/lock"
+	cat > "$work/config/firewall" <<'CONFIG'
 config zone
 	option name 'lan'
 	list network 'lan'
@@ -38,47 +41,115 @@ config zone
 	list network 'wan6'
 	option log '002'
 CONFIG
-mask() {
-	/sbin/uci -c "$work/config" -C "$work/overrides" -t "$work/delta" -q get 'firewall.@zone[1].log'
 }
-start() {
-	ucode -S -- ./test-lifecycle.uc "$work" enable hold-ok > "$work/first" &
+native() {
+	/sbin/uci -c "$work/config" -C "$work/overrides" -t "$work/delta" "$@"
+}
+mask() { native -q get 'firewall.@zone[1].log'; }
+reload_count() {
+	if [ -f "$work/reloads" ]; then wc -l < "$work/reloads"; else echo 0; fi
+}
+invoke() {
+	ucode -S -- ./test-lifecycle.uc "$work" "$1" "$2"
+}
+assert_changed() {
+	ucode -S -e '
+		const reply = json(ARGV[0]);
+		assert(reply.changed === (ARGV[1] == "true") && !exists(reply, "error"));
+	' "$1" "$2"
+}
+assert_error() {
+	ucode -S -e 'assert(json(ARGV[0])?.error === ARGV[1]);' "$1" "$2"
+}
+assert_clean() {
+	changes=$(native changes firewall)
+	[ -z "$changes" ]
+	[ ! -s "$work/writer/firewall" ]
+	[ ! -s "$work/delta/firewall" ]
+}
+interrupt() {
+	action=$1
+	expected_mask=$2
+	next_count=$(( $(reload_count) + 1 ))
+	ucode -S -- ./test-lifecycle.uc "$work" "$action" hold-ok > "$work/interrupted" &
 	worker=$!
 	attempt=0
-	while [ "$attempt" -lt 50 ]; do
-		if [ -s "$work/reloads" ]; then
-			return
-		fi
+	while [ "$(reload_count)" -lt "$next_count" ]; do
+		[ "$attempt" -lt 50 ] || return 1
 		kill -0 "$worker"
 		ucode -e 'sleep(100)'
 		attempt=$((attempt + 1))
 	done
-	echo 'could not observe reload callback' >&2
-	return 1
+	[ "$(mask)" = "$expected_mask" ]
+	[ -s "$work/baseline" ]
+	[ -s "$work/reload-intent" ]
+	kill "$worker"
+	status=0
+	wait "$worker" || status=$?
+	worker=
+	[ "$status" = 143 ]
+	[ ! -s "$work/interrupted" ]
+	assert_clean
 }
-start
-[ "$(cat "$work/reloads")" = reload ]
-[ "$(mask)" = 3 ]
-[ -s "$work/baseline" ]
-kill "$worker"
-status=0
-wait "$worker" || status=$?
-worker=
-[ "$status" = 143 ]
-[ ! -s "$work/first" ]
-printf 'Enable interrupted at reload callback with committed mask %s and worker exit %s\n' "$(mask)" "$status"
-retry=$(ucode -S -- ./test-lifecycle.uc "$work" enable ok)
-ucode -S -e 'const reply = json(ARGV[0]); assert(reply.changed === false && !exists(reply, "error"));' "$retry"
-[ "$(cat "$work/reloads")" = reload ]
-[ -s "$work/baseline" ]
-[ "$(mask)" = 3 ]
-printf 'Retry reply %s and callback count %s\n' "$retry" "$(wc -l < "$work/reloads")"
-restore=$(ucode -S -- ./test-lifecycle.uc "$work" restore ok)
-ucode -S -e 'const reply = json(ARGV[0]); assert(reply.changed === true && !exists(reply, "error"));' "$restore"
-[ "$(mask)" = 002 ]
-[ ! -e "$work/baseline" ]
-[ "$(wc -l < "$work/reloads")" -eq 2 ]
-[ ! -s "$work/writer/firewall" ]
-[ ! -s "$work/delta/firewall" ]
+
+reset_fixture
+interrupt enable 3
+before=$(sha256sum "$work/config/firewall" "$work/baseline")
+reply=$(invoke enable fail)
+assert_error "$reply" firewall_reload_failed
+ucode -S -e 'assert(json(ARGV[0])?.rolledBack === false);' "$reply"
+[ "$before" = "$(sha256sum "$work/config/firewall" "$work/baseline")" ]
+[ -s "$work/reload-intent" ]
+[ "$(reload_count)" -eq 2 ]
+
+reply=$(invoke enable ok)
+assert_changed "$reply" false
+[ "$before" = "$(sha256sum "$work/config/firewall" "$work/baseline")" ]
+[ ! -e "$work/reload-intent" ]
+[ "$(reload_count)" -eq 3 ]
+reply=$(invoke enable ok)
+assert_changed "$reply" false
+[ "$(reload_count)" -eq 3 ]
+assert_clean
+echo 'PASS interrupted Enable retries reload without rewriting UCI, and retains intent on another reload failure'
+
+for action in disable restore; do
+	reset_fixture
+	reply=$(invoke enable ok)
+	assert_changed "$reply" true
+	case "$action" in disable) off=2 ;; restore) off=002 ;; esac
+	interrupt "$action" "$off"
+	committed=$(sha256sum "$work/config/firewall")
+	reply=$(invoke "$action" ok)
+	assert_changed "$reply" false
+	[ "$committed" = "$(sha256sum "$work/config/firewall")" ]
+	[ "$(mask)" = "$off" ]
+	[ "$(reload_count)" -eq 3 ]
+	[ ! -e "$work/baseline" ]
+	[ ! -e "$work/reload-intent" ]
+	assert_clean
+	printf 'PASS interrupted %s verifies reload before retiring the baseline and intent\n' "$action"
+done
+
+reset_fixture
+interrupt enable 3
+before=$(sha256sum "$work/baseline" "$work/reload-intent")
+native set 'firewall.@zone[0].input=DROP'
+staged=$(native changes firewall)
+reply=$(invoke enable ok)
+assert_error "$reply" firewall_changes_pending
+[ "$staged" = "$(native changes firewall)" ]
+native revert firewall
+native set 'firewall.@zone[1].log=7'
+native commit firewall
+committed=$(sha256sum "$work/config/firewall")
+reply=$(invoke enable ok)
+assert_error "$reply" wan_zone_identity_changed
+[ "$committed" = "$(sha256sum "$work/config/firewall")" ]
+[ "$(mask)" = 7 ]
+[ "$before" = "$(sha256sum "$work/baseline" "$work/reload-intent")" ]
+[ "$(reload_count)" -eq 1 ]
+assert_clean
+echo 'PASS interrupted Enable preserves a pending CLI edit and a later operator mask'
 [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)" ]
-printf 'PASS explicit Restore returned the private mask to %s\n' "$(mask)"
+echo 'PASS stock guest configuration hashes unchanged'

@@ -9,6 +9,11 @@ socket. It checks and applies the fixture using fw4 and verifies the canary and
 WAN log-rule count in the private nft chains before acknowledging a change.
 The additional `snapshot` control reads those chains independently.
 
+The first Enable is interrupted after its private UCI commit. The staged
+adapter retries the reload against the same committed configuration. A
+private nft snapshot records the log rule absent before the retry and
+present afterward.
+
 The real APK upgrade and downgrade each preserve the private marker. The
 private nft state is sampled before the pair and after the downgrade. A
 real pre-deinstall restores the private baseline and off-state. A second removal
@@ -45,10 +50,10 @@ paths. It checks the stock package,
 ACL, RPC status/signatures, configurations, marker and initial namespace nft
 ruleset after restoring r2. A failed run preserves its private fixture and the
 guest must be discarded. This is a networkless disposable Q35-only experiment;
-packet delivery, live service reload, production package integration, crash
-recovery and other releases remain unproven.
+packet delivery, host-namespace firewall reload, production package integration,
+power-loss recovery and other releases remain unproven.
 
-## Disposable observation
+## Original staged-package observation
 
 A fresh networkless 25.12.5 Q35 guest passed with the hardened staged r1505
 and r1506 APKs from the preceding fixture. It observed private WAN log-rule
@@ -69,3 +74,17 @@ and the guest serial SHA-256 was
 `4087ec5e99f1f77bc4eef5f0fbb429d77f96f7e3514336e0bf9303e9d24ae9d1`.
 The r1505/r1506 APK and baseline r2 hashes are recorded in the preceding
 fixture. The host serial contains the actual nft chain snapshots.
+
+## Reload-intent replay observation, 2026-12-14
+
+The staged APK run observed the private WAN log-rule count at zero after
+the interrupted UCI commit and at one after the installed adapter retried.
+The config and baseline hashes matched across that retry. Actual package
+removal retired both files after successful restore. The injected failure
+preserved the baseline and reload intent while the private nft log rule
+was present. A second removal applied the off state and retired both
+files. The guest restored the stock r2 owner, signatures, status, ACL,
+firewall, network, markers and package world before powering down.
+
+The replay image SHA-256 was `0d055144c2af33577bca75e66bb77cc8dee6d81e81d935d55bb0c80dae6131f6`.
+The serial transcript SHA-256 was `246a82a3e1e137bd20ab3240ee6e357af8ac4db6c6cf057fed9465d53f52d0e5`.
