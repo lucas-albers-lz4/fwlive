@@ -76,6 +76,14 @@ and wait for stock rpcd and uhttpd before running the package fixture.
 The ARM fixture gives the stock `logging_status` call five seconds to
 return under TCG. The guarded poll and process cleanup budgets are unchanged.
 
+For the focused ARM live-source check, stage this directory's
+`arm64-live-check.sh` as `legacy-check.sh` in the instructions above.
+It verifies the installed guard digest and the relevant stock ACL entries,
+then creates two short-lived guest-local RPC sessions. Both receive
+`fwlive.poll`. The authorized session additionally receives the stock
+legacy CGI and source permissions for its release. Neither receives
+`ubus log.read`. The requests go through the stock loopback HTTP handler.
+
 Both stock guests registered all six RPC signatures and returned the
 baseline `logging_status` after the upgrade. The upgrade and rollback
 checks matched shared directory modes and source, ACL and configuration
@@ -83,8 +91,11 @@ hashes. Archive inspection found the replaced rpcd executable and the
 three private companion files. opkg restored the pinned baseline and
 the package fixture removed the empty private directory before shutdown.
 
-The stock HTTP listener answered a session request before install in both
-guests. The installed fixture stopped during initial authorized session
-setup before the first poll sample, then ran package rollback. ARM64
-authorized live and file polls, owner-loss cleanup and fresh-session poll
-recovery remain unverified.
+| ARM64 release | App-only HTTP reply | Authorized live HTTP reply | Rollback |
+| --- | --- | --- | --- |
+| 24.10.8 | Status 0, `poll_access_denied`, zero rows | Status 0, one row with the fixture marker | Exact baseline, exit 0 |
+| 23.05.5 | Status 0, `poll_access_denied`, zero rows | Status 0, one row with the fixture marker | Exact baseline, exit 0 |
+
+The login-based lifetime fixture separately stopped during initial
+authorized session setup. The ARM64 configured-file poll, owner-loss cleanup
+and fresh-session recovery still need runtime coverage.
