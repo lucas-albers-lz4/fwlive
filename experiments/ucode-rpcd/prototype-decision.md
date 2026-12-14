@@ -1,12 +1,12 @@
 # Read-only ucode prototype recommendation
 
-[Tracking issue #1496](https://github.com/lucas-albers-lz4/fwlive/issues/1496) · OpenWrt 25.12.5 x86/64 · 2026-12-12
+[Tracking issue #1496](https://github.com/lucas-albers-lz4/fwlive/issues/1496)
 
 **Keep one owner of the six-method `fwlive` object. Retain the existing
-executable plugin and the packaged logging-status path. Prioritize a
-bounded poll adapter for the next package experiment.** Keep the other
-readers in the lab and keep WAN writes and uninstall together in the
-existing helper.
+executable plugin and the packaged logging-status path. Advance the
+bounded serialized Poll reader as the first activation candidate on
+OpenWrt 25.12.5.** Keep Rules and PTR in the lab. Keep WAN writes and
+uninstall together in the existing helper while qualifying a native writer.
 
 The poll experiments showed the clearest user-facing benefit. In [five sets of unpaced transfers](https://github.com/lucas-albers-lz4/fwlive/blob/fab9b1f4ea1c70e11ddbc9591ea6f404263c8521/experiments/ucode-rpcd-poll/README.md#repeated-unpaced-transfers) from #1517, the native median HTTP fetch took 20 ms in
 every set. The shipped shell median ranged from 100 to 135 ms. Those
@@ -91,35 +91,37 @@ lab establishes no 64 MiB runtime result. [Mixed-workload runs](https://github.c
 Keep representative embedded measurements and WAN lock duration under
 #1500 and #1507.
 
-## Integrated lab and release scope
+## Installed prototype evidence
 
-[#1585](https://github.com/lucas-albers-lz4/fwlive/pull/1585) verifies the
-integrated x86/64 r1504 with one installed owner, separate poll and peer
-admission, and an optional resolver module. It verifies the installed
-authorization, partial Rules data, peer cleanup and downgrade in a
-networkless 25.12.5 guest. [#1583](https://github.com/lucas-albers-lz4/fwlive/pull/1583)
-records the captured full-expiry reply and the Rules-only declaration that
-preserves the prior snapshot. The [Chromium follow-up](https://github.com/lucas-albers-lz4/fwlive/pull/1587)
-tests the rendered label and the timed retry through the exact packaged
-view and captured replies. #1500 remains the worker acceptance record.
+The lifecycle checks below are merged, including the legacy x86/64
+Rules and PTR stop replay and the legacy ARM64 Poll recovery replay.
 
-The [current ARM64 APK](../ucode-rpcd-poll/package/integrated/README.md#arm64-smoke)
-uses the same worker sources, grants and package version. A networkless
-ARM virt boot verifies install, local HTTP Poll and Rules, both optional
-resolver states and downgrade. This extends current target coverage.
-The Q35 fixture remains the proof for all installed roles, in-flight
-worker lifetimes and deadlines.
+| OpenWrt target | Verified private Poll candidate | Rules and PTR coverage |
+| --- | --- | --- |
+| 25.12.5 x86/64 | The current APK verifies stock HTTP roles, bounded capture, admission, service stop and rollback. The r1503 and r1504 upgrade and rollback wait for an explicit rpcd stop and worker drain before package replacement. [Integrated APK](https://github.com/lucas-albers-lz4/fwlive/pull/1585), [drained transitions](https://github.com/lucas-albers-lz4/fwlive/pull/1590) | Installed peers verify ordinary and partial Rules replies, optional PTR, independent deadlines and recovery after service stop. [Installed deadlines](https://github.com/lucas-albers-lz4/fwlive/pull/1578), [peer stop](https://github.com/lucas-albers-lz4/fwlive/pull/1581) |
+| 25.12.5 armsr/armv8 | The integrated APK verifies installation, same-session Poll authorization and rollback on ARM virt. [ARM64 smoke](https://github.com/lucas-albers-lz4/fwlive/pull/1589) | Local HTTP smoke covers Rules and verifies PTR in both optional resolver states. The full in-flight peer lifecycle evidence is from x86/64 Q35. [ARM64 smoke](../ucode-rpcd-poll/package/integrated/README.md#arm64-smoke) |
+| 23.05.5 and 24.10.8 x86/64 | The legacy IPKs preserve stock source grants and verify service-stop cleanup and rollback. The configured-file fixture is on 24.10.8. A separate installed overlay verifies live source deadlines on both releases. [Legacy IPKs](https://github.com/lucas-albers-lz4/fwlive/pull/1580), [live source deadlines](https://github.com/lucas-albers-lz4/fwlive/pull/1574) | Private overlays verify role denial, deadline cleanup and same-session recovery. The service-stop follow-up verifies release of the original slots and fresh-session recovery on both releases. [Installed peers](https://github.com/lucas-albers-lz4/fwlive/pull/1592), [service-stop check](https://github.com/lucas-albers-lz4/fwlive/pull/1594) |
+| 23.05.5 and 24.10.8 armsr/armv8 | Private IPKs verify live Poll through each release's stock legacy source grants. Follow-up guest runs verify live worker cleanup on service stop, fresh-session recovery and the 24.10.8 configured-file lifecycle. [Live Poll](https://github.com/lucas-albers-lz4/fwlive/pull/1591), [lifecycle check](https://github.com/lucas-albers-lz4/fwlive/pull/1595) | The installed legacy peer overlays were tested on x86/64. |
 
-[#1586](https://github.com/lucas-albers-lz4/fwlive/pull/1586) verifies actual
-staged fwlive APK pre-deinstall dispatch. The [applied fw4 follow-up](https://github.com/lucas-albers-lz4/fwlive/pull/1588)
-combines that package path with private nft verification and retry after a
-controlled stub failure. #1505 tracks the decision to ship the native WAN
-writer and its package lifecycle. #1507 tracks physical lock and reload
-timing separately.
+Playwright verifies that the staged Rules declaration retains the visible
+snapshot after status 5 and applies the partial reply on retry. A separate
+Playwright test models `poll_busy`, verifies the rows survive the busy
+reply and observes recovery through the normal poll timer. [Rules expiry](https://github.com/lucas-albers-lz4/fwlive/pull/1587) · [Busy recovery](https://github.com/lucas-albers-lz4/fwlive/pull/1593)
 
-The release sequence remains bounded current poll first. Qualify the
-actual feed package with its regular install, upgrade, restart and rollback
-paths before enabling the reader on a supported target. Measure CPU, peak
-memory, latency and forwarding on representative low-memory hardware.
-Rules and PTR activation and WAN write activation each need their own
-package decision using the corresponding experiment results.
+For WAN writes, the private native writer verifies real staged fwlive APK
+pre-deinstall dispatch, applied nft state and retry after a controlled
+stub failure. The shipped shell writer keeps ownership of both mutation
+and uninstall. [Package hook](https://github.com/lucas-albers-lz4/fwlive/pull/1586) · [Applied rules and retry](https://github.com/lucas-albers-lz4/fwlive/pull/1588)
+
+## Public package qualification
+
+1. Qualify the current serialized Poll reader in the actual feed recipe.
+   Compare all six RPC signatures, split session grants, source routing
+   and exact rollback across supported package targets. Establish how
+   the production package drains active work when replacing files.
+2. Measure CPU, peak memory, latency and forwarding on representative
+   low-memory equipment. Legacy targets keep their current source selection.
+3. Keep Rules and PTR activation under #1500 until the installed reader
+   and resource budget pass the intended package targets. Qualify the
+   WAN writer and uninstall as one change under #1505. Physical WAN lock
+   duration and reload timing remain under #1507.
