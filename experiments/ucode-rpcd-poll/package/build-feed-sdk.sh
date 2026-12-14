@@ -60,6 +60,12 @@ for name in fwlive-poll-runtime luci-app-fwlive; do
  cp "$artifact" /out/
  staging_dir/host/bin/apk adbdump "$artifact" > "/out/$name.adb.txt"
 done
+# The optional feed serves the same noarch translations on both targets.
+for locale in de ru zh-cn; do
+	translation=$(find bin -type f -name "luci-i18n-fwlive-$locale-*.apk")
+	[ -f "$translation" ]
+	cp "$translation" /out/
+done
 app=$(find /out -maxdepth 1 -type f -name 'luci-app-fwlive-*.apk')
 runtime=$(find /out -maxdepth 1 -type f -name 'fwlive-poll-runtime-*.apk')
 [ -f "$app" ] && [ -f "$runtime" ]

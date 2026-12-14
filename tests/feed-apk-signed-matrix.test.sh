@@ -39,6 +39,7 @@ docker_sdk "$(id -u):$(id -g)" '
 	for locale in de ru zh-cn; do
 		build "luci-i18n-fwlive-$locale" 1-r1 noarch "$cell"
 	done
+	cp "$cell"/luci-*.apk "$arm"/
 	build fwlive-poll-runtime 1-r1 x86_64 "$cell" -I "install-if:luci-app-fwlive=$2-r2 libc"
 	build fwlive-poll-runtime 1-r1 aarch64_generic "$arm" -I "install-if:luci-app-fwlive=$2-r2 libc"
 	build libc 1-r1 noarch base
@@ -82,6 +83,19 @@ docker_sdk 0:0 '
 	fi
 	grep -q "UNTRUSTED signature" /tmp/fwlive-verify
 '
+
+# A target-specific noarch payload must never be silently published.
+arm_app="$work/build/aarch64_generic/$label/fwlive/luci-app-fwlive-$pkg_version-r2.apk"
+cp "$arm_app" "$work/arm-app"
+printf x >> "$arm_app"
+if stage_optional "$work/different-noarch" >"$work/different-noarch.log" 2>&1; then
+	echo "APK feed unexpectedly accepted differing noarch packages" >&2
+	exit 1
+fi
+[[ ! -e "$work/different-noarch" ]]
+grep -q 'Noarch APK differs between SDK targets' "$work/different-noarch.log"
+mv "$work/arm-app" "$arm_app"
+echo 'PASS signed optional staging rejects differing noarch packages'
 
 # Keep both correct filenames and equal versions, while swapping their payloads.
 archive=fwlive-poll-runtime-1-r1.apk

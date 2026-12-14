@@ -33,6 +33,17 @@ pkg_version="$(feed_publish_pkg_version)"
 app_dir="$build/x86_64/$label/fwlive"
 feed_publish_resolve_artifacts "$label" "$pkg_version" "$app_dir" || exit 1
 app_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
+arm_app_dir="$build/aarch64_generic/$label/fwlive"
+feed_publish_resolve_artifacts "$label" "$pkg_version" "$arm_app_dir" || exit 1
+arm_app_artifacts=("${FEED_PUBLISH_ARTIFACTS[@]}")
+[[ ${#app_artifacts[@]} -eq ${#arm_app_artifacts[@]} ]] || exit 1
+for index in "${!app_artifacts[@]}"; do
+	[[ "${app_artifacts[index]##*/}" == "${arm_app_artifacts[index]##*/}" ]] || exit 1
+	cmp -s -- "${app_artifacts[index]}" "${arm_app_artifacts[index]}" || {
+		echo "Noarch APK differs between SDK targets: ${app_artifacts[index]##*/}" >&2
+		exit 1
+	}
+done
 arches=(x86_64 aarch64_generic)
 runtime=()
 for arch in "${arches[@]}"; do
