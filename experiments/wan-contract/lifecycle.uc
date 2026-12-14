@@ -30,15 +30,14 @@ function begin(dir, action) {
 
 	const pendingReload = readReloadIntent(dir);
 	let reload = changed || (action != 'enable' && baseline !== null);
-	if (!changed && pendingReload) {
+	if (pendingReload) {
 		// Publication precedes commit. Either value can be the committed
 		// state at interruption, including after a failed reload rollback.
-		// Apply the observed configuration without replaying an old write.
-		if (identity === pendingReload.identity && baseline === pendingReload.baseline &&
-		    (decimal(previous) == decimal(pendingReload.previous) || decimal(previous) == decimal(pendingReload.target)))
-			reload = true;
-		else if (action === pendingReload.action)
+		const compatible = identity === pendingReload.identity && baseline === pendingReload.baseline &&
+		                   (decimal(previous) == decimal(pendingReload.previous) || decimal(previous) == decimal(pendingReload.target));
+		if (!compatible && action === pendingReload.action)
 			return { error: 'wan_zone_identity_changed' };
+		reload = reload || compatible;
 	}
 
 	// Even a restore retry without a UCI write supersedes older intent.

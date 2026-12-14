@@ -80,11 +80,11 @@ fixture. The host serial contains the actual nft chain snapshots.
 The staged APK run observed the private WAN log-rule count at zero after
 the interrupted UCI commit and at one after the installed adapter retried.
 The config and baseline hashes matched across that retry. Actual package
-removal retired both files after successful restore. The injected failure
-preserved the baseline and reload intent while the private nft log rule
+removal retired the baseline and reload intent after successful restore.
+The injected failure preserved the baseline and reload intent while the private nft log rule
 was present. A second removal applied the off state and retired both
 files. The guest restored the stock r2 owner, signatures, status, ACL,
 firewall, network, markers and package world before powering down.
 
-The replay image SHA-256 was `0d055144c2af33577bca75e66bb77cc8dee6d81e81d935d55bb0c80dae6131f6`.
-The serial transcript SHA-256 was `246a82a3e1e137bd20ab3240ee6e357af8ac4db6c6cf057fed9465d53f52d0e5`.
+The replay image SHA-256 was `594131bab69a9e321dd005f34b5d9ea64482f8ee791180347d8d874eb82fd15b`.
+The serial transcript SHA-256 was `8a71d2d16bb099f1109c1e49240b2f3cbb154c40084e684f2232033802fcfea2`.

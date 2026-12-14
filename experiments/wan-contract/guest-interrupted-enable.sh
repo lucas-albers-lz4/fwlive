@@ -131,25 +131,34 @@ for action in disable restore; do
 	printf 'PASS interrupted %s verifies reload before retiring the baseline and intent\n' "$action"
 done
 
-reset_fixture
-interrupt enable 3
-before=$(sha256sum "$work/baseline" "$work/reload-intent")
-native set 'firewall.@zone[0].input=DROP'
-staged=$(native changes firewall)
-reply=$(invoke enable ok)
-assert_error "$reply" firewall_changes_pending
-[ "$staged" = "$(native changes firewall)" ]
-native revert firewall
-native set 'firewall.@zone[1].log=7'
-native commit firewall
-committed=$(sha256sum "$work/config/firewall")
-reply=$(invoke enable ok)
-assert_error "$reply" wan_zone_identity_changed
-[ "$committed" = "$(sha256sum "$work/config/firewall")" ]
-[ "$(mask)" = 7 ]
-[ "$before" = "$(sha256sum "$work/baseline" "$work/reload-intent")" ]
-[ "$(reload_count)" -eq 1 ]
-assert_clean
-echo 'PASS interrupted Enable preserves a pending CLI edit and a later operator mask'
+for action in enable disable; do
+	reset_fixture
+	case "$action" in
+		enable) interrupt enable 3 ;;
+		disable)
+			reply=$(invoke enable ok)
+			assert_changed "$reply" true
+			interrupt disable 2 ;;
+	esac
+	before=$(sha256sum "$work/baseline" "$work/reload-intent")
+	reloads=$(reload_count)
+	native set 'firewall.@zone[0].input=DROP'
+	staged=$(native changes firewall)
+	reply=$(invoke "$action" ok)
+	assert_error "$reply" firewall_changes_pending
+	[ "$staged" = "$(native changes firewall)" ]
+	native revert firewall
+	native set 'firewall.@zone[1].log=7'
+	native commit firewall
+	committed=$(sha256sum "$work/config/firewall")
+	reply=$(invoke "$action" ok)
+	assert_error "$reply" wan_zone_identity_changed
+	[ "$committed" = "$(sha256sum "$work/config/firewall")" ]
+	[ "$(mask)" = 7 ]
+	[ "$before" = "$(sha256sum "$work/baseline" "$work/reload-intent")" ]
+	[ "$(reload_count)" -eq "$reloads" ]
+	assert_clean
+	printf 'PASS interrupted %s preserves a pending CLI edit and a later operator mask\n' "$action"
+done
 [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)" ]
 echo 'PASS stock guest configuration hashes unchanged'

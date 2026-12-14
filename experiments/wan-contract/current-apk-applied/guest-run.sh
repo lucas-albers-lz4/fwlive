@@ -94,6 +94,7 @@ while [ ! -s "$fixture/reloads" ] && [ "$attempt" -lt 50 ]; do
 	ucode -e 'sleep(100)'
 	attempt=$((attempt + 1))
 done
+[ -s "$fixture/reloads" ]
 kill "$interrupted"
 status=0
 wait "$interrupted" || status=$?

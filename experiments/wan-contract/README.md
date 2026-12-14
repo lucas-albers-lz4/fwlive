@@ -304,8 +304,8 @@ The networkless 25.12.5 x86/64 Q35 fixture terminates one private writer
 after UCI commit during each of Enable, Disable and Restore. A failed
 Enable retry preserves the committed mask and marker. Successful retries
 run the stub callback and avoid rewriting UCI, including a Restore of
-the original `002` spelling. The fixture verifies that pending CLI edits
-and a later operator mask are preserved. The stock config hashes match
+the original `002` spelling. An interrupted Enable or Disable preserves pending CLI edits and a later
+operator mask when retried. The stock config hashes match
 on exit. The [staged APK fixture](current-apk-applied/README.md) also
 verifies recovery with an independent snapshot of private fw4 rules.
 
@@ -322,5 +322,5 @@ fixture. Recovery from an interrupted UCI write or a power loss, the
 production writer paths and the public package lifecycle still require
 qualification.
 
-The replay image SHA-256 was `780f233e48ba6bcd94457efd321938ae2b002a95bbd1ba2fce2760158085a70a`.
-The serial transcript SHA-256 was `fb16aeec363399dfa567a429e3849578932f52f63ca7cebefdb70ecc2a05f20f`.
+The replay image SHA-256 was `0afc84734a12d71104924f317ea9e8d4bec56a66c53579640ebd16996442a8f3`.
+The serial transcript SHA-256 was `2891e656fc9d1a9456dd16b6f815af9e9206057ac9c553abf1ff7240d5e751e3`.
