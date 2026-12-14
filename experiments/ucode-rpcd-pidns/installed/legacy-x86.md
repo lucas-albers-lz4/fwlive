@@ -35,7 +35,7 @@ The 23.05.5 stock `uclient-fetch` lacks the required header option and the
 guest lacks a `timeout` applet. That run used a small fixed loopback-only HTTP
 client with a finite socket timeout; 24.10.8 used stock `uclient-fetch`. No
 external traffic was used. The consolidated guest check, setup and loopback client are retained under
-`legacy-x86/`. Input acquisition and full independent review remain open.
+`legacy-x86/`. Input acquisition remains open.
 
 The earlier 24.10.8 fixture-image and serial SHA-256 values were
 `da00c72b89a24beb0a774def2d0b990938e5e026a83134b84d83fadf5857ceb4` and
@@ -125,11 +125,11 @@ overlay, exercises the guarded peers, and reinstalls the baseline IPK.
 
 The consolidated fixture was replayed on fresh overlays of both releases. On
 23.05.5 the client, resolver, rules and second-resolver observations were
-101, 304, 503 and 303 cs; on 24.10.8 they were 101, 306, 505 and 304 cs.
+104, 305, 503 and 303 cs; on 24.10.8 they were 100, 306, 505 and 304 cs.
 Both exited zero and powered down after the same restoration checks. The
 23.05.5 fixture-image and serial hashes were
-`2387404a2cd1221923a0744652d14d475e86e8bc24b7f9d3883b24083e9c57e7` and
-`cb04ab649eb731c52c58506ab7839a640355b922dab1ceae43c1cad6c7540984`.
+`053c09d7132f2bc5e911687d7c1e050ba89c162a7fb3eef3205e7865471a7591` and
+`c1a1c649879f9eb9bc1b0960ec32e7b5cd7abab902fe237eb046c3aa2eeca3ac`.
 The 24.10.8 fixture-image and serial hashes were
-`a62cf1c73c6b0dcb9b11f0318ceb499bd5beb232b032e37c6542fae650baa9c0` and
-`a5decad3fb55e64d4e18bce8fbbb0d3384162617f1bfe0666e4bb3556056b450`.
+`02dc42e991b865e5f45a86b7acd9c2b0ae90b2e3c14d137e813a7f45f4007f68` and
+`247c7e09c765907c1f271368b0e9e30cc6d6d1311dd0b1eb47d3e500fec8fe11`.

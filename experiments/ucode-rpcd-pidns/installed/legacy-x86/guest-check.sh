@@ -8,9 +8,9 @@ set -eu
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 release=$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'$/\1/p" /etc/openwrt_release)
 case "$release" in
- 23.05.5) companion_sha=f83dfa70d1ee2e5d535475c36b280fc24e460125250a80b0ce614e1a231cbbf3; guard_sha=4ea6a5e8e7d4c2bc69682f2b5c3724c62c2d16feb1ac5143c9dd9dc451de54a4 ;;
- 24.10.8) companion_sha=6ec613409f65d33e5d9187bab4a6cc91f68d626939fa79443d4bc774e40ce1ff; guard_sha=b0c10a860c1f1042de09279292829f9a70a61879e2f53726e59f69b0e4788590 ;;
- *) exit 2 ;;
+	23.05.5) companion_sha=f83dfa70d1ee2e5d535475c36b280fc24e460125250a80b0ce614e1a231cbbf3; guard_sha=4ea6a5e8e7d4c2bc69682f2b5c3724c62c2d16feb1ac5143c9dd9dc451de54a4 ;;
+	24.10.8) companion_sha=6ec613409f65d33e5d9187bab4a6cc91f68d626939fa79443d4bc774e40ce1ff; guard_sha=b0c10a860c1f1042de09279292829f9a70a61879e2f53726e59f69b0e4788590 ;;
+	*) exit 2 ;;
 esac
 [ "$(uname -m)" = x86_64 ]
 ucode -S -e 'const d = require("fs").lstat("."); assert(d?.type == "directory" && d.uid == 0 && d.mode == 448);'
@@ -137,15 +137,15 @@ request() {
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","%s","%s",%s]}\n' "$2" "$3" "$4" "$5" >"$work/$1"
 }
 fetch() {
- if [ "$release" = 24.10.8 ]; then
-  uclient-fetch -T "$2" -q -O - --header='Content-Type: application/json' --post-file="$work/$1" http://127.0.0.1/ubus
- else
-  local request="$work/$1" wire="$work/$1.wire" response="$work/$1.http" length
-  length=$(wc -c <"$request")
-  { printf 'POST /ubus HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' "$length"; cat "$request"; } >"$wire"
-  /tmp/fw1504/loopback-http "$2" <"$wire" >"$response" || return 1
-  sed '1,/^\r$/d' "$response"
- fi
+	if [ "$release" = 24.10.8 ]; then
+		uclient-fetch -T "$2" -q -O - --header='Content-Type: application/json' --post-file="$work/$1" http://127.0.0.1/ubus
+	else
+		local request="$work/$1" wire="$work/$1.wire" response="$work/$1.http" length
+		length=$(wc -c <"$request")
+		{ printf 'POST /ubus HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' "$length"; cat "$request"; } >"$wire"
+		/tmp/fw1504/loopback-http "$2" <"$wire" >"$response" || return 1
+		sed '1,/^\r$/d' "$response"
+	fi
 }
 login() {
 	request login 00000000000000000000000000000000 session login "{\"username\":\"$user-$1\",\"password\":\"$password\"}"
@@ -304,7 +304,9 @@ uci_waiting() {
 	return 1
 }
 uci_waiting
-fetch rules 2 | assert_error rules_unavailable
+request busy "$sid" fwlive rules '{}'
+fetch busy 2 >"$work/busy-reply"
+assert_error rules_unavailable <"$work/busy-reply"
 if wait "$resolve_client"; then exit 1; fi
 resolve_client=''
 early_done=$(state)
