@@ -131,3 +131,62 @@ verification. `sh tests/wan-enable-guest-guard.test.sh` checks host-side
 refusal without starting a guest. A real firewall reload can interrupt connectivity; use a
 console and do not run on a production router. This is not proof of nft
 runtime state equality or of restoration after forced termination.
+
+## QEMU release performance matrix, 2026-12-14
+
+The release timing baseline uses the available QEMU profiles. The 96 and
+128 MiB profiles match the earlier Poll workload runs. A 512 MiB guest
+gives a larger reference. Each guest used OpenWrt 25.12.5 x86/64, one KVM
+vCPU and the same stock firewall on separately writable overlays. Guests
+had no network adapter. The light matrix used the timing runner from
+`115e266566646de1c681854960e067445e4d305e` and the same historical
+`before` and `after` controls. The `current` helper used the same source
+revision as the runner. Each lane recorded ten serial samples.
+
+| RAM MiB | Current fixture | Lock median / max ms | Enable median / max ms | Stock reload median / max ms | Locked UCI calls |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 96 | small | 40 / 40 | 100 / 110 | 50 / 60 | 72 |
+| 96 | quoted | 70 / 80 | 170 / 170 | 55 / 60 | 72 |
+| 128 | small | 40 / 40 | 95 / 100 | 45 / 50 | 72 |
+| 128 | quoted | 70 / 80 | 165 / 170 | 50 / 60 | 72 |
+| 512 | small | 40 / 40 | 90 / 100 | 40 / 50 | 72 |
+| 512 | quoted | 70 / 70 | 170 / 170 | 50 / 60 | 72 |
+
+The historical call counts were 53 before #1480 and 73 afterward at all
+three sizes. The current helper held the lock for a 40 ms small median
+and a 70 ms quoted median in all three guests.
+
+The separate contention runner alternates the order of control and
+contended samples. Both fixtures start with the same defaults section.
+The second process takes the same lock before Enable starts. On observing
+the first failed lock attempt, it commits a private defaults change, waits
+100 ms and releases the lock. Enable must preserve that committed change
+and leave the private UCI delta empty. Ten paired samples ran for each
+fixture and size.
+
+| RAM MiB | Fixture | Mode | Wait median / max ms | Lock median / max ms | Enable median / max ms | Stock reload median / max ms | Locked UCI calls |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 96 | small | control | 0 / 0 | 40 / 40 | 100 / 110 | 50 / 60 | 72 |
+| 96 | small | contended | 1000 / 1000 | 40 / 50 | 1110 / 1110 | 50 / 60 | 72 |
+| 96 | quoted | control | 0 / 0 | 80 / 80 | 170 / 170 | 50 / 50 | 72 |
+| 96 | quoted | contended | 1000 / 1010 | 75 / 80 | 1170 / 1180 | 50 / 60 | 72 |
+| 128 | small | control | 0 / 0 | 40 / 40 | 100 / 110 | 50 / 60 | 72 |
+| 128 | small | contended | 1000 / 1000 | 40 / 50 | 1110 / 1110 | 60 / 60 | 72 |
+| 128 | quoted | control | 0 / 0 | 80 / 80 | 170 / 170 | 50 / 50 | 72 |
+| 128 | quoted | contended | 1010 / 1010 | 70 / 80 | 1170 / 1180 | 50 / 60 | 72 |
+
+The contended wait was about one second, consistent with the helper's
+existing retry interval. The locked UCI count remained 72 in both cases.
+Stock reload timing covers the unchanged guest configuration. The quoted
+fixture measures the cost of traversing and updating the private UCI
+configuration. Samples have 10 ms resolution and maxima are observed
+sample maxima. These are QEMU measurements at the listed memory sizes.
+All five disposable guests verified the stock configuration and default
+delta at exit and powered down.
+
+See the [260 raw samples](guest-sized-results-2026-12-14.txt).
+For the contention repeat, stage `guest-contention.sh`, `guest-sample.sh`,
+`guest-guard.sh` and the extracted `current.sh` in the same private
+`/tmp/fw1507` directory as the original guest runner. From the disposable
+guest console run `./guest-contention.sh --disposable-qemu`. The default
+is ten pairs per fixture. Set `FW1507_SAMPLES` to select 2–30 pairs.

@@ -17,7 +17,7 @@ run_entry() {
 }
 printf ': > "%s"\n' "$work/sourced" > "$work/helper"
 export GUARD_UNEXPECTED="$work/created"
-for script in guest-run.sh guest-sample.sh; do
+for script in guest-run.sh guest-sample.sh guest-contention.sh; do
 	entry="$ROOT/experiments/wan-enable-timing/$script"
 	export GUARD_ID="$work/$script.id"
 	status=0
