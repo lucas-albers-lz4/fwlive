@@ -371,6 +371,9 @@ bash tests/formal-rollback-trace-count.test.sh
 echo "== fwlive feed artifact selection (#495) ==" >&2
 bash tests/feed-publish-find-artifact.test.sh
 
+echo "== fwlive APK feed profiles ==" >&2
+python3 tests/feed-apk-profile.test.py
+
 echo "== fwlive feed staging clear guard (#766) ==" >&2
 bash tests/feed-publish-staging-guard.test.sh
 

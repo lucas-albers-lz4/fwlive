@@ -248,6 +248,7 @@ feed_publish_find_artifact() {
 }
 
 # Resolve app + i18n paths for a matrix cell into FEED_PUBLISH_ARTIFACTS.
+# An explicit third argument selects a build directory for private staging.
 # Exit 0 when all are present; 1 when the app is missing (cell not built);
 # 2 when the app exists but a locale is missing (partial set — must not publish).
 feed_publish_resolve_artifacts() {
@@ -256,7 +257,7 @@ feed_publish_resolve_artifacts() {
 	local root dir lang prefix path rc
 	FEED_PUBLISH_ARTIFACTS=()
 	root="$(feed_publish_root)"
-	dir="${root}/out/x86_64/${version_label}/fwlive"
+	dir="${3:-${root}/out/x86_64/${version_label}/fwlive}"
 	if [[ -z "$pkg_version" ]]; then
 		echo "feed_publish_resolve_artifacts: expected package version is required" >&2
 		return 1
