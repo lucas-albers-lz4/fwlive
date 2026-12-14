@@ -1,0 +1,63 @@
+# Installed poll collector APK experiment
+
+This experiment builds a private APK for OpenWrt 25.12.5 x86/64. The staged
+package keeps `PKG_VERSION=0.1.61` and uses lab release `1502`. It installs
+the guard as the single `/usr/libexec/rpcd/fwlive` executable. The original
+shell owner moves under `/usr/libexec/fwlive-poll-lab`, along with the guarded
+collector and serialized reply budget module. The staged directory, companion
+and guard use mode `0700`. The two ucode files use `0600`.
+
+The lab stage copies the shipped package before applying three substitutions
+to the shell owner: the installed helper directory, the fixed path to the
+existing status worker, and the authorized current-target `log.read` source
+invocation. The guard and collector take their validated code from the
+existing owner-overlay lab, with only the executable and script paths
+substituted. The capture limit, read and publication deadlines, and parent
+checks follow those sources. The package copy keeps the stock ACL, stock WAN
+writer and package hooks, six method signatures, and stock package
+dependencies. Poll admission remains outside this first installed experiment.
+
+## Build locally
+
+The helper uses the [official
+x86/64 SDK](https://downloads.openwrt.org/releases/25.12.5/targets/x86/64/),
+pinned to its container digest. It expects a local cache from the matching
+SDK build, whose base, packages and LuCI inputs follow the repository's
+`25.12.5` feed locks. It reads the SDK warm-cache volume and the feed/download
+cache read-only, compiles in a disposable container with networking disabled,
+and creates a new private output directory. It does not import signing keys.
+
+From the root of the repository, with the SDK and caches already staged:
+
+```sh
+out=$(mktemp -d /tmp/fwlive-lab-apk.XXXXXX)
+experiments/ucode-rpcd-poll/package/build.sh --disposable-qemu \
+  "$out/out" /tmp/fwlive-1562-sdk.8dtWbd \
+  fwlive-poll-budget-1562_openwrt_sdk_x86_64_25_12_5
+(cd "$out/out" && sha256sum -c SHA256SUMS)
+```
+
+Use `package.adb.txt` and the checksum to verify the exact version,
+architecture, package file modes and artifact before use. The unsigned APK
+is for a network-isolated disposable Q35 overlay. Record the original
+published package and installed stock ACL, signatures, and `logging_status`
+reply before installing the local candidate. Compare them after a stock rpcd
+restart, exercise the existing HTTP role fixture, and repeat after returning
+to the published package. Keep the Q35 overlay disposable.
+
+Stage the regular [poll guest bundle](../README.md#installed-poll-owner-loss-check-1502)
+in `/tmp/fw1502` on a fresh guest with the stock 0.1.61-r2 APK installed.
+Keep both vetted APKs and `guest-check.sh` on a private fixture volume. From
+the bundle directory run:
+
+```sh
+sh /path/to/guest-check.sh --disposable-qemu \
+  /path/to/luci-app-fwlive-0.1.61-r2.apk \
+  /path/to/luci-app-fwlive-0.1.61-r1502.apk
+```
+
+The runner installs the candidate, verifies its root-only file modes, runs
+the stock HTTP role and reply checks and applies the existing owner-loss
+fixture to the installed paths. It verifies the original package again
+after downgrade, including hashes, signatures and status. The dedicated and
+shared slot comparison stays in the separate admission fixture.
