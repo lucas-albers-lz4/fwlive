@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Install and remove only the private candidate in the disposable guest.
 set -eu
-[ "$#" = 3 ] && [ "$1" = --disposable-qemu ] || exit 2
+case "$#:${1:-}:${4:-}" in
+	3:--disposable-qemu:) role_check=--installed-reply-budget ;;
+	4:--disposable-qemu:--synthetic-reply-cap) role_check=--installed-package-reply-cap ;;
+	*) exit 2 ;;
+esac
 [ "$(id -u)" = 0 ] && [ "$PWD" = /tmp/fw1502 ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
@@ -131,7 +135,7 @@ ucode -S -e '
 '
 [ "$(awk -v target="$target" '$5 == target { n++ } END { print n+0 }' /proc/self/mountinfo)" = 0 ]
 echo 'PASS candidate APK, root-only paths and installed stock signatures'
-sh roles.sh --disposable-qemu --installed-reply-budget
+sh roles.sh --disposable-qemu "$role_check"
 
 # Reuse the reviewed lifetime fixture with the installed paths.
 awk '
