@@ -67,3 +67,26 @@ For #1505, replay concurrent staging, zone identity changes, reload
 failure and rollback across install, upgrade, downgrade and uninstall.
 Preserve the saved marker and later operator edits. Compare the committed
 mask, pending delta and restored firewall state after every transition.
+
+## Package prototype decision on 2026-12-13
+
+The prototype now uses the serialized collector and dedicated poll slots in
+private current-target APKs. The two older targets use the same capture
+budget behind the native guard and stock legacy source selection in
+separate private IPKs. All builds retain one executable owner and the
+existing grants. These are staging recipes for disposable guests. The
+feed and release workflow continue to use their existing package paths.
+
+| Stage | Verified candidate | Activation evidence still needed |
+| --- | --- | --- |
+| Current poll | The serialized collector and native libubus reader matched stock JSON. The native route adds a target ABI and reply-schema dependency and showed no consistent memory benefit. The serialized APK verified HTTP grants, outage feedback, cleanup and downgrade. A separate installed run held logd paused until the 5.02-second failure and recovered in the same session. The synthetic cap also passed with the dedicated slots in the r1503 APK. [Reader comparison](https://github.com/lucas-albers-lz4/fwlive/pull/1569), [first APK](https://github.com/lucas-albers-lz4/fwlive/pull/1571), [admission](https://github.com/lucas-albers-lz4/fwlive/pull/1572), [byte cap](https://github.com/lucas-albers-lz4/fwlive/pull/1575) | Verify supported architecture builds and resource budgets. Compare the public owner and package paths across upgrade and downgrade. |
+| Legacy poll | Installed 23.05.5 and 24.10.8 kept the stock System Log grant and returned the typed live-source error at 5.02 seconds, then recovered in the same session. Guarded lab IPKs passed upgrade, direct-worker cleanup and downgrade, including a bounded regular-file fixture on 24.10.8. [Legacy deadline](https://github.com/lucas-albers-lz4/fwlive/pull/1574), [owner cleanup](https://github.com/lucas-albers-lz4/fwlive/pull/1576), [legacy IPKs](https://github.com/lucas-albers-lz4/fwlive/pull/1580) | Validate the production package recipes and deployed feed dependencies across supported architectures. The regular-file fixture covers a bounded wait. |
+| Rules and PTR | The current Q35 fixture uses the stock RPC names and grants. Default replies matched stock, a completed nft failure preserved UCI labels and targets, and both deadlines released pinned namespaces and slots. The opt-in outer guard also cleared both live chains on normal rpcd stop. [Installed deadlines](https://github.com/lucas-albers-lz4/fwlive/pull/1578), [stop and view checks](https://github.com/lucas-albers-lz4/fwlive/pull/1581) | Keep the last Rules snapshot on a full request expiry and preserve successful partial replies. Recheck installed transport behavior before choosing a Rules API for activation. Verify older worker targets and embedded cost. |
+| WAN writes and removal | The shown writer uses a single native transaction for private Enable, Disable and Restore. The installed HTTP fixture preserves stock split roles. The applied variant verifies private nft rules before acknowledging, and an actual dedicated test APK dispatches one private restore per removal. Failed stub reload retains the retry marker. [Response parity](https://github.com/lucas-albers-lz4/fwlive/pull/1570), [HTTP fixture](https://github.com/lucas-albers-lz4/fwlive/pull/1573), [applied rules](https://github.com/lucas-albers-lz4/fwlive/pull/1577), [test APK lifecycle](https://github.com/lucas-albers-lz4/fwlive/pull/1579) | The stock shell still owns production mutations and removal. The native writer needs concurrent-operation guarantees, actual fwlive hook integration, marker compatibility and rollback under applied reloads before that changes. |
+
+The 96 MiB and 128 MiB Q35 runs included four observed concurrent workers.
+At 64 MiB the prepared guest lost stock services before the workload. The
+lab establishes no 64 MiB runtime result. [Mixed-workload runs](https://github.com/lucas-albers-lz4/fwlive/pull/1568)
+
+Keep representative embedded measurements and WAN lock duration under
+#1500 and #1507.
