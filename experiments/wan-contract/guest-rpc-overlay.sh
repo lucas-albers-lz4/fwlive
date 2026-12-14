@@ -27,10 +27,12 @@ apk --no-network --repositories-file /dev/null list --installed luci-app-fwlive 
 printf '%s  %s\n' f4dbbfc52053581541eb068bf978e88e91ad7ea9c9816d0b2c7b1666407c1348 "$target" | sha256sum -c -
 printf '%s  %s\n' d0c1bf47fc3a9867ed628a9be4a8cf6989fdc3f3bc2ab7a691d664bc3d482fa1 "$helper" | sha256sum -c -
 printf '%s  %s\n' 6bfcb9ae2a9927969a11cd7fcf59e24ed92c44615d043cc61843402a7fd23d49 "$acl" | sha256sum -c -
-rpcd_pending=$(uci changes rpcd)
-firewall_pending=$(uci changes firewall)
-[ -z "$rpcd_pending" ]
-[ -z "$firewall_pending" ]
+pending_clean() {
+	rpcd_pending=$(uci changes rpcd) || return 1
+	firewall_pending=$(uci changes firewall) || return 1
+	[ -z "$rpcd_pending" ] && [ -z "$firewall_pending" ]
+}
+pending_clean
 for path in /tmp/.uci/firewall /var/run/uci/firewall; do
 	[ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
 done
@@ -99,10 +101,7 @@ cleanup() {
 	[ "$original_signatures" = "$sig" ] && [ "$original_status" = "$status" ] || failed=1
 	[ "$before" = "$(sha256sum "$target" "$helper" "$acl" /etc/config/rpcd /etc/config/firewall /etc/config/system /etc/config/network)" ] || failed=1
 	[ "$real_state" = "$(file_state)" ] || failed=1
-	rpcd_pending=$(uci changes rpcd)
-firewall_pending=$(uci changes firewall)
-[ -z "$rpcd_pending" ]
-[ -z "$firewall_pending" ] || failed=1
+	pending_clean || failed=1
 	if [ -n "$fixture" ] && [ -e "$fixture/baseline" ]; then
 		ucode -S -- ./installed-fixture.uc "$fixture" restore ok >"$work/cleanup.restore" || failed=1
 		[ ! -s "$work/cleanup.restore" ] && [ ! -e "$fixture/baseline" ] || failed=1
