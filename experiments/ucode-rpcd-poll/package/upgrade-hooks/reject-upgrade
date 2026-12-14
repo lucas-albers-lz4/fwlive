@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+installed=$(cat /usr/libexec/fwlive-apk-hook-probe/marker)
+printf 'reject %s %s installed=%s\n' "$1" "$2" "$installed" >> /tmp/fwlive-apk-hook-probe/hooks
+exit 1

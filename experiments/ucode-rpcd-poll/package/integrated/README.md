@@ -148,3 +148,7 @@ Public activation still needs a package-managed drain or an alternative
 upgrade design, browser acceptance of a typed admission miss, and resource
 sizing on representative devices. This observation uses an explicit
 service stop before both package replacements.
+
+For the package-manager limits, see the [incoming APK hook
+probe](../upgrade-hooks/README.md). It records what happens when a pre-upgrade
+script returns an error and when rollback selects an APK without that script.
