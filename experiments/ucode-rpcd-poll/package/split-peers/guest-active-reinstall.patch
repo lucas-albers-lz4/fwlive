@@ -8,7 +8,7 @@
  add luci-app-fwlive-0.1.61-r1620.apk
  add fwlive-poll-runtime-1-r3.apk
  package verify /mnt/fixture/base-feed/packages.adb
-@@ -178,12 +179,45 @@
+@@ -178,12 +179,49 @@
  done
  chain_alive "$rule_chain"
  chain_alive "$ptr_chain"
@@ -32,7 +32,9 @@
 +case "$operation" in
 + replace)
 +  add fwlive-poll-runtime-1-r3.apk
-+  [ "$(identity "$runtime/guard")" != "$guard_id" ]
++  new_guard_id=$(identity "$runtime/guard")
++  [ -n "$new_guard_id" ]
++  [ "$new_guard_id" != "$guard_id" ]
 +  echo 'PASS same-version runtime reinstall changed the guard inode'
 +  ;;
 + purge)
@@ -49,8 +51,18 @@
 +if slot_free "$slot2"; then exit 1; fi
 +[ "$(identity "$slot1")" = "$slot1_id" ]
 +[ "$(identity "$slot2")" = "$slot2_id" ]
-+[ "$(( $(ticks) - start ))" -lt 250 ]
++pre_stop_elapsed=$(( $(ticks) - start ))
++[ "$pre_stop_elapsed" -lt 250 ]
++printf 'PRE_STOP elapsed_cs=%s\n' "$pre_stop_elapsed"
 +echo 'PASS original native readers and both slot identities survived the package action before managed stop'
  stop_at=$(ticks)
  /etc/init.d/rpcd stop
  until [ -z "$(pidof rpcd || :)" ] && ! same_proc "$daemon" "$daemon_start" && chain_gone "$rule_chain" && chain_gone "$ptr_chain" && slot_free "$slot1" && slot_free "$slot2"; do
+@@ -192,6 +230,7 @@
+ done
+ stopped=$(ticks)
+ [ "$((stopped - start))" -lt 300 ]
++printf 'DRAINED total_cs=%s\n' "$((stopped - start))"
+ [ "$(identity "$slot1")" = "$slot1_id" ]
+ [ "$(identity "$slot2")" = "$slot2_id" ]
+ printf 'PASS rpcd stop removed both pinned native chains and namespaces and released both original slots in %s cs\n' "$((stopped-stop_at))"

@@ -27,8 +27,9 @@ No fresh request was issued and rpcd was absent until both slots had drained.
 The two previously connected HTTP clients were then awaited: each exited 4
 with zero reply bytes. This establishes neither an immediate TCP disconnect
 nor a typed failure reply. After restoring DNS and the fixture lock, a new
-login following rpcd restart passed stock denial checks, native Rules and
-loopback PTR. Both slots retained their original identities and were free.
+login passed stock denial checks, native Rules and
+loopback PTR. The fixture starts rpcd and its login helper explicitly
+restarts it again before this new session. Both slots retained their original identities and were free.
 The local r2 app, ACL, firewall, network, rpcd configuration and package
 world were restored; the guest exited zero and powered down. The fixture
 checks two occupied slots, but this first run did not tie each reader's FD to

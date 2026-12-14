@@ -23,8 +23,9 @@ old local r2 app predates the peer pool, as does published v0.1.61-r1: neither
 is claimed to honor those slots or exclude another stock request. In
 particular, this observation does **not** establish that downgrade and stop
 form an atomic admission barrier. After the drain, the fixture restored the
-local DNS and UCI lock, started rpcd and obtained a new authenticated login;
-stock Rules and PTR and the denial checks recovered. The original r2 app,
+local DNS and UCI lock, then started rpcd. Its login helper explicitly
+restarted rpcd again before a new authenticated login. Stock Rules, PTR and
+the denial checks recovered. The original r2 app,
 ACL, firewall, network, rpcd config and APK world were restored. The guest
 exited zero and powered down.
 
