@@ -3,7 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Run only on a disposable networkless Q35 overlay with the legacy IPK installed.
 set -eu
-[ "$#" -eq 2 ] && [ "$1" = --disposable-qemu ] || exit 2
+case "$#:"${1:-} in
+	2:--disposable-qemu) installed=0 ;;
+	4:--disposable-qemu) [ "$3" = --installed-package ] || exit 2; installed=1 ;;
+	*) exit 2 ;;
+esac
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /tmp/fw1502 ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 release=$(sed -n "s/^DISTRIB_RELEASE='\(.*\)'$/\1/p" /etc/openwrt_release)
@@ -17,6 +21,14 @@ candidate=/tmp/fw1502-legacy-owner
 owner=/usr/libexec/rpcd/fwlive
 file_worker=/usr/libexec/fwlive-log-file.uc
 legacy=/usr/libexec/fwlive-poll-legacy.uc
+companion_dir=$candidate
+if [ "$installed" = 1 ]; then
+	[ "$2" = "$owner" ] || exit 2
+	case "$4" in *[!0-9a-f]*|'') exit 2 ;; esac
+	[ "${#4}" = 64 ] || exit 2
+	owner_sha=$4
+	companion_dir=/usr/libexec/fwlive-poll-lab
+fi
 acl=/usr/share/rpcd/acl.d/luci-app-fwlive.json
 system_acl=/usr/share/rpcd/acl.d/luci-mod-status.json
 sentinel=/var/run/fwlive-adaptive-off
@@ -261,7 +273,7 @@ find_chain() {
 		fi
 		collector=$(proc_ppid "$leaf")
 		[ "$(readlink "/proc/$collector/exe" 2>/dev/null)" = "$ucode_exe" ] || continue
-		cmdline "$collector" | awk -v path="$candidate/guarded-legacy.uc" -v series="${release%.*}" '
+		cmdline "$collector" | awk -v path="$companion_dir/guarded-legacy.uc" -v series="${release%.*}" '
 			NR==1 { name=($0=="ucode") }
 			NR==2 { strict=($0=="-S") }
 			NR==3 { script=($0==path) }
@@ -272,7 +284,7 @@ find_chain() {
 		' || continue
 		worker=$(proc_ppid "$collector")
 		[ "$(readlink "/proc/$worker/exe" 2>/dev/null)" = "$shell_exe" ] || continue
-		cmdline "$worker" | awk -v path="$candidate/fwlive.sh" '
+		cmdline "$worker" | awk -v path="$companion_dir/fwlive.sh" '
 			NR==2 { script=($0==path) }
 			NR==3 { call=($0=="call") }
 			NR==4 { poll=($0=="poll") }
@@ -356,18 +368,22 @@ new_owner() {
 }
 
 login
-sample FWLIVE1502_LEGACY_BASELINE
+if [ "$installed" = 0 ]; then
+	sample FWLIVE1502_LEGACY_BASELINE
+fi
 mkdir -m 700 "$candidate"
 candidate_owned=1
-sh stage.sh "$2"
-mount_id=$(identity "$candidate/guard")
-mount -o bind "$candidate/guard" "$owner"
-[ "$(mount_count "$owner")" = 1 ]
-[ "$(identity "$owner")" = "$mount_id" ]
-/etc/init.d/rpcd restart
-sleep 1
-[ "$(signatures)" = "$original_methods" ]
-login
+if [ "$installed" = 0 ]; then
+	sh stage.sh "$2"
+	mount_id=$(identity "$candidate/guard")
+	mount -o bind "$candidate/guard" "$owner"
+	[ "$(mount_count "$owner")" = 1 ]
+	[ "$(identity "$owner")" = "$mount_id" ]
+	/etc/init.d/rpcd restart
+	sleep 1
+	[ "$(signatures)" = "$original_methods" ]
+	login
+fi
 sample FWLIVE1502_LEGACY_GUARDED_LIVE
 log_pid=$(pidof logd)
 log_start=$(pid_start "$log_pid" logd)
