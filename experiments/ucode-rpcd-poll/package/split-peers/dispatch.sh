@@ -32,7 +32,7 @@ peer_stock() {
 peer_dispatch() {
 	local mode="$1" method="$2" request="${3:-}"
 	local runtime=/usr/libexec/fwlive-poll-runtime pool=/var/run/fwlive-peer-admission
-	local file reader reply
+	local file reader reply capable=0
 	[ "$method" = rules ] || [ "$method" = resolve ] || return 2
 	if [ "$method" = resolve ] && fwlive_adaptive_is_hot; then
 		printf '%s\n' '{"names":{},"disabled":"load"}'
@@ -41,6 +41,7 @@ peer_dispatch() {
 	file="$runtime/peers-1"
 	reader=''
 	if [ "$mode" = guarded ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+		capable=1
 		case "$method" in
 			rules) reader="$runtime/reader-rules" ;;
 			resolve)
@@ -51,7 +52,7 @@ peer_dispatch() {
 		esac
 	fi
 	# Stock-only calls also honor a pool that outlives the optional runtime.
-	if [ -n "$reader" ] || [ -e "$pool" ] || [ -L "$pool" ]; then
+	if [ "$capable" = 1 ] || [ -e "$pool" ] || [ -L "$pool" ]; then
 		if ! peer_acquire_slot "$pool"; then
 			peer_unavailable "$method"
 			return $?

@@ -24,20 +24,26 @@ python3 experiments/ucode-rpcd-poll/package/split-peers/stage.py \
 ```
 
 Use that directory with the [paired SDK build](../optional-feed-candidate.md).
-The x86 tests used app revision 1620, runtime revision 3 and the same pinned
-25.12.5 SDK/cache as the Poll trial. Neither package is a release artifact.
+Export a numeric `SOURCE_DATE_EPOCH` from the source checkout before
+building. The staged directory has no Git metadata. The recorded builds
+used epoch `1765584000`, app revision 1620, runtime revision 3, and the
+pinned 25.12.5 x86 and ARM SDKs. The noarch app was byte-identical.
 
-Mount the app and runtime APKs, pinned local r2 baseline, `guest-smoke.sh`,
-`SHA256SUMS` and the [signed x86 resolver feed fixture](../../../ucode-rpcd-pidns/native-resolver-deadline.md)
-read-only under `/mnt/fixture`. After a fresh networkless 25.12.5 Q35 guest
-has booted, run `sh guest-smoke.sh --disposable-qemu` from that mount.
+Mount the app and the guest architecture's runtime APK, baseline APK,
+`guest-smoke.sh`, `SHA256SUMS` and the [signed resolver feed fixture](../../../ucode-rpcd-pidns/native-resolver-deadline.md)
+read-only under `/mnt/fixture`. Q35 uses the pinned local r2 APK. ARM virt
+uses the published r1 APK and the signed aarch64_generic base feed.
+After a fresh networkless 25.12.5 guest has booted, run
+`sh guest-smoke.sh --disposable-qemu` from that mount.
 
 The one-vCPU 96 and 128 MiB guests exercised stock-only Rules and loopback
-PTR, native Rules, the stock PTR fallback with the runtime installed,
-two-slot contention, recovery and the native resolver via the signed
-optional module. Stock and native PTR resolved IPv4 and IPv6 localhost.
-The original ACL, app, configuration and APK world matched after downgrade.
-Both guests exited zero and powered down.
+PTR, scoped request denial, native Rules, the stock PTR fallback with the
+runtime installed, two-slot contention, recovery, and native PTR with
+the signed optional module. A first PTR call with the runtime and without
+the module created the peer pool. Both stock and native PTR resolved
+IPv4 and IPv6 localhost. The native path rejected an oversized request.
+The one-vCPU 256 MiB TCG ARM virt guest passed the same checks. All guests
+restored the original ACL, app, configuration and APK world and powered down.
 
 This covers completed requests and admission under contention. Active peer
 replacement, an installed browser check and mixed-workload resource
@@ -45,9 +51,12 @@ measurement remain separate gates.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| x86 noarch app APK | `53e648ed938a9be3b5be801bedba11302109d17383b69212cbc0335224dc1d6c` |
+| Noarch app APK for both SDKs | `43ebbe51e8afb8f632301a2b59e562fa5829a88a4d6cb8e2383bf054512c8e08` |
 | x86 runtime APK | `c2767aeda18dfcbe10399b0011908a9e1bb82f9baa69010b4b5556b44ea7ca50` |
-| 96 MiB fixture image | `9d8e4e2b202729f3036178cc133bcc2b6fac9f1f76c17daa0a4fba7d8f1496d1` |
-| 96 MiB serial | `b76c46eaeb4b1f5d84fda0eaedb5dd911e3c54a98bd69aa1950709faee73cf93` |
-| 128 MiB fixture image | `5b2f985b640996f1f9246bb952ebdeb0d7ca1f753c9cde864b0b31619bbbe6df` |
-| 128 MiB serial | `f665827b352388d8656c3b1bd560783597340ed7b218e2df67d0c0773bbb1edd` |
+| 96 MiB fixture image | `23b7c7c99d3868ee98fa83623895aef12807198233db71a9e306c18a56b908c8` |
+| 96 MiB serial | `c745edc56e2ad46a14fe0103d7208c7c91afd4900b1c130fe66cb78345310366` |
+| 128 MiB fixture image | `c230c5e8c9776572189f6fee617274effdb65c630da905631bd50dd3122844a7` |
+| 128 MiB serial | `9718ed0a8c0cd6fb4ca5a937a21361c580f3cfc408fb1528a2691299e535860f` |
+| ARM runtime APK | `60b9a2a25ba7b6dd90288d0fe0651a111d6a2f9aa5e2a5a91d5a08918503d502` |
+| ARM fixture image | `1793caaaeffa224fc1e66bc133af43a07135fd05c4dd00043c3774a2666fcb50` |
+| ARM serial | `bdd7f2b7933142cec600043eb89c8da5ee3a322efe95d701b5c9cfe1a96065a4` |

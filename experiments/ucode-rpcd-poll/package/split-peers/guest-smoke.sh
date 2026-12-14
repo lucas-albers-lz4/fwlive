@@ -4,8 +4,15 @@
 set -eu
 [ "$#" = 1 ] && [ "$1" = --disposable-qemu ] || exit 2
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /mnt/fixture ] || exit 2
-[ "$(uname -m)" = x86_64 ]
-[ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
+board=$(cat /tmp/sysinfo/board_name)
+case "$(uname -m):$board" in
+	x86_64:qemu-standard-pc-q35-ich9-2009) baseline=luci-app-fwlive-0.1.61-r2.apk ;;
+	aarch64:qemu-qemu-virtual-machine)
+		grep -qx "DISTRIB_TARGET='armsr/armv8'" /etc/openwrt_release
+		baseline=luci-app-fwlive-0.1.61-r1.apk
+		;;
+	*) exit 2 ;;
+esac
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
 awk '$5 == "/mnt/fixture" && $6 ~ /(^|,)ro(,|$)/ { n++ } END { exit n != 1 }' /proc/self/mountinfo
 for interface in /sys/class/net/*; do
@@ -26,11 +33,17 @@ fi
 package() { apk --no-network --repositories-file /dev/null "$@"; }
 add() { package add --allow-untrusted --force-reinstall "/mnt/fixture/$1"; }
 signatures() { ubus -v list fwlive 2>/dev/null | sed -n '/^[[:space:]]/p'; }
-add luci-app-fwlive-0.1.61-r2.apk
-original_signatures=$(signatures)
+add "$baseline"
+for attempt in 1 2 3 4 5; do
+	original_signatures=$(signatures)
+	[ "$(printf '%s\n' "$original_signatures" | wc -l)" = 6 ] && break
+	sleep "$attempt"
+done
 [ "$(printf '%s\n' "$original_signatures" | wc -l)" = 6 ]
 sha256sum "$acl" /etc/config/firewall /etc/config/network /etc/apk/world /usr/libexec/rpcd/fwlive > "$work/original"
 cp -p /etc/config/rpcd "$work/rpcd"
+pending=$(uci changes rpcd)
+[ -z "$pending" ]
 
 password=$(cat /proc/sys/kernel/random/uuid)
 hash=$(uhttpd -m "$password")
@@ -71,7 +84,9 @@ assert_resolve() {
 		import { stdin } from "fs";
 		const r = json(stdin), result = r?.result?.[1];
 		assert(r?.result?.[0] === 0 && type(result?.names) === "object", sprintf("%J", r));
-		if (ARGV[0] === "busy")
+		if (ARGV[0] === "bounded")
+			assert(result?.error === "invalid_input", sprintf("%J", r));
+		else if (ARGV[0] === "busy")
 			assert(result?.error === "resolve_unavailable", sprintf("%J", r));
 		else
 			assert(!exists(result, "error"), sprintf("%J", r));
@@ -80,14 +95,18 @@ assert_resolve() {
 				assert(match(result.names[address], /^localhost([.]lan)?$/), sprintf("%J", r));
 	' "$2"
 }
-response=$(request 00000000000000000000000000000000 fwlive rules '{}')
-printf '%s' "$response" | ucode -S -e '
-	import { stdin } from "fs";
-	assert(json(stdin)?.error?.code === -32002);
-'
-
+assert_denied() {
+	for method in rules resolve; do
+		response=$(request 00000000000000000000000000000000 fwlive "$method" '{}') || return 1
+		printf '%s' "$response" | ucode -S -e '
+			import { stdin } from "fs";
+			assert(json(stdin)?.error?.code === -32002);
+		' || return 1
+	done
+}
 add luci-app-fwlive-0.1.61-r1620.apk
 login
+assert_denied
 assert_rules
 assert_resolve '{"addresses":["127.0.0.1","::1"]}' lookup
 [ ! -e "$pool" ]
@@ -95,6 +114,10 @@ echo 'PASS app-only package retained stock Rules and PTR without starting the pe
 
 add fwlive-poll-runtime-1-r3.apk
 login
+assert_denied
+awk -v path="$acl" '$2 == path' "$work/original" | sha256sum -c -
+assert_resolve '{"addresses":["127.0.0.1","::1"]}' lookup
+[ -d "$pool" ]
 assert_rules
 [ -d "$pool" ]
 [ ! -e "$poll_pool" ]
@@ -118,17 +141,25 @@ package verify /mnt/fixture/base-feed/packages.adb
 package -X /mnt/fixture/base-feed/packages.adb add 'ucode-mod-resolv=2026.07.09~b885dd0f-r5'
 ucode -S -e 'require("resolv");'
 login
-rm "$pool/slot-one" "$pool/slot-two"
-rmdir "$pool"
 assert_resolve '{"addresses":["127.0.0.1","::1"]}' lookup
-[ -d "$pool" ]
+padding=$(printf '%17000s' '')
+assert_resolve "{\"addresses\":[\"127.0.0.1\"],\"padding\":\"$padding\"}" bounded
 echo 'PASS signed resolver module enabled the native PTR reader on the installed package'
 
-add luci-app-fwlive-0.1.61-r2.apk
+add "$baseline"
 if package info -e fwlive-poll-runtime; then package del fwlive-poll-runtime; fi
 package del ucode-mod-resolv
 cp -p "$work/rpcd" /etc/config/rpcd
-/etc/init.d/rpcd restart
+wait_owner() {
+	/etc/init.d/rpcd restart
+	for attempt in 1 2 3 4 5; do
+		if [ "$(signatures)" = "$original_signatures" ]; then return 0; fi
+		sleep "$attempt"
+	done
+	return 1
+}
+wait_owner
+cmp "$work/rpcd" /etc/config/rpcd
 sha256sum -c "$work/original"
 rm -r "$work"
-echo 'PASS restored pinned local r2, ACL, configuration and package world'
+echo 'PASS restored baseline app, ACL, configuration and package world'
