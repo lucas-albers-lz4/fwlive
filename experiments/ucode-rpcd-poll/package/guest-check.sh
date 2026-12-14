@@ -19,6 +19,7 @@ candidate=$(readlink -f "$3")
 case "${candidate##*/}" in
 	luci-app-fwlive-0.1.61-r1502.apk) release=1502 ;;
 	luci-app-fwlive-0.1.61-r1503.apk) release=1503 ;;
+	luci-app-fwlive-0.1.61-r1504.apk) release=1504 ;;
 	*) exit 2 ;;
 esac
 [ -f owner-lifecycle.sh ] && [ ! -L owner-lifecycle.sh ] || exit 2
@@ -26,7 +27,8 @@ esac
 package=luci-app-fwlive
 target=/usr/libexec/rpcd/fwlive
 owner=/usr/libexec/fwlive-poll-lab
-readonly package target owner
+view=/www/luci-static/resources/view/status/fwlive.js
+readonly package target owner view
 [ -f "$target" ] && [ ! -L "$target" ] || exit 1
 [ ! -e "$owner" ] && [ ! -L "$owner" ] || exit 1
 for config in firewall rpcd system; do
@@ -64,6 +66,7 @@ before_signatures=$(signatures)
 before_status=$(ubus -t 1 call fwlive logging_status)
 before_configuration=$(configuration)
 before_exec=$(sha256sum "$target")
+before_view=$(sha256sum "$view")
 umask 077
 work=$(mktemp -d /tmp/fw1502-package.XXXXXX)
 candidate_attempted=0
@@ -71,7 +74,7 @@ baseline_restored=0
 
 admission_slots_idle() {
 	local slot
-	for slot in "$owner/slot-one" "$owner/slot-two"; do
+	for slot in "$owner/slot-one" "$owner/slot-two" "$owner/peers/slot-one" "$owner/peers/slot-two"; do
 		if [ ! -e "$slot" ] && [ ! -L "$slot" ]; then continue; fi
 		[ -f "$slot" ] && [ ! -L "$slot" ] || return 1
 		( exec 9<"$slot"; flock -n -x 9 ) || return 1
@@ -80,21 +83,24 @@ admission_slots_idle() {
 restore_baseline() {
 	local attempt
 	# Drain owners before replacing any package-owned admission inodes.
-	if [ "$release" -eq 1503 ]; then
+	if [ "$release" -ge 1503 ]; then
 		if pidof rpcd >/dev/null; then /etc/init.d/rpcd stop || return 1; fi
-		[ -z "$(pidof rpcd || :)" ] || return 1
 		# shellcheck disable=SC2034 # Count bounded retries.
 		for attempt in 1 2 3 4 5 6 7 8 9 10; do
-			if admission_slots_idle; then break; fi
+			if [ -z "$(pidof rpcd || :)" ] && admission_slots_idle; then break; fi
 			ucode -e 'sleep(100)' || return 1
 		done
-		admission_slots_idle || return 1
+		if [ -n "$(pidof rpcd || :)" ] || ! admission_slots_idle; then
+			echo 'Failed to drain rpcd and its installed slots before downgrade' >&2
+			return 1
+		fi
 	fi
 	apk --no-network --repositories-file /dev/null add --allow-untrusted --force-reinstall "$baseline" || return 1
 	/etc/init.d/rpcd restart || return 1
 	wait_owner || return 1
 	installed 2 || return 1
 	[ "$(sha256sum "$target")" = "$before_exec" ] || return 1
+	[ "$(sha256sum "$view")" = "$before_view" ] || return 1
 	[ "$(configuration)" = "$before_configuration" ] || return 1
 	[ ! -e "$owner" ] && [ ! -L "$owner" ] || return 1
 	baseline_restored=1
@@ -104,7 +110,10 @@ cleanup() {
 	trap - EXIT
 	trap '' HUP INT TERM
 	if [ "$candidate_attempted" = 1 ] && [ "$baseline_restored" = 0 ]; then
-		restore_baseline || result=1
+		if ! restore_baseline; then
+			echo 'Fixture cleanup could not restore the original APK' >&2
+			result=1
+		fi
 	fi
 	rm -f "$work/lifecycle.sh"
 	rmdir "$work" || result=1
@@ -157,7 +166,7 @@ awk '
 	END { if (owner != 1 || collector != 1 || mount_check != 1) exit 1 }
 ' owner-lifecycle.sh >"$work/lifecycle.sh"
 sh "$work/lifecycle.sh" --disposable-qemu
-if [ "$release" -eq 1503 ]; then
+if [ "$release" -ge 1503 ]; then
 	# All package-owned admission data stays under the private owner directory.
 	ucode -S -e '''
 		import { lstat } from "fs";
@@ -167,6 +176,9 @@ if [ "$release" -eq 1503 ]; then
 		}
 	'''
 	sh admission-check.sh --disposable-qemu packaged-dedicated
+fi
+if [ "$release" -eq 1504 ]; then
+	sh integrated-reads.sh --disposable-qemu /mnt/fixture/feed /mnt/fixture/read-sink
 fi
 restore_baseline
 echo 'PASS downgraded APK restored the original executable, signatures, state and ACL'

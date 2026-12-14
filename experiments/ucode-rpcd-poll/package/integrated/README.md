@@ -1,0 +1,76 @@
+# Integrated read-side lab APK
+
+The private `luci-app-fwlive-0.1.61-r1504.apk` targets OpenWrt 25.12.5
+x86/64. Its single installed rpcd executable retains the six existing
+method names and stock grants. The existing serialized poll collector and
+its two slots are staged from the r1503 lab recipe. A separate two-slot
+pool serves the installed Rules and PTR readers. The outer guard covers
+all three read owners, and the two peer readers retain their PID namespace
+supervision and existing caps.
+
+Everything under `/usr/libexec/fwlive-poll-lab` is private to root. The
+installed Rules reader has a five-second budget and a 64 KiB reply cap.
+The PTR reader has a three-second budget and a 16 KiB reply cap. The
+installed Rules method propagates a full reader deadline without a
+payload. Its staged LuCI declaration alone uses `reject: true`, so the
+existing view retains the prior snapshot on that ubus error. Completed
+ordinary or UCI partial replies retain their existing typed body.
+
+The candidate carries the same eight APK dependencies as r1503. Native
+PTR is optional on this target. A normal authorized request returns
+`no_resolver` when the module is absent. The lab enables it using the
+signed stock index and `ucode-mod-resolv-2026.07.09~b885dd0f-r5` from the
+[pinned resolver fixture](../../../ucode-rpcd-pidns/native-resolver-deadline.md).
+The DNS and nft test switches live in the root-only package directory and
+are used only by the networkless harness.
+
+## Build and verify
+
+The regular [private APK recipe](../README.md) builds r1503 by default.
+Add `--integrated-reads` as its final argument to build r1504 with the
+same pinned SDK and local feeds/download cache. The SDK container has no
+network connection and the artifact remains unsigned and local. The
+r1504 stage uses the same worker sources and fixed deadlines as the
+[shared admission build](../../../ucode-rpcd-pidns/shared-admission/README.md)
+with package-owned paths.
+
+On a disposable networkless OpenWrt Q35 guest with stock r2 installed,
+extract the regular poll fixture in `/tmp/fw1502`. Place the r1504
+integrated `guest-check.sh` there as `integrated-reads.sh`. Present the
+baseline and candidate APKs, the signed optional module feed, and the
+existing `fixture` DNS receiver as `read-sink` on a read-only fixture
+volume. Begin with the optional resolver module absent. Run the regular
+package `guest-check.sh --disposable-qemu BASELINE_APK CANDIDATE_APK` from
+`/tmp/fw1502`. It calls `integrated-reads.sh` during the installed r1504
+phase, then checks the downgrade and restored files and configuration.
+
+## Observed package and guest result
+
+The unsigned APK tested had SHA-256
+`a1053e345546c4de09a647434a0c3dc8eb2a860495598ff0b9aaf5c363ccada8`.
+It was 116,872 bytes compressed and 452,266 bytes installed. The r1503
+baseline measured 108,658 and 411,093 bytes respectively. Both APKs list
+`libc`, `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`,
+`ucode-mod-ubus`, and `ucode-mod-uci` as hard dependencies. The optional
+signed-feed PTR module APK was 8,360 bytes.
+
+The one-CPU, 128 MiB Q35 run upgraded from stock r2 and exercised all
+five installed poll/WAN roles. It passed authorized poll source failure,
+owner cleanup, and separate poll admission and recovery. The integrated
+Rules and PTR checks passed stock HTTP denial for a log-only role,
+completed UCI partial results, typed `no_resolver` before module install,
+and IPv4/IPv6 loopback PTR after the signed module install. Full Rules
+expiry produced wire status 5 at 501 centiseconds. The installed Rules
+view declaration selected rejection, which the separate private LuCI
+status fixture verified against the actual status-5 response. With Rules and PTR held in
+their private fixtures, stock rpcd stop cleared both chains, both PID
+namespaces, and the package slots in 5 centiseconds. Fresh HTTP login
+recovered the two ordinary replies. The fixture removed the optional
+module, downgraded to r2, and verified the original rpcd executable, LuCI
+view, six signatures, WAN status, ACL and configuration hashes. The guest
+powered down after fixture exit zero.
+
+The unresolved production gates include upgrades between two packages with
+live admission pools, frontend handling of a typed admission miss, and
+resource sizing on other devices. This package and its fixture are private
+lab artifacts.

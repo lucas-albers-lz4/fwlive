@@ -3,10 +3,14 @@
 # Build the unsigned lab APK in a disposable, network-disabled SDK container.
 set -eu
 
-[ "$#" -eq 4 ] && [ "$1" = --disposable-qemu ] || {
-	printf '%s\n' 'usage: build.sh --disposable-qemu NEW_OUTPUT_DIR FEED_CACHE SDK_CACHE_VOLUME' >&2
-	exit 2
-}
+case "$#:${1:-}:${5:-}" in
+	4:--disposable-qemu:) lab_release=1503 ;;
+	5:--disposable-qemu:--integrated-reads) lab_release=1504 ;;
+	*)
+		printf '%s\n' 'usage: build.sh --disposable-qemu NEW_OUTPUT_DIR FEED_CACHE SDK_CACHE_VOLUME [--integrated-reads]' >&2
+		exit 2
+		;;
+esac
 repo=$(realpath "$(dirname "$0")/../../..")
 out=$(realpath -m "$2")
 cache=$(realpath "$3")
@@ -23,7 +27,7 @@ docker run --rm --pull never --network none \
 	--mount "type=bind,src=$cache,dst=/feed-cache,readonly" \
 	--mount "type=bind,src=$out,dst=/out" \
 	--mount "type=volume,src=$volume,dst=/cached,readonly" \
-	-e SOURCE_DATE_EPOCH="$source_date_epoch" "$image" sh -ec '
+	-e SOURCE_DATE_EPOCH="$source_date_epoch" -e FWLIVE_LAB_APK_RELEASE="$lab_release" "$image" sh -ec '
 	cd /builder
 	test -f /cached/.config
 	# Use only the warmed dependencies, never the old fwlive package, feed
@@ -46,14 +50,19 @@ docker run --rm --pull never --network none \
 	printf "%s\n" "# CONFIG_SIGNED_PACKAGES is not set" >> .config
 	/source/experiments/ucode-rpcd-poll/package/stage.sh \
 		--disposable-qemu /source /builder/package/luci-app-fwlive
+	if [ "$FWLIVE_LAB_APK_RELEASE" = 1504 ]; then
+		/source/experiments/ucode-rpcd-poll/package/integrated/stage.sh \
+			--disposable-qemu /source /builder/package/luci-app-fwlive
+	fi
 	make defconfig
 	grep -qx "# CONFIG_SIGNED_PACKAGES is not set" .config
 	make package/luci-app-fwlive/compile V=s
-	set -- $(find bin -type f -name luci-app-fwlive-0.1.61-r1503.apk)
+	apk_name="luci-app-fwlive-0.1.61-r$FWLIVE_LAB_APK_RELEASE.apk"
+	set -- $(find bin -type f -name "$apk_name")
 	[ "$#" -eq 1 ] && [ -f "$1" ]
 	apk="$PWD/staging_dir/host/bin/apk"
 	"$apk" adbdump "$1" > /out/package.adb.txt
 	grep -Eq "^[[:space:]]+arch: x86_64([[:space:]]|$)" /out/package.adb.txt
-	install -m 0600 "$1" /out/luci-app-fwlive-0.1.61-r1503.apk
-	(cd /out && sha256sum luci-app-fwlive-0.1.61-r1503.apk > SHA256SUMS)
+	install -m 0600 "$1" "/out/$apk_name"
+	(cd /out && sha256sum "$apk_name" > SHA256SUMS)
 '
