@@ -3,9 +3,13 @@
 # Private fixture and stock ACL comparison. Disposable Q35 guest only.
 set -eu
 applied=0
+concurrent=0
+writers=0
 case "$#:${1:-}:${2:-}" in
 	1:--disposable-qemu:) ;;
 	2:--disposable-qemu:--applied) applied=1 ;;
+	2:--disposable-qemu:--concurrent) applied=1; concurrent=1 ;;
+	2:--disposable-qemu:--writers) applied=1; writers=1 ;;
 	*) exit 2 ;;
 esac
 [ "$(id -u)" = 0 ] && [ "$PWD" = /tmp/fw1505-rpc ] || exit 2
@@ -88,12 +92,19 @@ mounted=0
 rpcd_changed=0
 ns_worker=''
 ns_start=''
+http_client=''
+http_second=''
 nft_baseline=0
 cleanup() {
 	result=$?
 	trap - EXIT
 	trap '' HUP INT TERM
 	failed=0
+	if [ -n "$http_client" ] || [ -n "$http_second" ]; then
+		[ -z "$fixture" ] || : >"$fixture/applied.resume"
+		if [ -n "$http_client" ]; then wait "$http_client" 2>/dev/null || :; http_client=''; fi
+		if [ -n "$http_second" ]; then wait "$http_second" 2>/dev/null || :; http_second=''; fi
+	fi
 	if [ -n "$ns_worker" ]; then
 		if [ -n "$ns_start" ] &&
 			[ "$(readlink "/proc/$ns_worker/exe" 2>/dev/null || :)" = /tmp/fw1505-rpc/applied-reader ] &&
@@ -224,6 +235,7 @@ awk '
 ' "$owner/original" >"$owner/delegate"
 fixture_mode=ok
 if [ "$applied" = 1 ]; then fixture_mode=applied; fi
+if [ "$writers" = 1 ]; then fixture_mode=multi; fi
 cat >"$owner/wrapper" <<EOF_WRAPPER
 #!/bin/sh
 case "\${1:-}:\${2:-}" in
@@ -262,6 +274,10 @@ login() {
 	fetch
 }
 call() { prepare_request "$1" fwlive "$2" '{}'; fetch; }
+call_file() {
+	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","%s",{}]}' "$1" "$2" >"$3"
+	uclient-fetch -T "$fetch_timeout" -q -O - --header='Content-Type: application/json' --post-file="$3" http://127.0.0.1/ubus
+}
 private_mask() { /sbin/uci -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" -q get 'firewall.@zone[1].log'; }
 reader_login=$(login reader)
 writer_login=$(login writer)
@@ -303,7 +319,114 @@ assert_write() {
 		assert(r?.result?.[0] === 0 && d?.ok === true && d?.changed === true && d?.wan_zone === "@zone[1]");
 	'
 }
-assert_write enable_wan_logging
+if [ "$writers" = 1 ]; then
+	# The first writer waits at the applied callback, after its commit and
+	# lock release. The second writer uses a distinct HTTP request and reply.
+	: >"$fixture/applied.hold-next"
+	call_file "$writer_sid" enable_wan_logging "$work/writer-one.request" >"$work/writer-one.reply" &
+	http_client=$!
+	paused=0
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		if [ -f "$fixture/applied.in-validation" ]; then paused=1; break; fi
+		kill -0 "$http_client" 2>/dev/null || break
+		sleep 1
+	done
+	[ "$paused" = 1 ] || exit 1
+	[ "$(private_mask)" = 3 ] && [ "$(cat "$fixture/generation")" = 1 ] && [ -s "$fixture/baseline" ] || exit 1
+	( flock -n -x 7 ) 7<"$fixture/lock"
+	call_file "$writer_sid" disable_wan_logging "$work/writer-two.request" >"$work/writer-two.reply" &
+	http_second=$!
+	queued=0
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		count=0
+		for slot in "$fixture"/apply.??????; do
+			[ -d "$slot" ] && [ ! -L "$slot" ] || continue
+			count=$((count + 1))
+		done
+		if [ "$count" = 2 ] && [ "$(private_mask)" = 2 ] && [ "$(cat "$fixture/generation")" = 2 ]; then queued=1; break; fi
+		kill -0 "$http_second" 2>/dev/null || break
+		sleep 1
+	done
+	[ "$queued" = 1 ] && [ -s "$fixture/baseline" ] || exit 1
+	: >"$fixture/applied.resume"
+	first_rc=0; wait "$http_client" || first_rc=$?; http_client=''
+	second_rc=0; wait "$http_second" || second_rc=$?; http_second=''
+	[ "$first_rc" = 0 ] && [ "$second_rc" = 0 ] || exit 1
+	ucode -S -e '
+		import { readfile } from "fs";
+		const first = json(readfile(ARGV[0])); const second = json(readfile(ARGV[1]));
+		assert(first?.result?.[0] === 0 && first.result[1]?.ok === false && first.result[1]?.changed === false && first.result[1]?.error === "firewall_reload_failed");
+		assert(second?.result?.[0] === 0 && second.result[1]?.ok === true && second.result[1]?.changed === true && second.result[1]?.wan_zone === "@zone[1]");
+	' "$work/writer-one.reply" "$work/writer-two.reply"
+	[ "$(private_mask)" = 2 ] && [ "$(cat "$fixture/generation")" = 2 ] && [ ! -e "$fixture/baseline" ] || exit 1
+	[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ] || exit 1
+	grep -F 'tcp dport 65000' "$fixture/applied.lan" | grep -Fq 'comment "!fw4: fwlive_applied_canary"'
+	[ "$(grep -Fc 'log prefix "reject wan forward: "' "$fixture/applied.wan" || :)" = 0 ] || exit 1
+	grep -Fxq 'fail:apply:enable:mask=2:log=1' "$fixture/applied.events"
+	grep -Fxq 'ok:apply:disable:mask=2:log=0' "$fixture/applied.events"
+	for slot in "$fixture"/apply.??????; do [ ! -e "$slot" ] && [ ! -L "$slot" ] || exit 1; done
+	echo 'PASS two HTTP writers received distinct replies; later Disable owned applied off state'
+	assert_write enable_wan_logging
+	[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 3 ] || exit 1
+	ucode -S -- ./installed-fixture.uc "$fixture" restore multi >"$work/restore"
+	[ ! -s "$work/restore" ] && [ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 4 ] || exit 1
+	[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ] || exit 1
+	grep -Fxq 'ok:apply:restore:mask=2:log=0' "$fixture/applied.events"
+	cat "$fixture/applied.events" "$fixture/applied.evidence"
+	: >"$fixture/applied.stop"
+	ns_status=0; wait "$ns_worker" || ns_status=$?; ns_worker=''
+	[ "$ns_status" = 0 ] || exit 1
+	echo 'PASS two-writer recovery and private applied restore'
+	exit 0
+fi
+if [ "$concurrent" = 1 ]; then
+	# Pause one authorized HTTP Enable at its unlocked applied check.
+	: >"$fixture/applied.hold-next"
+	call "$writer_sid" enable_wan_logging >"$work/concurrent.reply" &
+	http_client=$!
+	paused=0
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		if [ -f "$fixture/applied.in-validation" ]; then paused=1; break; fi
+		kill -0 "$http_client" 2>/dev/null || break
+		sleep 1
+	done
+	[ "$paused" = 1 ] || exit 1
+	[ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 1 ] || exit 1
+	# The reload callback must not hold the writer lock.
+	( flock -n -x 7 ) 7<"$fixture/lock"
+	cp "$fixture/config/firewall" "$work/committed.before"
+	cp "$fixture/baseline" "$work/baseline.before"
+	cp "$fixture/generation" "$work/generation.before"
+	/sbin/uci -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" set 'firewall.@zone[0].input=REJECT'
+	[ -s "$fixture/delta/firewall" ] || exit 1
+	cp "$fixture/delta/firewall" "$work/pending.before"
+	/sbin/uci -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" changes firewall >"$work/changes.before"
+	[ -s "$work/changes.before" ] || exit 1
+	: >"$fixture/applied.resume"
+	http_status=0
+	wait "$http_client" || http_status=$?
+	http_client=''
+	[ "$http_status" = 0 ] || exit 1
+	ucode -S -e '
+		import { readfile } from "fs"; const r = json(readfile(ARGV[0])); const d = r?.result?.[1];
+		assert(r?.result?.[0] === 0 && d?.ok === true && d?.changed === true && d?.wan_zone === "@zone[1]");
+	' "$work/concurrent.reply"
+	cmp "$work/committed.before" "$fixture/config/firewall"
+	cmp "$work/baseline.before" "$fixture/baseline"
+	cmp "$work/generation.before" "$fixture/generation"
+	cmp "$work/pending.before" "$fixture/delta/firewall"
+	/sbin/uci -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" changes firewall >"$work/changes.after"
+	cmp "$work/changes.before" "$work/changes.after"
+	[ ! -s "$fixture/writer/firewall" ] || exit 1
+	grep -F 'tcp dport 65000' "$fixture/applied.lan" | grep -Fq 'comment "!fw4: fwlive_applied_canary"'
+	[ "$(grep -Fc 'log prefix "reject wan forward: "' "$fixture/applied.wan")" = 1 ] || exit 1
+	grep -Fxq 'ok:apply:enable:mask=3:log=1' "$fixture/applied.events"
+	/sbin/uci -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" revert 'firewall.@zone[0].input'
+	[ ! -s "$fixture/delta/firewall" ] || exit 1
+	echo 'PASS authorized Enable applied while private operator delta and generation were preserved'
+else
+	assert_write enable_wan_logging
+fi
 [ "$(private_mask)" = 3 ] && [ -s "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 1 ] || exit 1
 assert_write disable_wan_logging
 [ "$(private_mask)" = 2 ] && [ ! -e "$fixture/baseline" ] && [ "$(cat "$fixture/generation")" = 2 ] || exit 1

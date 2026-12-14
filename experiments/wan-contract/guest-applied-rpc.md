@@ -50,9 +50,9 @@ checks the original executable, six signatures, native status, live config and
 ACL hashes, real WAN marker state and the initial-namespace stateless nft
 ruleset. This is structural applied-rule evidence in the private namespace;
 it is not packet-delivery proof, a real service reload against the guest's
-firewall, actual prerm execution, or package upgrade/uninstall evidence. The
-callback is single-flight and has no proven concurrent-writer or crash-replay
-contract. A post-check change can invalidate the observed state; the checked
+firewall, actual prerm execution, or package upgrade/uninstall evidence. The original applied callback uses a single request and response file; source
+inspection limits its contract to one request at a time. The separate
+per-request variant below has no general crash-replay contract. A post-check change can invalidate the observed state; the checked
 rule and namespace are not a general verification of all firewall behavior.
 
 A separate future package-hook test should pin the installed package and
@@ -89,3 +89,35 @@ atomic rename. The SDK compiler selection refuses an ambiguous match. The
 ordinary HTTP timeout remains five seconds; the applied-mode timeout is 20
 seconds. The retested fixture archive SHA-256 was
 `0d5264053be8132ea0badfc584f5605f9e766b83849f9f23267d8ac348fbb4f9`.
+
+
+## Scoped overlap checks
+
+Two additional modes use the same private guest and stock HTTP authorization
+checks. `--concurrent` pauses an authorized Enable after its commit and lock
+release, stages an unrelated LAN option in the private UCI delta, and resumes
+the applied check. It compares the committed config, baseline, generation and
+pending delta byte for byte, verifies the actual private nft canary and WAN
+log rule, and removes only its own staged change before the ordinary cleanup.
+The test independently acquires the fixture lock at the pause; it does not
+measure lock wait or hold duration.
+
+`--writers` selects a fixture-only callback variant whose request and reply
+files live in separate private directories. With the first authorized Enable
+paused in its applied callback, a second authorized Disable commits a later
+generation and queues its own callback. The worker rejects the earlier Enable
+on a current UCI mask mismatch before inspecting nft. The later Disable
+reports success only after the worker verifies the canary and off-state rule
+count in actual private nft state. A later
+Enable and private restore check recovery. This is one orchestrated ordering,
+not proof for every interleaving, worker crash, timeout, or packet path. The
+variant is lab-only and does not change the installed package or stock ACL.
+
+Fresh networkless 25.12.5 Q35 guests passed `--concurrent`, `--writers`, and
+`--applied`, each exiting zero, restoring the checked stock state, and powering
+down. The common fixture archive SHA-256 was
+`a3fedf4f0e4149a5e893ca76bf742ee908f720af6e0695dfd1d91d851428f767`.
+The respective serial transcript SHA-256 values were
+`872570e80ca2199c3200c1b4142fa720a3068ad01c57dbab59db511c1d8a457a`,
+`b992e2202ac165428172ff317990dfc11d4a0486024baee4b3d63022b90770c2`, and
+`13ed7978b6c29d9f55f0f6f9503e88b90c18246994931f835f003b5766b7231c`.

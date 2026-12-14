@@ -4,7 +4,7 @@
 // Fixture-only candidate, never a shipped RPC handler or package prerm.
 // It cannot write the router firewall: the existing transaction enforces a
 // generated private /tmp fixture and separate config, override and save dirs.
-import { lstat, open, readfile, rename, unlink } from 'fs';
+import { lstat, mkdtemp, open, readfile, rename, rmdir, unlink } from 'fs';
 import { cursor } from 'uci';
 import { inspectFixture } from './direct.uc';
 import { transactFixture } from './lifecycle.uc';
@@ -15,7 +15,7 @@ const dir = ARGV[0], action = ARGV[1], mode = ARGV[2];
 if (length(ARGV) != 3 || type(dir) != 'string' ||
     !match(dir, /^\/tmp\/fw1505\.[a-zA-Z0-9]{8}$/) ||
     index(['enable', 'disable', 'restore'], action) < 0 ||
-    index(['ok', 'fail', 'applied'], mode) < 0)
+    index(['ok', 'fail', 'applied', 'multi'], mode) < 0)
 	fail();
 // Even a root invocation is refused outside the disposable lab guest.
 const board = readfile('/tmp/sysinfo/board_name');
@@ -54,9 +54,13 @@ if (length(lan) != 1 || length(wan) != 1 || lan[0]['.index'] >= wan[0]['.index']
 // Single-flight lab rendezvous with the isolated fw4 worker. The worker
 // publishes success only after checking the applied canary and WAN log rule.
 function checkApplied(apply) {
-	const request = dir + '/apply.request';
-	const temporary = dir + '/apply.request.new';
-	const response = dir + '/apply.response';
+	// The multi-writer lab variant uses a unique private directory for each
+	// request and response; ordinary applied mode keeps its original files.
+	const slot = mode == 'multi' ? mkdtemp(dir + '/apply.XXXXXX') : null;
+	if (mode == 'multi' && !slot) return false;
+	const request = slot ? slot + '/request' : dir + '/apply.request';
+	const temporary = slot ? slot + '/request.new' : dir + '/apply.request.new';
+	const response = slot ? slot + '/response' : dir + '/apply.response';
 	if (lstat(request) || lstat(temporary) || lstat(response)) return false;
 	const kind = apply ? 'apply' : 'verify';
 	const file = open(temporary, 'w', 0600);
@@ -72,6 +76,7 @@ function checkApplied(apply) {
 				return false;
 			const reply = readfile(response, 128);
 			if (!unlink(response)) return false;
+			if (slot && !rmdir(slot)) return false;
 			return reply === 'ok:' + kind + ':' + action + '\n';
 		}
 		sleep(10);
@@ -89,13 +94,13 @@ function reloadFixture() {
 	const wrote = file.write('reload\n') === 7;
 	const closed = file.close();
 	if (!wrote || !closed) return false;
-	if (mode == 'applied') return checkApplied(true);
+	if (mode == 'applied' || mode == 'multi') return checkApplied(true);
 	return mode == 'ok';
 }
 let result = transactFixture(dir, action, reloadFixture);
 // A no-change transaction skips reload, so independently verify the
 // currently applied rule before returning a successful no-op response.
-if (mode == 'applied' && result?.changed === false && !checkApplied(false))
+if ((mode == 'applied' || mode == 'multi') && result?.changed === false && !checkApplied(false))
 	result = { error: 'firewall_reload_failed', rolledBack: false };
 const response = installedReply(action, result, '@zone[1]');
 if (!response) fail();
