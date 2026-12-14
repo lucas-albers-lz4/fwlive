@@ -5,7 +5,7 @@ import { open, lstat, readfile } from 'fs';
 import { transactFixture } from './lifecycle.uc';
 
 const dir = ARGV[0], action = ARGV[1], mode = ARGV[2];
-assert(length(ARGV) == 3 && index(['ok', 'fail', 'hold-ok', 'hold-fail', 'hold-result', 'hold-stage'], mode) >= 0,
+assert(length(ARGV) == 3 && index(['ok', 'fail', 'hold-ok', 'hold-fail', 'hold-result', 'hold-stage', 'interrupted'], mode) >= 0,
        'unexpected arguments');
 
 function pauseStage() {
@@ -17,6 +17,8 @@ function pauseStage() {
 }
 
 function reload() {
+	if (mode == 'interrupted')
+		exit(44);
 	const path = dir + '/reloads';
 	const info = lstat(path);
 	assert(!info || (info.type == 'file' && info.nlink == 1), 'invalid reload fixture');

@@ -81,7 +81,7 @@ reply=$(invoke enable)
 assert_reply "$reply" changed
 [ "$(mask)" = 3 ]
 [ -s /etc/fwlive/wan-log-baseline-v2 ]
-[ ! -e /etc/fwlive/wan-log-reload-intent ]
+[ ! -e /var/run/fwlive/wan-log-reload-intent ]
 verify_rules 1
 echo 'PASS installed paths enabled the native mask and applied the fw4 log rule'
 
@@ -128,7 +128,7 @@ reply=$(invoke restore)
 assert_reply "$reply" changed
 [ "$(mask)" = 002 ]
 [ ! -e /etc/fwlive/wan-log-baseline-v2 ]
-[ ! -e /etc/fwlive/wan-log-reload-intent ]
+[ ! -e /var/run/fwlive/wan-log-reload-intent ]
 [ ! -s /var/run/fwlive/wan-writer/firewall ]
 [ "$(wc -l <"$work/reloads")" -eq 2 ]
 verify_rules 0

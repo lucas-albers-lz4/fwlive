@@ -10,9 +10,9 @@ function begin(uci, state, action, afterStage) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
-	const pendingReload = readReloadIntent(state);
-	const recovery = pendingReload?.generation === readGeneration(state) ? pendingReload : null;
-	const view = inspectUci(uci, recovery);
+	const savedIntent = readReloadIntent(state);
+	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
+	const view = inspectUci(uci, pendingReload);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
@@ -31,14 +31,22 @@ function begin(uci, state, action, afterStage) {
 		return { error: 'baseline_value_mismatch' };
 
 	let reload = changed || (action != 'enable' && baseline !== null);
+	const sameIntent = savedIntent && identity === savedIntent.identity && baseline === savedIntent.baseline;
+	const committedTarget = sameIntent && decimal(previous) == decimal(savedIntent.target);
 	if (pendingReload) {
 		// Publication precedes commit. Either value can be the committed
 		// state at interruption, including after a failed reload rollback.
-		const compatible = identity === pendingReload.identity && baseline === pendingReload.baseline &&
-		                   (decimal(previous) == decimal(pendingReload.previous) || decimal(previous) == decimal(pendingReload.target));
+		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(pendingReload.previous));
 		if (!compatible && action === pendingReload.action)
 			return { error: 'wan_zone_identity_changed' };
 		reload = reload || compatible;
+	} else if (savedIntent) {
+		// A retry can exit after bumping generation and before replacing intent.
+		// Reload the verified target with a fresh plan, without claiming old UCI staging.
+		if (committedTarget)
+			reload = true;
+		else
+			clearReloadIntent(state, savedIntent.generation);
 	}
 
 	// Even a restore retry without a UCI write supersedes older intent.
