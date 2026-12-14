@@ -78,8 +78,8 @@ static bool value_size(struct blob_attr *attr, size_t *bytes)
 
 static bool row_size(struct blob_attr *row, size_t *bytes)
 {
-	struct blob_attr *attr;
-	size_t remaining;
+	struct blob_attr *attr = NULL;
+	size_t remaining = 0;
 	unsigned int seen = 0;
 	*bytes = sizeof("{\n\t\t\t\n\t\t}") - 1;
 	blobmsg_for_each_attr(attr, row, remaining) {
@@ -121,7 +121,7 @@ char *format_log_reply(struct blob_attr *data, unsigned int requested,
 	size_t length = sizeof("{\n\t\"log\": [\n\t\t\n\t]\n}\n") - 1;
 	if (length > json_limit)
 		return NULL;
-	struct blob_attr *row;
+	struct blob_attr *row = NULL;
 	unsigned int rows = 0;
 	blobmsg_for_each_attr(row, array, remaining) {
 		size_t bytes;
