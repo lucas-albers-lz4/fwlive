@@ -1,40 +1,84 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Host fixture only. Each transaction has exclusive use of the writer
-// savedir. The operator savedir represents the normal shared staging area.
-import { lstat, readfile } from 'fs';
+// Each transaction has exclusive use of the writer savedir. The observer
+// loads committed configuration and checks the operator's default savedir.
+import { lstat, mkdir, readfile } from 'fs';
 import { cursor } from 'uci';
 
-export function checkFixture(dir) {
+function privateDirectory(dir, uid, mode) {
+	const info = lstat(dir);
+	assert(info?.type == 'directory' && info.uid === uid && !(info.mode & mode), 'unexpected UCI directory');
+}
+
+function validatePaths(uci) {
+	const config = uci.config, observer = uci.observer, overrides = uci.overrides;
+	const writer = uci.writer, uid = uci.uid, fixture = uci.fixture;
+	for (let dir in [config, observer, overrides])
+		privateDirectory(dir, uid, fixture ? 077 : 022);
+	privateDirectory(writer, uid, 077);
+	// A configured override must go through the existing shell path.
+	assert(!lstat(overrides + '/firewall'), 'unexpected firewall override');
+	// A private cursor can still inherit the CLI delta directory.
+	if (fixture)
+		assert(!lstat('/tmp/.uci/firewall') && !lstat('/var/run/uci/firewall'), 'unexpected default UCI state');
+	const file = lstat(config + '/firewall');
+	assert(file?.type == 'file' && file.nlink == 1 && file.uid === uid && file.size > 0 &&
+	       (!fixture || file.size <= 4096), 'unexpected firewall configuration');
+	for (let dir in [observer, writer]) {
+		const delta = lstat(dir + '/firewall');
+		assert(!delta || (delta.type == 'file' && delta.uid === uid && delta.nlink == 1), 'unexpected delta path');
+	}
+	return file;
+}
+
+export function fixtureUci(dir) {
 	assert(type(dir) == 'string' && match(dir, /^\/tmp\/fw1505\.[a-zA-Z0-9]{8}$/), 'expected generated fixture');
-	for (let suffix in ['', '/config', '/overrides', '/delta', '/writer']) {
-		const info = lstat(dir + suffix);
-		assert(info?.type == 'directory' && !(info.mode & 077), 'expected private directory');
-	}
-	// Some libuci builds keep their default delta path when a savedir is set.
-	assert(!lstat('/tmp/.uci/firewall') && !lstat('/var/run/uci/firewall') &&
-	       !lstat(dir + '/overrides/firewall'), 'unexpected default or override');
-	const config = lstat(dir + '/config/firewall');
-	assert(config?.type == 'file' && config.nlink == 1 && config.size > 0 && config.size <= 4096,
-	       'expected small private firewall fixture');
-	for (let suffix in ['/delta/firewall', '/writer/firewall']) {
-		const info = lstat(dir + suffix);
-		assert(!info || (info.type == 'file' && info.nlink == 1), 'unexpected delta path');
-	}
+	const uid = lstat(dir)?.uid;
+	privateDirectory(dir, uid, 077);
+	const uci = {
+		config: dir + '/config',
+		overrides: dir + '/overrides',
+		observer: dir + '/delta',
+		writer: dir + '/writer',
+		uid,
+		fixture: true
+	};
+	validatePaths(uci);
+	return uci;
 };
 
-function load(dir, savedir) {
-	checkFixture(dir);
-	const ctx = cursor(dir + '/config', dir + savedir, dir + '/overrides');
-	assert(ctx && ctx.load('firewall'), 'cannot load private firewall');
+export function checkFixture(dir) {
+	fixtureUci(dir);
+};
+
+export function installedUci() {
+	const uci = {
+		config: '/etc/config',
+		overrides: '/var/run/uci',
+		observer: '/tmp/.uci',
+		writer: '/var/run/fwlive/wan-writer',
+		uid: 0
+	};
+	privateDirectory('/var/run/fwlive', uci.uid, 022);
+	for (let dir in [uci.observer, uci.overrides, uci.writer])
+		if (!lstat(dir))
+			mkdir(dir, 0700);
+	validatePaths(uci);
+	return uci;
+};
+
+function load(uci, savedir) {
+	validatePaths(uci);
+	const ctx = cursor(uci.config, savedir, uci.overrides);
+	assert(ctx && ctx.load('firewall'), 'cannot load firewall configuration');
 	return ctx;
 }
 
-function pending(dir, ctx) {
+function pending(uci, ctx) {
 	const changes = ctx.changes('firewall');
 	// An unparsed delta must also block the request.
-	return type(changes) != 'object' || length(keys(changes)) || lstat(dir + '/delta/firewall')?.size;
+	return type(changes) != 'object' || length(keys(changes)) || lstat(uci.observer + '/firewall')?.size;
 }
 
 // Match the CLI representation used by the shell's six-line marker.
@@ -109,49 +153,49 @@ export function toggleTarget(previous, enable) {
 	return value == 1 ? '' : '' + (value & ~1);
 };
 
-function configBytes(dir) {
-	const raw = readfile(dir + '/config/firewall', 4097);
-	assert(type(raw) == 'string' && length(raw) > 0 && length(raw) <= 4096 &&
-	       index(raw, chr(0)) < 0, 'unexpected firewall data');
+function configBytes(uci) {
+	const file = validatePaths(uci);
+	const raw = readfile(uci.config + '/firewall', file.size + 1);
+	assert(type(raw) == 'string' && length(raw) === file.size && index(raw, chr(0)) < 0, 'unexpected firewall data');
 	return raw;
 }
 
-function ownedDelta(dir, staged, id, target) {
+function ownedDelta(uci, staged, id, target) {
 	const remove = target === '';
 	const delta = remove ? ['remove', id, 'log'] : ['set', id, 'log', target];
 	const bytes = remove ? sprintf('-firewall.%s.log\n', id) : sprintf("firewall.%s.log='%s'\n", id, target);
 	return sprintf('%J', staged.changes('firewall')) === sprintf('%J', { firewall: [delta] }) &&
-	       readfile(dir + '/writer/firewall', length(bytes) + 1) === bytes;
+	       readfile(uci.writer + '/firewall', length(bytes) + 1) === bytes;
 }
 
 // No cursor escapes this synchronous transaction. Lifecycle callers
 // re-read the fixture under the lock after an unlocked reload.
-export function inspectFixture(dir, recovery) {
-	const observer = load(dir, '/delta');
-	if (pending(dir, observer))
+export function inspectUci(uci, recovery) {
+	const observer = load(uci, uci.observer);
+	if (pending(uci, observer))
 		return { error: 'firewall_changes_pending' };
 	const zone = selectZone(observer);
 	if (!zone)
 		return { error: 'unsupported_fixture' };
-	const original = configBytes(dir);
-	let writer = load(dir, '/writer');
+	const original = configBytes(uci);
+	let writer = load(uci, uci.writer);
 	const initial = writer.changes('firewall');
-	if (lstat(dir + '/writer/firewall')?.size || type(initial) != 'object' || length(keys(initial))) {
+	if (lstat(uci.writer + '/firewall')?.size || type(initial) != 'object' || length(keys(initial))) {
 		// Only the transaction owner supplies an intent from the current
 		// generation while holding the lock.
 		if (!recovery || recovery.identity !== zone.identity || recovery.previous === recovery.target ||
 		    (zone.raw !== recovery.previous && zone.raw !== recovery.target) ||
-		    !ownedDelta(dir, writer, zone.id, recovery.target))
+		    !ownedDelta(uci, writer, zone.id, recovery.target))
 			return { error: 'writer_not_empty' };
-		assert(writer.revert('firewall') && !lstat(dir + '/writer/firewall')?.size, 'discard failed');
-		writer = load(dir, '/writer');
+		assert(writer.revert('firewall') && !lstat(uci.writer + '/firewall')?.size, 'discard failed');
+		writer = load(uci, uci.writer);
 	}
 	if (!matches(writer, zone.identity, zone.raw))
 		return { error: 'wan_zone_identity_changed' };
 	return { previous: zone.raw, identity: zone.identity, binding: zone.binding, id: zone.id, original, writer };
 };
 
-function stage(dir, view, target, afterStage) {
+function stage(uci, view, target, afterStage) {
 	const previous = view.previous, original = view.original, writer = view.writer;
 	assert(type(target) == 'string' && (target === '' || match(target, /^[0-9]{1,10}$/)) &&
 	       (decimal(target) & ~1) == (decimal(previous) & ~1), 'invalid mask transition');
@@ -166,45 +210,50 @@ function stage(dir, view, target, afterStage) {
 
 	// Check the actual saved delta, not the writer's cached view. Never
 	// revert or commit an ambiguous delta, even in the private savedir.
-	const staged = load(dir, '/writer');
-	if (!ownedDelta(dir, staged, id, target))
+	const staged = load(uci, uci.writer);
+	if (!ownedDelta(uci, staged, id, target))
 		return { error: 'unexpected_writer_delta' };
 
-	const fresh = load(dir, '/delta');
+	const fresh = load(uci, uci.observer);
 	let error;
-	if (pending(dir, fresh))
+	if (pending(uci, fresh))
 		error = 'firewall_changes_pending';
-	else if (!matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(dir) !== original)
+	else if (!matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(uci) !== original)
 		error = 'wan_zone_identity_changed';
 	if (error) {
 		// Package-wide revert is confined to our exclusive scratch savedir.
-		assert(staged.revert('firewall') && !lstat(dir + '/writer/firewall')?.size, 'discard failed');
+		assert(staged.revert('firewall') && !lstat(uci.writer + '/firewall')?.size, 'discard failed');
 		return { error };
 	}
 
 	// Libuci cannot make the last check and commit an atomic comparison.
 	assert(staged.commit('firewall'), 'commit failed');
-	const verified = load(dir, '/delta');
-	if (pending(dir, verified) || !matches(verified, view.identity, target) || lstat(dir + '/writer/firewall')?.size)
+	const verified = load(uci, uci.observer);
+	if (pending(uci, verified) || !matches(verified, view.identity, target) || lstat(uci.writer + '/firewall')?.size)
 		return { error: 'commit_unverified' };
 	return { changed: true };
 }
 
 // afterStage is a synchronous test callback. It receives no cursor or path.
 export function toggleFixture(dir, enable, afterStage) {
+	const uci = fixtureUci(dir);
 	assert(type(enable) == 'bool', 'expected boolean toggle');
-	const view = inspectFixture(dir);
+	const view = inspectUci(uci);
 	if (view.error)
 		return view;
-	return stage(dir, view, toggleTarget(view.previous, enable), afterStage);
+	return stage(uci, view, toggleTarget(view.previous, enable), afterStage);
 };
 
 // Restore and rollback need the exact old spelling, including absence.
-export function writeFixture(dir, expected, target, identity, afterStage) {
-	const view = inspectFixture(dir);
+export function writeUci(uci, expected, target, identity, afterStage) {
+	const view = inspectUci(uci);
 	if (view.error)
 		return view;
 	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
-	return stage(dir, view, target, afterStage);
+	return stage(uci, view, target, afterStage);
+};
+
+export function inspectFixture(dir) {
+	return inspectUci(fixtureUci(dir));
 };

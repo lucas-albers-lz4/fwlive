@@ -374,3 +374,34 @@ power down and discard the writable overlay.
 
 Fixture image SHA-256 `fd95683c0f3f59852ed68ba99a947f6208b2d84222704dbdaefcb11cc7368a30`.
 Serial transcript SHA-256 `e78e25e2af73a30159352303153db621211f51c850c8643720b042c07a213fab`.
+
+## Installed UCI and applied firewall state
+
+The installed UCI adapter uses the CLI's default configuration and
+observer savedir. It confines staging to the native writer's own root-owned
+savedir and checks both the native parsed changes and the raw shared delta.
+A configured firewall override still requires the shell path.
+
+A disposable networkless 25.12.5 Q35 guest bind-mounted private config,
+state and delta directories at the installed paths inside its private
+mount namespace. Its separate network namespace started with an empty nft
+ruleset. Real fw4 applied the native Enable and removed the log rule on
+Restore. A shared CLI edit in between blocked Restore without a reload
+or changed bytes. The original `002` mask and the named nft canary were
+verified after recovery. The guest compared the stock config, pending
+changes and stateless rules outside the namespace before powering down.
+
+Use the pinned `applied-reader` and `applied-ns` from the
+[staged APK fixture](current-apk-applied/README.md). Stage them read-only
+alongside `guest-installed-uci.sh`, `guest-installed-uci-worker.sh`,
+`lifecycle.uc`, `direct.uc`, `lock.uc`, `state.uc` and their
+`SHA256SUMS`. From the matching disposable guest console run
+`sh ./guest-installed-uci.sh --disposable-qemu` under `/mnt/fixture`.
+Discard the writable overlay after a clean shutdown.
+
+This exercises the fixed paths and real fw4 inside the isolated guest
+namespace. The package's normal WAN RPC and uninstall paths still need
+qualification with this adapter.
+
+Fixture image SHA-256 `5c87d20a0d241516459d1cecb4888981d67b18153ffbab98ab48a54bd8762f1c`.
+Serial transcript SHA-256 `446103cbeb9a85d1ca45eed0afefe916c9ad37665b6d4e31604be3a43a6c81cc`.
