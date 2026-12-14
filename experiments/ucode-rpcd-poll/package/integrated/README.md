@@ -1,7 +1,7 @@
 # Integrated read-side lab APK
 
 The private `luci-app-fwlive-0.1.61-r1504.apk` targets OpenWrt 25.12.5
-x86/64. Its single installed rpcd executable retains the six existing
+x86/64 or armsr/armv8. Its single installed rpcd executable retains the six existing
 method names and stock grants. The existing serialized poll collector and
 its two slots are staged from the r1503 lab recipe. A separate two-slot
 pool serves the installed Rules and PTR readers. The outer guard covers
@@ -27,8 +27,8 @@ are used only by the networkless harness.
 ## Build and verify
 
 The regular [private APK recipe](../README.md) builds r1503 by default.
-Add `--integrated-reads` as its final argument to build r1504 with the
-same pinned SDK and local feeds/download cache. The SDK container has no
+Add `--integrated-reads` to build r1504 with the pinned SDK and local
+feeds/download cache. The SDK container has no
 network connection and the artifact remains unsigned and local. The
 r1504 stage uses the same worker sources and fixed deadlines as the
 [shared admission build](../../../ucode-rpcd-pidns/shared-admission/README.md)
@@ -45,6 +45,25 @@ prepared module-absent baseline. Run the regular
 package `guest-check.sh --disposable-qemu BASELINE_APK CANDIDATE_APK` from
 `/tmp/fw1502`. It calls `integrated-reads.sh` during the installed r1504
 phase, then checks the downgrade and restored files and configuration.
+
+### ARM64 smoke
+
+Add `--target armsr-armv8` after `--integrated-reads` and select a warm
+25.12.5 armsr/armv8 SDK volume. The build checks the target and APK mode
+in the SDK config and the target architecture in the finished archive.
+Keep the output directories for the two architectures separate.
+
+Boot a fresh disposable `virt` guest with the [25.12.5 ARM64 ext4 EFI
+image](https://downloads.openwrt.org/releases/25.12.5/targets/armsr/armv8/)
+and no network adapter. Mount a read-only fixture volume at `/mnt/fixture`
+with the r1504 ARM64 APK, the noarch r2 APK, `guest-arm64-smoke.sh` and the
+stock [ARM64 base feed](https://downloads.openwrt.org/releases/25.12.5/packages/aarch64_generic/base/)
+`packages.adb` and matching resolver APK under `feed/`. Put the hashes of
+the fixture inputs in `SHA256SUMS`. From that mount run
+`sh guest-arm64-smoke.sh --disposable-qemu`. Power down the guest and
+discard its writable overlay. It uses temporary trusted ubus sessions to
+exercise Poll with and without the separate System Log grant on the local
+HTTP endpoint. The full role matrix and deadline tests use the Q35 fixture.
 
 ## Observed package and guest result
 
