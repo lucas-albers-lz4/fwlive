@@ -3254,3 +3254,10 @@ boundaries, so a quoted nft prefix cannot masquerade as another member. Proof:
 host fixtures exercise quoted prefixes, colliding names, missing targets, map
 caps and view lookup. No new trust boundary or HTML sink was introduced. The full-pass
 gate is not triggered by this delta; independent final-head review remains due.
+
+Private current-package WAN hook experiment: the scoped 25.12.5 disposable Q35
+fixture stages the actual fwlive recipe with a fixed private dispatch after its
+existing lifecycle guards. It preserves stock ACL and uses a private UCI writer
+and stub reload. This is a package-dispatch experiment, not shipped code or
+production firewall proof. Independent final-head review remains required; see
+[lab details](../../experiments/wan-contract/current-apk-lab/README.md).
