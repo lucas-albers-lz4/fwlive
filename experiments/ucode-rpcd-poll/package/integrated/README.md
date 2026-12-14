@@ -1,8 +1,8 @@
 # Integrated read-side lab APK
 
 The private `luci-app-fwlive-0.1.61-r1504.apk` targets OpenWrt 25.12.5
-x86/64 or armsr/armv8. Its single installed rpcd executable retains the six existing
-method names and stock grants. The existing serialized poll collector and
+x86/64 or armsr/armv8. Its single installed rpcd executable retains the six
+existing method names and stock grants. The serialized poll collector and
 its two slots are staged from the r1503 lab recipe. A separate two-slot
 pool serves the installed Rules and PTR readers. The outer guard covers
 all three read owners, and the two peer readers retain their PID namespace
@@ -65,7 +65,28 @@ discard its writable overlay. It uses temporary trusted ubus sessions to
 exercise Poll with and without the separate System Log grant on the local
 HTTP endpoint. The full role matrix and deadline tests use the Q35 fixture.
 
-## Observed package and guest result
+The one-CPU, 256 MiB ARM virt guest passed baseline install, candidate
+upgrade, stock signatures and configuration checks, Rules, and typed PTR
+fallback without the optional module. After verification of the signed
+feed, IPv4 and IPv6 loopback PTR succeeded. The Poll smoke denied an
+app-only session and returned a controlled firewall log row with both
+grants. Downgrade removed the lab reader paths and restored the original
+owner, view, configuration, ACL and signatures. The guest exited zero and
+powered down.
+
+The exact ARM APK was 120,778 bytes compressed and 612,082 bytes installed
+according to the APK metadata. Its eight hard dependencies match x86/64.
+The owner and two peer readers were inspected as AArch64 ELF64. The x86/64
+recipe also rebuilt with matching tested file hashes and dependencies.
+
+| ARM64 evidence | SHA-256 |
+| --- | --- |
+| r1504 APK | `acc2b7ce3fffff495b4245e3b3de5e11a47250be26701b419df49169c392aa5c` |
+| Read-only fixture image | `ae6d431ab33f5b446be93a3d87e73ee9b4eda3527fe72699b5c3e29f2e6956d6` |
+| Guest smoke script | `89f79ac7b257913b6589e28056670c69400aeb24335a6f466c7f754c14b8c1fa` |
+| Guest serial transcript | `7401fa26892262cdd5a107fd4b9a6454ceb9ca18b938becee18c4ef88b6fec64` |
+
+## Observed x86/64 package and guest result
 
 The unsigned APK tested had SHA-256
 `a1053e345546c4de09a647434a0c3dc8eb2a860495598ff0b9aaf5c363ccada8`.
