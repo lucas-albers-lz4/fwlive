@@ -38,6 +38,9 @@ cp -a /feed-cache/dl/. dl/
 for feed in base luci packages; do cp -a "/cached/package/feeds/$feed" package/feeds/; done
 sed -i '/^CONFIG_SIGNED_PACKAGES=/d; /^# CONFIG_SIGNED_PACKAGES is not set$/d' .config
 printf '%s\n' '# CONFIG_SIGNED_PACKAGES is not set' >> .config
+for locale in de ru zh_Hans; do
+	printf 'CONFIG_LUCI_LANG_%s=y\n' "$locale" >> .config
+done
 cp -a /source/openwrt-feed/luci-app-fwlive package/luci-app-fwlive
 cp -a /source/openwrt-feed/fwlive-poll-runtime package/fwlive-poll-runtime
 trial_release() {
