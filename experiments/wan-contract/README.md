@@ -336,13 +336,14 @@ stages a fresh change. Compensation records its own intent before saving.
 
 A networkless 25.12.5 Q35 guest terminated Enable at the saved-delta
 barrier. The first attempt committed nothing. Retry discarded its old
-stage, committed one change and ran one reload callback. A separate lane
-added another option to the private savedir after interruption. Retry
-returned `writer_not_empty` and preserved both the shared committed
-configuration and the private staged bytes. The guest verified unchanged
+stage, committed one change and ran one reload callback. This also
+passed for a valid delta longer than 128 bytes. Separate lanes added an
+option or a trailing blank line to the private savedir after interruption.
+Retry returned `writer_not_empty` and preserved the committed configuration
+and the private staged bytes. The guest verified unchanged
 stock configuration and powered down. This covers an interruption at a
 completed save. Partial libuci writes and public package integration
 remain open.
 
-Fixture image SHA-256 `1b3b6f0e294185ced5d5040bc84b61ff0b789b19aa48a3bf16df6a9c7f3f7e03`.
-Serial transcript SHA-256 `a9b1460c8f5c5295a8df95f2e566dc950cc46c15b9608c032171795385dcd6c6`.
+Fixture image SHA-256 `32de9cfd593a600f025faef4d1c3b0277fcd08246057d251c6c6a5bd7e24d9b2`.
+Serial transcript SHA-256 `b0a21b924d93ac6aa2c422a50d30c76dd9a7c7a7845773fab61620eb8b0390a2`.

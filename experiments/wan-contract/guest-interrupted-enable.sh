@@ -165,8 +165,18 @@ for action in enable disable; do
 	printf 'PASS interrupted %s preserves a pending CLI edit and a later operator mask\n' "$action"
 done
 
-for stage in owned ambiguous; do
+for stage in owned owned-long ambiguous ambiguous-bytes; do
 	reset_fixture
+	if [ "$stage" = owned-long ] || [ "$stage" = ambiguous-bytes ]; then
+		width=144
+		if [ "$stage" = ambiguous-bytes ]; then width=110; fi
+		section=$(printf '%0*d' "$width" 0 | tr '0' 'w')
+		awk -v name="$section" '
+			$0 == "config zone" && ++zones == 2 { printf "config zone \047%s\047\n", name; next }
+			{ print }
+		' "$work/config/firewall" >"$work/config/named"
+		mv "$work/config/named" "$work/config/firewall"
+	fi
 	ucode -S -- ./test-lifecycle.uc "$work" enable hold-stage >"$work/interrupted" &
 	worker=$!
 	attempt=0
@@ -182,23 +192,31 @@ for stage in owned ambiguous; do
 	[ "$(reload_count)" -eq 0 ]
 	stop_worker
 
-	if [ "$stage" = owned ]; then
+	if [ "$stage" = owned ] || [ "$stage" = owned-long ]; then
+		if [ "$stage" = owned-long ]; then
+			[ "$(wc -c <"$work/writer/firewall")" -gt 128 ]
+		fi
 		reply=$(invoke enable ok)
 		assert_changed "$reply" true
 		[ "$(mask)" = 3 ]
 		[ "$(reload_count)" -eq 1 ]
 		[ ! -e "$work/reload-intent" ]
 		assert_clean
-		echo 'PASS retry discarded only its interrupted stage and then committed once'
+		printf 'PASS %s retry discarded only its interrupted stage and then committed once\n' "$stage"
 	else
-		/sbin/uci -c "$work/config" -C "$work/overrides" -t "$work/writer" set 'firewall.@zone[0].input=DROP'
+		if [ "$stage" = ambiguous-bytes ]; then
+			[ "$(wc -c <"$work/writer/firewall")" -eq 128 ]
+			printf '\n' >>"$work/writer/firewall"
+		else
+			/sbin/uci -c "$work/config" -C "$work/overrides" -t "$work/writer" set 'firewall.@zone[0].input=DROP'
+		fi
 		staged=$(sha256sum "$work/writer/firewall" "$work/config/firewall")
 		reply=$(invoke enable ok)
 		assert_error "$reply" writer_not_empty
 		[ "$staged" = "$(sha256sum "$work/writer/firewall" "$work/config/firewall")" ]
 		[ "$(mask)" = 002 ]
 		[ "$(reload_count)" -eq 0 ]
-		echo 'PASS retry preserved an ambiguous private stage and left UCI unchanged'
+		printf 'PASS %s retry preserved the private stage and left UCI unchanged\n' "$stage"
 	fi
 done
 [ "$original" = "$(sha256sum /etc/config/firewall /etc/config/network /etc/config/rpcd)" ]

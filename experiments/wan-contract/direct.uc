@@ -121,7 +121,7 @@ function ownedDelta(dir, staged, id, target) {
 	const delta = remove ? ['remove', id, 'log'] : ['set', id, 'log', target];
 	const bytes = remove ? sprintf('-firewall.%s.log\n', id) : sprintf("firewall.%s.log='%s'\n", id, target);
 	return sprintf('%J', staged.changes('firewall')) === sprintf('%J', { firewall: [delta] }) &&
-	       readfile(dir + '/writer/firewall', 128) === bytes;
+	       readfile(dir + '/writer/firewall', length(bytes) + 1) === bytes;
 }
 
 // No cursor escapes this synchronous transaction. Lifecycle callers
