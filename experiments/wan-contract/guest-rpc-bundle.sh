@@ -3,4 +3,4 @@
 # Print the trusted private fixture-only guest bundle.
 set -eu
 cd "$(dirname "$0")"
-tar --owner=0 --group=0 --numeric-owner --mode=u=rw,go= -cf - installed-fixture.uc installed-map.uc direct.uc lifecycle.uc state.uc lock.uc guest-rpc-overlay.sh
+tar --owner=0 --group=0 --numeric-owner --mode=u=rw,go= -cf - installed-fixture.uc installed-map.uc direct.uc lifecycle.uc state.uc lock.uc guest-rpc-overlay.sh guest-applied-worker.sh
