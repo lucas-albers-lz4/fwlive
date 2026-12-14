@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Qualify staged native RPC and apk pre-deinstall on one disposable guest.
 set -eu
-[ "$#" = 1 ] && [ "$1" = --disposable-qemu ] || exit 2
+[ "$#" = 1 ] || { [ "$#" = 2 ] && [ "$2" = --feed-package ]; } || exit 2
+[ "$1" = --disposable-qemu ] || exit 2
 [ "$(id -u)" = 0 ] && [ "$(pwd -P)" = /mnt/fixture ] || exit 2
 [ "$(uname -m)" = x86_64 ]
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
@@ -13,7 +14,10 @@ for interface in /sys/class/net/*; do
 done
 sha256sum -c SHA256SUMS
 umask 077
-work=/tmp/fw1505-installed
+case "${2-}" in
+	--feed-package) work=/tmp/fw1505-feed-writer; baseline_revision=1; candidate_revision=4 ;;
+	'') work=/tmp/fw1505-installed; baseline_revision=2; candidate_revision=1610 ;;
+esac
 package=luci-app-fwlive
 acl=/usr/share/rpcd/acl.d/luci-app-fwlive.json
 marker=/etc/fwlive/wan-log-baseline-v2
@@ -59,7 +63,7 @@ reset_writer() {
 	[ ! -e "$writer" ]
 }
 
-add 2
+add "$baseline_revision"
 for path in "$marker" /etc/fwlive/wan-log-baseline /etc/fwlive/logging.lock \
 	/var/run/fwlive/wan-log-generation /var/run/fwlive/wan-log-reload-intent "$writer"; do
 	[ ! -e "$path" ]
@@ -108,12 +112,14 @@ assert_toggle() {
 		assert(response?.result?.[0] === 0 && result?.wan_zone === ARGV[1], sprintf("%J", response));
 		if (ARGV[0] === "pending")
 			assert(result?.ok === false && result?.changed === false && result?.error === "firewall_changes_pending", sprintf("%J", result));
+		else if (ARGV[0] === "legacy")
+			assert(result?.ok === false && result?.changed === false && result?.error === "legacy_baseline_present", sprintf("%J", result));
 		else
 			assert(result?.ok === true && result?.changed === (ARGV[0] === "changed"), sprintf("%J", result));
 	' "$2" "${3:-@zone[1]}"
 }
 
-add 1610
+add "$candidate_revision"
 grep -Fq 'Upgrading luci-app-fwlive' "$work/apk"
 wait_owner
 sha256sum -c "$work/acl"
@@ -151,6 +157,41 @@ assert_toggle enable_wan_logging pending
 verify_rules 0
 uci revert firewall
 
+if [ "$candidate_revision" = 4 ]; then
+	legacy=/etc/fwlive/wan-log-baseline
+	printf '002\n' > "$legacy"
+	assert_toggle enable_wan_logging legacy
+	printf '002\n' | cmp - "$legacy"
+	[ "$(mask)" = 002 ]
+	[ ! -e "$marker" ]
+	rm "$legacy"
+	echo 'PASS the regular package delegated a legacy marker to the stock writer'
+	(
+		# shellcheck source=/dev/null
+		. /usr/libexec/fwlive-logging.sh
+		wan_log_capture_toggle enable
+		entry=/usr/libexec/fwlive-wan-native/installed-entry.uc
+		set -- enable "${zone:?missing captured zone}" "$WAN_LOG_OPERATION_WRITE_ID" "$WAN_LOG_OPERATION_NAME" \
+			"$WAN_LOG_OPERATION_NETWORK" "$WAN_LOG_OPERATION_DEVICE" "${WAN_LOG_OPERATION_SECTION:--}"
+		selection=$(ucode -S "$entry" --check "$@")
+		old_input=$(uci -q get 'firewall.@zone[1].input')
+		[ "$old_input" != ACCEPT ]
+		uci set 'firewall.@zone[1].input=ACCEPT'
+		uci commit firewall
+		response=$(ucode -S "$entry" "$@" "$selection")
+		printf '%s' "$response" | ucode -S -e '
+			import { stdin } from "fs";
+			const r = json(stdin);
+			assert(r?.changed === false && r?.error === "wan_zone_identity_changed", sprintf("%J", r));
+		'
+		[ "$(mask)" = 002 ]
+		[ ! -e "$marker" ]
+		uci set "firewall.@zone[1].input=$old_input"
+		uci commit firewall
+	)
+	echo 'PASS the native lock check refused a change to the captured WAN section'
+fi
+
 reset_writer
 assert_toggle enable_wan_logging changed
 [ "$(mask)" = 3 ]
@@ -174,17 +215,17 @@ reset_writer
 assert_toggle enable_wan_logging changed
 [ -d "$writer" ]
 saved=$(sha256sum /etc/config/firewall "$marker")
-add 2
+add "$baseline_revision"
 grep -Fq 'Downgrading luci-app-fwlive' "$work/apk"
 [ "$saved" = "$(sha256sum /etc/config/firewall "$marker")" ]
 verify_rules 1
-remove 2
+remove "$baseline_revision"
 [ "$(mask)" = 002 ]
 [ ! -e "$marker" ]
 verify_rules 0
 echo 'PASS downgrade preserved the native baseline and the stock removal hook restored it'
 
-add 1610
+add "$candidate_revision"
 wait_owner
 writer_session=$(login writer)
 [ "${#writer_session}" = 32 ]
@@ -195,14 +236,14 @@ assert_toggle enable_wan_logging changed wan_test
 [ -d "$writer" ]
 verify_rules 1
 reset_writer
-remove 1610
+remove "$candidate_revision"
 [ -d "$writer" ]
 [ "$(mask)" = 002 ]
 [ ! -e "$marker" ]
 verify_rules 0
 echo 'PASS native pre-deinstall used the installed writer and applied Restore'
 
-add 2
+add "$baseline_revision"
 cp -p "$work/firewall" /etc/config/firewall
 cp -p "$work/rpcd" /etc/config/rpcd
 wait_owner

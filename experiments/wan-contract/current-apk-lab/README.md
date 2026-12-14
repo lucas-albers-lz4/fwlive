@@ -93,3 +93,28 @@ public feed activation remain separate checks.
 | Local r2 app APK | `9af4b7dca443443cbedb5a571edca46ef58a2a938568f150195428cbef1e39a2` |
 | Read-only fixture image | `557f27d38049a601e5fe29d9dee5b5f629887969d589577ac87579d4a7b65a43` |
 | Guest serial transcript | `50dfe4688cc6e9b63538d9f70d11092d7bad00bd6a22d771741a66f95a518b2d` |
+
+## Check the regular current feed recipe
+
+Build the regular 25.12 package with the pinned SDK. The current recipe
+includes the native WAN writer alongside the existing rpcd owner and ACL.
+Use the resulting r4 APK and the published v0.1.61-r1 APK in the read-only
+Q35 fixture. Run `sh guest-installed.sh --disposable-qemu --feed-package`
+from `/mnt/fixture`. This mode uses the regular package entry points without
+the trial's activation directory.
+
+On a one-vCPU, 128 MiB networkless Q35 guest, the regular package passed
+the stock HTTP role tests, delegated a legacy marker to the shell, and
+refused a change to the selected section between capture and the transaction
+lock. Native Enable and Disable preserved shared staging and applied the
+expected rules. Downgrade preserved the baseline, and both stock and native
+removal restored it. The guest restored the published r1 APK, the original
+ACL, configuration, package world and stateless rules. It then exited zero
+and powered down.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Regular x86 noarch r4 APK | `19643657d8510fc6457e8e49863e70d5ddb5403bb7ae08b89f04599186c87a0d` |
+| Published r1 APK | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
+| Read-only fixture image | `3073474031f61f251d56d87e7105ca27bed3c12bcfa7c3df4929ba7d40d6ad63` |
+| Guest serial transcript | `46f6a87cb7d45c03515c0859e42f5cf7d56b28e9243d2d7851a39807cb9be105` |
