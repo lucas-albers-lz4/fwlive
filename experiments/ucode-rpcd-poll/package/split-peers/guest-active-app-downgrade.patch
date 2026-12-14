@@ -1,0 +1,70 @@
+--- guest-active.sh
++++ guest-active.sh
+@@ -100,8 +100,10 @@
+ 		' || return 1
+ 	done
+ }
+-add luci-app-fwlive-0.1.61-r1620.apk
+-add fwlive-poll-runtime-1-r3.apk
++operation=downgrade
++package -X /mnt/fixture/local/packages.adb add --allow-untrusted 'luci-app-fwlive=0.1.61-r1620'
++package info -e fwlive-poll-runtime
++if grep -q '^fwlive-poll-runtime' /etc/apk/world; then echo 'Runtime unexpectedly pinned in world' >&2; exit 1; fi
+ package verify /mnt/fixture/base-feed/packages.adb
+ package -X /mnt/fixture/base-feed/packages.adb add 'ucode-mod-resolv=2026.07.09~b885dd0f-r5'
+ ucode -S -e 'require("resolv");'
+@@ -178,12 +180,45 @@
+ done
+ chain_alive "$rule_chain"
+ chain_alive "$ptr_chain"
++rule_slot=$(readlink "/proc/${rule_chain%% *}/fd/6")
++ptr_slot=$(readlink "/proc/${ptr_chain%% *}/fd/6")
++slot1_path=$(readlink -f "$slot1")
++slot2_path=$(readlink -f "$slot2")
++case "$rule_slot:$ptr_slot" in
++ "$slot1_path:$slot2_path"|"$slot2_path:$slot1_path") ;;
++ *) echo "Readers did not retain distinct expected slots" >&2; exit 1 ;;
++esac
+ if slot_free "$slot1"; then exit 1; fi
+ if slot_free "$slot2"; then exit 1; fi
+ [ "$(identity "$slot1")" = "$slot1_id" ]
+ [ "$(identity "$slot2")" = "$slot2_id" ]
+ same_proc "$daemon" "$daemon_start"
+ printf 'PINNED rules=%s resolve=%s elapsed_cs=%s\n' "$rule_chain" "$ptr_chain" "$(( $(ticks) - start ))"
++runtime=/usr/libexec/fwlive-poll-runtime
++guard_id=$(identity "$runtime/guard")
++case "$operation" in
++ replace)
++  add fwlive-poll-runtime-1-r3.apk
++  [ "$(identity "$runtime/guard")" != "$guard_id" ]
++  echo 'PASS same-version runtime reinstall changed the guard inode'
++  ;;
++ downgrade)
++  add "$baseline"
++  if package info -e fwlive-poll-runtime; then echo 'Runtime remained after app downgrade' >&2; exit 1; fi
++  [ ! -e "$runtime/guard" ]
++  [ ! -L "$runtime/guard" ]
++  echo 'PASS app-qualified downgrade purged the auto-selected runtime'
++  ;;
++ *) exit 2 ;;
++esac
++chain_alive "$rule_chain"
++chain_alive "$ptr_chain"
++if slot_free "$slot1"; then exit 1; fi
++if slot_free "$slot2"; then exit 1; fi
++[ "$(identity "$slot1")" = "$slot1_id" ]
++[ "$(identity "$slot2")" = "$slot2_id" ]
++[ "$(( $(ticks) - start ))" -lt 250 ]
++echo 'PASS original native readers and both slot identities survived the package action before managed stop'
+ stop_at=$(ticks)
+ /etc/init.d/rpcd stop
+ until [ -z "$(pidof rpcd || :)" ] && ! same_proc "$daemon" "$daemon_start" && chain_gone "$rule_chain" && chain_gone "$ptr_chain" && slot_free "$slot1" && slot_free "$slot2"; do
+@@ -220,7 +255,7 @@
+ slot_free "$slot2"
+ [ "$(identity "$slot1")" = "$slot1_id" ]
+ [ "$(identity "$slot2")" = "$slot2_id" ]
+-echo 'PASS fresh session recovered native Rules and PTR after ordinary rpcd stop and restart'
++echo 'PASS fresh session recovered Rules and PTR after app downgrade and managed rpcd stop'
+ add "$baseline"
+ if package info -e fwlive-poll-runtime; then package del fwlive-poll-runtime; fi
+ package del ucode-mod-resolv

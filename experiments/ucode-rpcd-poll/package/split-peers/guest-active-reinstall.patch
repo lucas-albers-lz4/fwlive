@@ -1,0 +1,68 @@
+--- guest-active.sh
++++ guest-active.sh
+@@ -100,6 +100,7 @@
+ 		' || return 1
+ 	done
+ }
++operation=replace
+ add luci-app-fwlive-0.1.61-r1620.apk
+ add fwlive-poll-runtime-1-r3.apk
+ package verify /mnt/fixture/base-feed/packages.adb
+@@ -178,12 +179,49 @@
+ done
+ chain_alive "$rule_chain"
+ chain_alive "$ptr_chain"
++rule_slot=$(readlink "/proc/${rule_chain%% *}/fd/6")
++ptr_slot=$(readlink "/proc/${ptr_chain%% *}/fd/6")
++slot1_path=$(readlink -f "$slot1")
++slot2_path=$(readlink -f "$slot2")
++printf 'SLOTS rules=%s resolve=%s slot1=%s slot2=%s\n' "$rule_slot" "$ptr_slot" "$slot1_path" "$slot2_path"
++case "$rule_slot:$ptr_slot" in
++ "$slot1_path:$slot2_path"|"$slot2_path:$slot1_path") ;;
++ *) echo "Readers did not retain distinct expected slots" >&2; exit 1 ;;
++esac
+ if slot_free "$slot1"; then exit 1; fi
+ if slot_free "$slot2"; then exit 1; fi
+ [ "$(identity "$slot1")" = "$slot1_id" ]
+ [ "$(identity "$slot2")" = "$slot2_id" ]
+ same_proc "$daemon" "$daemon_start"
+ printf 'PINNED rules=%s resolve=%s elapsed_cs=%s\n' "$rule_chain" "$ptr_chain" "$(( $(ticks) - start ))"
++runtime=/usr/libexec/fwlive-poll-runtime
++guard_id=$(identity "$runtime/guard")
++case "$operation" in
++ replace)
++  add fwlive-poll-runtime-1-r3.apk
++  new_guard_id=$(identity "$runtime/guard")
++  [ -n "$new_guard_id" ]
++  [ "$new_guard_id" != "$guard_id" ]
++  echo 'PASS same-version runtime reinstall changed the guard inode'
++  ;;
++ purge)
++  package del fwlive-poll-runtime
++  [ ! -e "$runtime/guard" ]
++  [ ! -L "$runtime/guard" ]
++  echo 'PASS active runtime purge removed the guard path'
++  ;;
++ *) exit 2 ;;
++esac
++chain_alive "$rule_chain"
++chain_alive "$ptr_chain"
++if slot_free "$slot1"; then exit 1; fi
++if slot_free "$slot2"; then exit 1; fi
++[ "$(identity "$slot1")" = "$slot1_id" ]
++[ "$(identity "$slot2")" = "$slot2_id" ]
++pre_stop_elapsed=$(( $(ticks) - start ))
++[ "$pre_stop_elapsed" -lt 250 ]
++printf 'PRE_STOP elapsed_cs=%s\n' "$pre_stop_elapsed"
++echo 'PASS original native readers and both slot identities survived the package action before managed stop'
+ stop_at=$(ticks)
+ /etc/init.d/rpcd stop
+ until [ -z "$(pidof rpcd || :)" ] && ! same_proc "$daemon" "$daemon_start" && chain_gone "$rule_chain" && chain_gone "$ptr_chain" && slot_free "$slot1" && slot_free "$slot2"; do
+@@ -192,6 +230,7 @@
+ done
+ stopped=$(ticks)
+ [ "$((stopped - start))" -lt 300 ]
++printf 'DRAINED total_cs=%s\n' "$((stopped - start))"
+ [ "$(identity "$slot1")" = "$slot1_id" ]
+ [ "$(identity "$slot2")" = "$slot2_id" ]
+ printf 'PASS rpcd stop removed both pinned native chains and namespaces and released both original slots in %s cs\n' "$((stopped-stop_at))"
