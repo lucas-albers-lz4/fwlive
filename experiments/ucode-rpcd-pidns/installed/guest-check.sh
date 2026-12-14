@@ -167,6 +167,12 @@ login() {
 }
 known='{"addresses":["127.0.0.1","127.0.0.1","::1"]}'
 slow='{"addresses":["192.0.2.1","192.0.2.2","192.0.2.3","192.0.2.4","192.0.2.5","192.0.2.6"]}'
+record_rules_wire() {
+	ucode -S -e '''
+		import { readfile } from "fs";
+		printf("%s %s\n", ARGV[0], b64enc(readfile(ARGV[1])));
+	''' "$1" "$2"
+}
 known_requests() {
 	request rules "$1" fwlive rules '{}'
 	request resolve "$1" fwlive resolve "$known"
@@ -236,6 +242,7 @@ ucode -S -e '
 	}
 ' "$work"
 echo 'PASS complete installed rules and deduplicated loopback PTR match stock semantics'
+if [ "$expiry_status" = 1 ]; then record_rules_wire RULES_SUCCESS_B64 "$work/local-rules"; fi
 
 ( set -C; : >omit-nft )
 nft_owned=1
@@ -252,6 +259,7 @@ ucode -S -e '
 		for (let key in keys(partial[field])) assert(partial[field][key] == base[field][key]);
 ' "$work"
 echo 'PASS completed nft failure retains UCI labels and targets'
+if [ "$expiry_status" = 1 ]; then record_rules_wire RULES_PARTIAL_B64 "$work/partial"; fi
 
 pin_reader() {
 	local name="$1" pid inner owner

@@ -29,3 +29,23 @@ logic. It does not run a browser:
 node experiments/ucode-rpcd-pidns/installed/test-rpc-status.js \
   /path/to/installed-rpc.js /path/to/guest-serial.log
 ```
+
+## Rules-only opt-in rejection
+
+The opt-in fixture captures three real installed HTTP replies: ordinary
+Rules success, a completed nft failure with nonempty UCI data, and full
+Rules expiry returning `[5]`. The host prototype adds `reject: true` only
+to its Rules declaration in the exact installed LuCI RPC module. The
+shipped declaration and the shipped view are unchanged.
+
+With that option the expiry rejects, the shipped view keeps its labels,
+targets, fold markers, truncation flag and backend, and it schedules its
+existing retry. The ordinary status-zero response and the completed
+status-zero `no_backend` response still apply their respective maps. The
+host fixture supplies the exact guest replies at the HTTP boundary. It does
+not exercise browser rendering or activate the option in a package.
+
+```sh
+node experiments/ucode-rpcd-pidns/installed/test-rules-reject-option.js \
+  /path/to/installed-rpc.js /path/to/guest-serial.log
+```
