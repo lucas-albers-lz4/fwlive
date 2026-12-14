@@ -11,7 +11,7 @@ sed 's/fw1502[.]dispatch/fw1502.recovery/' guest/count.uc > "$work/recovery-coun
 tar cf - poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc shared-feedback.uc recovery.uc test-feedback.uc \
 	reply-budget.uc read-reply.uc guarded-reply.uc \
 	-C "$here/../ucode-rpcd" classifier.uc \
-	-C "$here/guest" count.uc verify.uc roles.sh shared.uc probe.uc reply-overlay.sh owner-overlay.sh owner-lifecycle.sh owner-pair.sh \
+	-C "$here/guest" count.uc verify.uc roles.sh shared.uc probe.uc reply-overlay.sh owner-overlay.sh owner-lifecycle.sh owner-pair.sh reply-memory.sh \
 		admission.sh admission-check.sh admission-compare.sh \
 	-C "$here/.." ucode-rpcd-poll/filter-stdin.uc ucode-rpcd-poll/poll-contract.uc ucode-rpcd-poll/summary.uc ucode-rpcd/classifier.uc \
 	-C "$work" spec.json recovery-count.uc
