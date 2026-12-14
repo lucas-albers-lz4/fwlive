@@ -109,6 +109,153 @@ docker_sdk 0:0 '
 	grep -q "UNTRUSTED signature" /tmp/fwlive-verify
 '
 
+# Exercise the publish entry point with the real optional signer. The old IPK
+# signers are stubs here; separate publisher tests cover their existing path.
+checkout="$work/checkout"
+mkdir -p "$checkout/openwrt-feed"/{luci-app-fwlive,fwlive-poll-runtime} "$checkout/scripts"
+cp -r "$root/scripts"/{lib,feeds.lock} "$checkout/scripts/"
+cp "$root/scripts"/{publish-packages,stage-optional-apk-feed}.sh "$checkout/scripts/"
+cp "$app_recipe" "$root/openwrt-feed/luci-app-fwlive/apk-recipe-profile" "$checkout/openwrt-feed/luci-app-fwlive/"
+cp "$runtime_recipe" "$checkout/openwrt-feed/fwlive-poll-runtime/"
+cp -r "$work/build" "$checkout/out"
+cat >>"$checkout/scripts/lib/feed-publish.sh" <<'STUB'
+feed_publish_stage_opkg() {
+	mkdir -p "$2/$1"
+	printf 'legacy staging fixture\n' >"$2/$1/Packages.sig"
+}
+feed_publish_stage_apk() {
+	mkdir -p "$2/$1/all"
+	printf 'stock staging fixture\n' >"$2/$1/all/packages.adb"
+}
+STUB
+for line in 23.05 24.10; do
+	legacy_label="$(sdk_matrix_version_label "$line")"
+	legacy="$checkout/out/x86_64/$legacy_label/fwlive"
+	mkdir -p "$legacy"
+	printf 'legacy app\n' >"$legacy/luci-app-fwlive_${app_version%-r*}_all.ipk"
+	for locale in de ru zh-cn; do
+		printf 'legacy locale\n' >"$legacy/luci-i18n-fwlive-${locale}_1_all.ipk"
+	done
+done
+export SDK_MATRIX_DIGEST_CACHE_DIR="$work/pins"
+# Only the actual signer image is used. Other SDK pins are inert provenance
+# fixtures, with a different ARM digest to catch accidental target reuse.
+for line in 23.05 24.10; do
+	cp "$work/pins/x86-64_$label" "$work/pins/x86-64_$(sdk_matrix_version_label "$line")"
+done
+arm_digest="ghcr.io/openwrt/sdk@sha256:$(printf armsr-armv8 | sha256sum | awk '{print $1}')"
+printf '%s\n' "$arm_digest" >"$work/pins/armsr-armv8_$label"
+publish_fixture() {
+	FWLIVE_GIT_TAG=v0.1.61 OPKG_FEED_PUBLIC_KEY="$work/keys/opkg.pub" \
+		APK_FEED_SECRET_KEY="$work/keys/test.rsa" APK_FEED_PUBLIC_KEY="$work/keys/test.pub" \
+		"$checkout/scripts/publish-packages.sh" "$1"
+}
+printf 'unused legacy fixture public key\n' >"$work/keys/opkg.pub"
+publish_fixture feed-staging
+signed_stage="$checkout/feed-staging"
+if FWLIVE_PKG_VERSION=99.99.99 publish_fixture feed-staging >"$work/wrong-publish-version.log" 2>&1; then
+	echo "Optional publisher unexpectedly accepted a mismatched package version" >&2
+	exit 1
+fi
+grep -Fq 'FWLIVE_PKG_VERSION differs from the selected APK recipe' "$work/wrong-publish-version.log"
+[[ -s "$signed_stage/25.12/all/packages.adb" ]]
+find "$signed_stage" -name '.fwlive-*' -print >"$work/scratch-left"
+[[ ! -s "$work/scratch-left" ]]
+for line in 23.05 24.10; do
+	[[ -s "$signed_stage/$line/Packages.sig" ]]
+done
+(
+	# shellcheck source=../scripts/lib/feed-publish.sh
+	source "$checkout/scripts/lib/feed-publish.sh"
+	if feed_publish_stage_release_assets "$work/incomplete-assets" "${app_version%-r*}"; then
+		echo "Optional release assets unexpectedly staged without signed feed output" >&2
+		exit 1
+	fi
+	[[ ! -e "$work/incomplete-assets" ]]
+	arm_archive="$signed_stage/25.12/all/fwlive-poll-runtime-$runtime_version-aarch64_generic.apk"
+	mv "$arm_archive" "$work/missing-arm"
+	if feed_publish_stage_release_assets "$work/incomplete-assets" "${app_version%-r*}" "$signed_stage"; then
+		echo "Optional release assets unexpectedly staged without the ARM runtime" >&2
+		exit 1
+	fi
+	[[ ! -e "$work/incomplete-assets" ]]
+	mv "$work/missing-arm" "$arm_archive"
+	feed_publish_stage_release_assets "$work/assets" "${app_version%-r*}" "$signed_stage"
+)
+python3 - "$root" "$signed_stage" "$work/assets" "$app_version" "$runtime_version" "$image" "$arm_digest" <<'PYTEST'
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+
+root, stage, assets = map(Path, sys.argv[1:4])
+app, runtime, x86, arm = sys.argv[4:]
+records = json.loads((stage / "manifest.json").read_text())["packages"]
+assert [cell["openwrt"] for cell in records] == ["23.05", "24.10", "25.12"]
+cell = records[-1]
+archives = stage / "25.12/all"
+noarch = [f"luci-app-fwlive-{app}", *(f"luci-i18n-fwlive-{l}-1-r1" for l in ("de", "ru", "zh-cn"))]
+expected_archives = {f"{name}-noarch.apk" for name in noarch}
+expected_archives.update(f"fwlive-poll-runtime-{runtime}-{arch}.apk" for arch in ("x86_64", "aarch64_generic"))
+assert cell["file"] == f"luci-app-fwlive-{app}-noarch.apk"
+receipt = {package["file"]: package for package in cell["artifacts"]}
+assert len(cell["artifacts"]) == len(receipt) == 6
+assert receipt.keys() == expected_archives
+expected_assets = {
+    f"luci-{package}_{version}_{line}_all.ipk"
+    for line in ("23.05", "24.10")
+    for package, version in [("app-fwlive", app.rsplit("-r", 1)[0]), *[(f"i18n-fwlive-{l}", "1") for l in ("de", "ru", "zh-cn")]]
+}
+for filename, package in receipt.items():
+    name = filename.removesuffix("-noarch.apk") + ".apk" if filename.endswith("-noarch.apk") else filename
+    expected_assets.add(name)
+    payload = (archives / filename).read_bytes()
+    assert (assets / name).read_bytes() == payload
+    assert package["sha256"] == hashlib.sha256(payload).hexdigest()
+for arch, digest in (("x86_64", x86), ("aarch64_generic", arm)):
+    package = receipt[f"fwlive-poll-runtime-{runtime}-{arch}.apk"]
+    assert package["arch"] == arch and package["sdk_digest"] == digest
+assert {path.name for path in stage.iterdir()} == {"23.05", "24.10", "25.12", "fwlive-feed.rsa.pub", "manifest.json", "public.key"}
+guard = runpy.run_path(str(root / "scripts/guard-release-assets.py"))
+local = guard["local_assets"](assets)
+assert set(local) == expected_assets
+published = [{"name": name, "digest": digest, "state": "uploaded"} for name, digest in local.items()]
+os.environ["GITHUB_REPOSITORY"] = "fixture/fwlive"
+
+def api(endpoint, **kwargs):
+    if endpoint.endswith("/assets?per_page=100"):
+        return [published]
+    return {"tag_name": "v0.1.61", "id": 1, "immutable": True, "draft": False}
+
+check = guard["check"]
+check.__globals__["api"] = api
+assert check("v0.1.61", assets) == "published"
+published[:] = [item for item in published if not item["name"].endswith("-aarch64_generic.apk")]
+try:
+    check("v0.1.61", assets)
+except ValueError as error:
+    assert "published release package names or digests differ" in str(error)
+else:
+    raise AssertionError("release asset guard accepted a published release with the ARM runtime missing")
+PYTEST
+echo 'PASS optional publisher records and stages the complete signed APK set'
+
+# With an older checkout's absent marker the ordinary path still works even
+# if the optional entry point and validator are absent.
+rm "$checkout/openwrt-feed/luci-app-fwlive/apk-recipe-profile" \
+	"$checkout/scripts/stage-optional-apk-feed.sh" "$checkout/scripts/lib/feed-apk-profile.py"
+publish_fixture feed-staging-stock
+grep -Fxq 'stock staging fixture' "$checkout/feed-staging-stock/25.12/all/packages.adb"
+(
+	# shellcheck source=../scripts/lib/feed-publish.sh
+	source "$checkout/scripts/lib/feed-publish.sh"
+	feed_publish_stage_release_assets "$work/stock-assets" "${app_version%-r*}"
+)
+[[ "$(find "$work/stock-assets" -type f | wc -l)" -eq 12 ]]
+echo 'PASS older publisher profile keeps the stock asset and feed staging path'
+
 # A target-specific noarch payload must never be silently published.
 arm_app="$work/build/aarch64_generic/$label/fwlive/luci-app-fwlive-$app_version.apk"
 cp "$arm_app" "$work/arm-app"
