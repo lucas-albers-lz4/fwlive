@@ -108,27 +108,28 @@ the trial's activation directory.
 On a one-vCPU, 128 MiB networkless Q35 guest, the regular package passed
 the stock HTTP role tests, delegated a legacy marker to the shell, and
 refused a change to the selected section between capture and the transaction
-lock. Native Enable and Disable preserved shared staging and applied the
-expected rules. Downgrade preserved the baseline, and both stock and native
+lock. Legacy fallback left the native writer directory absent. Native Enable
+and Disable created it, preserved shared staging, and applied the expected
+rules. Downgrade preserved the baseline, and both stock and native
 removal restored it. The guest restored the published r1 APK, the original
 ACL, configuration, package world and stateless rules. It then exited zero
 and powered down.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Regular x86 noarch r4 APK | `19643657d8510fc6457e8e49863e70d5ddb5403bb7ae08b89f04599186c87a0d` |
+| Regular x86 noarch r4 APK | `38430f37417a7074cd7e40f9d0ce92529840f3e9eca03e37a9b1f646463c2b27` |
 | Published r1 APK | `8327e67516549c3d2c7a37fa34449010833fe6ec8b383927e0a93e01239a1fa8` |
-| Read-only fixture image | `3073474031f61f251d56d87e7105ca27bed3c12bcfa7c3df4929ba7d40d6ad63` |
-| Guest serial transcript | `46f6a87cb7d45c03515c0859e42f5cf7d56b28e9243d2d7851a39807cb9be105` |
+| Read-only fixture image | `697050aff7c47f992e8426ea9c5f837f740941aa54ad52dae3b8afb43f1ad38a` |
+| Guest serial transcript | `9c875b189413dedbc3c47187c26aec546b16cc00121da1fa516e84fb385dfd7f` |
 
 The pinned ARM64 SDK produced the identical noarch r4 app and translation
-APKs. A one-vCPU networkless ARM virt guest repeated the seven WAN checks
+APKs. A one-vCPU, 512 MiB networkless ARM virt guest repeated the seven WAN checks
 against published r1, including the stock legacy fallback and the native
 pre-deinstall restore. It restored the original app and firewall state
 and powered down. This run exercised the WAN writer with the app alone.
 The ARM optional Poll runtime was built and inspected separately.
 
 The ARM fixture image SHA-256 was
-`32e77e2ac62a21e712baf056bf794d0cb0a694f1b840f21c57afa228c3292f53`.
+`5f2d9d8d29a1ec45feff09f5ad7f8f4652701808c9e520a97644a83aefdac7e8`.
 The successful serial transcript SHA-256 was
-`8a77452673e0739b1c24da792de29d4ba4f92d81556971b012107004d1ef2b65`.
+`59af9552bad3eb094dcf2739d6310fdddf1c913ec181a303d34a15eef67f369d`.
