@@ -90,3 +90,36 @@ lab establishes no 64 MiB runtime result. [Mixed-workload runs](https://github.c
 
 Keep representative embedded measurements and WAN lock duration under
 #1500 and #1507.
+
+## Integrated lab and release scope
+
+[#1585](https://github.com/lucas-albers-lz4/fwlive/pull/1585) verifies the
+integrated x86/64 r1504 with one installed owner, separate poll and peer
+admission, and an optional resolver module. It verifies the installed
+authorization, partial Rules data, peer cleanup and downgrade in a
+networkless 25.12.5 guest. [#1583](https://github.com/lucas-albers-lz4/fwlive/pull/1583)
+records the captured full-expiry reply and the Rules-only declaration that
+preserves the prior snapshot. The [Chromium follow-up](https://github.com/lucas-albers-lz4/fwlive/pull/1587)
+tests the rendered label and the timed retry through the exact packaged
+view and captured replies. #1500 remains the worker acceptance record.
+
+The [current ARM64 APK](../ucode-rpcd-poll/package/integrated/README.md#arm64-smoke)
+uses the same worker sources, grants and package version. A networkless
+ARM virt boot verifies install, local HTTP Poll and Rules, both optional
+resolver states and downgrade. This extends current target coverage.
+The Q35 fixture remains the proof for all installed roles, in-flight
+worker lifetimes and deadlines.
+
+[#1586](https://github.com/lucas-albers-lz4/fwlive/pull/1586) verifies actual
+staged fwlive APK pre-deinstall dispatch. The [applied fw4 follow-up](https://github.com/lucas-albers-lz4/fwlive/pull/1588)
+combines that package path with private nft verification and retry after a
+controlled stub failure. #1505 tracks the decision to ship the native WAN
+writer and its package lifecycle. #1507 tracks physical lock and reload
+timing separately.
+
+The release sequence remains bounded current poll first. Qualify the
+actual feed package with its regular install, upgrade, restart and rollback
+paths before enabling the reader on a supported target. Measure CPU, peak
+memory, latency and forwarding on representative low-memory hardware.
+Rules and PTR activation and WAN write activation each need their own
+package decision using the corresponding experiment results.

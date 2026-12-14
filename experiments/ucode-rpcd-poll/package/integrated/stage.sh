@@ -7,11 +7,13 @@ umask 022
 repo=$(realpath "$2")
 package=$(realpath "$3")
 [ "$package" = "$PWD/package/luci-app-fwlive" ] || exit 1
+# shellcheck source-path=SCRIPTDIR/..
+. "$repo/experiments/ucode-rpcd-poll/package/sdk-target.sh"
+lab_sdk_target "${FWLIVE_LAB_APK_TARGET:-x86-64}"
 grep -Fxq 'PKG_RELEASE:=1503' "$package/Makefile"
-grep -Fxq 'LUCI_PKGARCH:=x86_64' "$package/Makefile"
+grep -Fxq "LUCI_PKGARCH:=$lab_arch" "$package/Makefile"
 export STAGING_DIR="$PWD/staging_dir"
-cc="$STAGING_DIR/toolchain-x86_64_gcc-14.3.0_musl/bin/x86_64-openwrt-linux-musl-gcc"
-[ -x "$cc" ] || exit 1
+lab_sdk_compiler
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 trap 'exit 1' HUP INT TERM

@@ -1,8 +1,8 @@
 # Integrated read-side lab APK
 
 The private `luci-app-fwlive-0.1.61-r1504.apk` targets OpenWrt 25.12.5
-x86/64. Its single installed rpcd executable retains the six existing
-method names and stock grants. The existing serialized poll collector and
+x86/64 or armsr/armv8. Its single installed rpcd executable retains the six
+existing method names and stock grants. The serialized poll collector and
 its two slots are staged from the r1503 lab recipe. A separate two-slot
 pool serves the installed Rules and PTR readers. The outer guard covers
 all three read owners, and the two peer readers retain their PID namespace
@@ -27,8 +27,8 @@ are used only by the networkless harness.
 ## Build and verify
 
 The regular [private APK recipe](../README.md) builds r1503 by default.
-Add `--integrated-reads` as its final argument to build r1504 with the
-same pinned SDK and local feeds/download cache. The SDK container has no
+Add `--integrated-reads` to build r1504 with the pinned SDK and local
+feeds/download cache. The SDK container has no
 network connection and the artifact remains unsigned and local. The
 r1504 stage uses the same worker sources and fixed deadlines as the
 [shared admission build](../../../ucode-rpcd-pidns/shared-admission/README.md)
@@ -46,7 +46,47 @@ package `guest-check.sh --disposable-qemu BASELINE_APK CANDIDATE_APK` from
 `/tmp/fw1502`. It calls `integrated-reads.sh` during the installed r1504
 phase, then checks the downgrade and restored files and configuration.
 
-## Observed package and guest result
+### ARM64 smoke
+
+Add `--target armsr-armv8` after `--integrated-reads` and select a warm
+25.12.5 armsr/armv8 SDK volume. The build checks the target and APK mode
+in the SDK config and the target architecture in the finished archive.
+Keep the output directories for the two architectures separate.
+
+Boot a fresh disposable `virt` guest with the [25.12.5 ARM64 ext4 EFI
+image](https://downloads.openwrt.org/releases/25.12.5/targets/armsr/armv8/)
+and no network adapter. Mount a read-only fixture volume at `/mnt/fixture`
+with the r1504 ARM64 APK, the noarch r2 APK, `guest-arm64-smoke.sh` and the
+stock [ARM64 base feed](https://downloads.openwrt.org/releases/25.12.5/packages/aarch64_generic/base/)
+`packages.adb` and matching resolver APK under `feed/`. Put the hashes of
+the fixture inputs in `SHA256SUMS`. From that mount run
+`sh guest-arm64-smoke.sh --disposable-qemu`. Power down the guest and
+discard its writable overlay. It uses temporary trusted ubus sessions to
+exercise Poll with and without the separate System Log grant on the local
+HTTP endpoint. The full role matrix and deadline tests use the Q35 fixture.
+
+The one-CPU, 256 MiB ARM virt guest passed baseline install, candidate
+upgrade, stock signatures and configuration checks, Rules, and typed PTR
+fallback without the optional module. After verification of the signed
+feed, IPv4 and IPv6 loopback PTR succeeded. The Poll smoke denied an
+app-only session and returned a controlled firewall log row with both
+grants. Downgrade removed the lab reader paths and restored the original
+owner, view, configuration, ACL and signatures. The guest exited zero and
+powered down.
+
+The exact ARM APK was 120,778 bytes compressed and 612,082 bytes installed
+according to the APK metadata. Its eight hard dependencies match x86/64.
+The owner and two peer readers were inspected as AArch64 ELF64. The x86/64
+recipe also rebuilt with matching tested file hashes and dependencies.
+
+| ARM64 evidence | SHA-256 |
+| --- | --- |
+| r1504 APK | `acc2b7ce3fffff495b4245e3b3de5e11a47250be26701b419df49169c392aa5c` |
+| Read-only fixture image | `f504c0a40f476ee89fc3d44462c0ebc2a47432e1bc685735da302ed4a8b8dabe` |
+| Guest smoke script | `b25193af7128c322878a4ac0227bf88dc66e8e01b4a1ef1aae006530a77825bb` |
+| Guest serial transcript | `3ab081054b642fff9ba10b37e943aa24f0f4c56d6805c1c9a814644d59257e36` |
+
+## Observed x86/64 package and guest result
 
 The unsigned APK tested had SHA-256
 `a1053e345546c4de09a647434a0c3dc8eb2a860495598ff0b9aaf5c363ccada8`.
