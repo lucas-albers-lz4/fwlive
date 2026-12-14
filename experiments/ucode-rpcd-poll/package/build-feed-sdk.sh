@@ -53,6 +53,11 @@ if [ -n "${FWLIVE_TRIAL_APP_RELEASE:-}${FWLIVE_TRIAL_RUNTIME_RELEASE:-}" ]; then
 	trial_release package/luci-app-fwlive/Makefile "${FWLIVE_TRIAL_APP_RELEASE:-}"
 	trial_release package/fwlive-poll-runtime/Makefile "${FWLIVE_TRIAL_RUNTIME_RELEASE:-}"
 fi
+# Independent SDK checkouts have different checkout and sed timestamps.
+# Normalize the copied recipes only; tracked sources remain untouched.
+case "${SOURCE_DATE_EPOCH:-}" in ''|*[!0-9]*) exit 2 ;; esac
+find package/luci-app-fwlive package/fwlive-poll-runtime \
+	-exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 make defconfig > /out/defconfig.log 2>&1
 lab_sdk_check_config
 make package/fwlive-poll-runtime/compile V=s > /out/runtime.log 2>&1
