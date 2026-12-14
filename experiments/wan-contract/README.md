@@ -284,3 +284,29 @@ live UCI, reload fw4, exercise rpcd or verify package transitions.
 The [installed writer fixture](installed-writer.md) compares the private native
 transaction with the packaged shell helper, including failed reloads and a
 restore retry.
+
+## Enable interrupted before applying the reload
+
+The networkless 25.12.5 x86/64 Q35 fixture starts from a private UCI mask of
+`002` and terminates the test writer after its reload callback is entered,
+before the stub can report success. At that point the committed mask was
+`3` and the baseline marker remained. A new Enable returned
+`{"changed":false}` without entering the reload callback again. An explicit
+Restore ran its callback, restored `002`, and retired the marker. Both
+private UCI delta files were empty and the router configuration hashes
+matched after the run. A production candidate needs to recover or report
+an unfinished reload before it can acknowledge a repeated Enable.
+
+To repeat, create a read-only fixture volume containing
+`guest-interrupted-enable.sh`, `test-lifecycle.uc`, `lifecycle.uc`, `direct.uc`,
+`state.uc` and `lock.uc`, with their hashes in `SHA256SUMS`. Boot a
+disposable 25.12.5 x86/64 Q35 guest with no network adapter. Mount the
+fixture at `/mnt/fixture` and run
+`sh ./guest-interrupted-enable.sh --disposable-qemu` from that directory.
+Power down and discard the overlay. The fixture only measures the
+transaction and stub callback. The separately tested applied fw4 path is
+described in [the applied package fixture](current-apk-applied/README.md).
+
+The guest powered down after exit zero. Fixture image SHA-256
+`c0db8c9f06943ff76b50cd3c7f87d371ab485a47c15283e516d06bf7a4870679`. Serial SHA-256
+`7557dd0f3f244faa2ff7505bcf80115a3fc089fbad1410f40599c10e374d77f6`.
