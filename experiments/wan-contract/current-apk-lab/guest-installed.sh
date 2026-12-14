@@ -170,7 +170,9 @@ echo 'PASS native WAN RPC preserved pending staging and applied Enable and Disab
 
 uci set 'firewall.@zone[1].log=002'
 uci commit firewall
+reset_writer
 assert_toggle enable_wan_logging changed
+[ -d "$writer" ]
 saved=$(sha256sum /etc/config/firewall "$marker")
 add 2
 grep -Fq 'Downgrading luci-app-fwlive' "$work/apk"
@@ -188,7 +190,9 @@ writer_session=$(login writer)
 [ "${#writer_session}" = 32 ]
 uci rename 'firewall.@zone[1]=wan_test'
 uci commit firewall
+reset_writer
 assert_toggle enable_wan_logging changed wan_test
+[ -d "$writer" ]
 verify_rules 1
 reset_writer
 remove 1610

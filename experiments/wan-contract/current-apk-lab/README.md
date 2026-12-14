@@ -50,3 +50,46 @@ r1505 and r1506 APK SHA-256 values were
 and `123ed2778e96c9c6532fdef1da35a18688dfd43a171552813d35c833dbf6edab`.
 The serial transcript SHA-256 was
 `dd7fccc4c8b9cef87b7200b6e94df25c38e7356a3b92ea164e8dec33893104ed`.
+
+## Installed native writer APK
+
+Build the separate `0.1.61-r1610` trial with the same pinned x86 SDK,
+read-only feed cache and SDK volume:
+
+```sh
+sh experiments/wan-contract/current-apk-lab/build.sh --disposable-qemu \
+  NEW_OUTPUT_DIR PINNED_FEED_CACHE SDK_VOLUME --installed-layout
+```
+
+This staging step changes the copied package's WAN method and pre-deinstall
+entry points. It keeps the existing rpcd owner and stock ACLs. Only a
+networkless 25.12.5 Q35 guest with the root-owned trial directory can select
+the native route. The stock shell captures the selected zone and checks
+kernel logging readiness. The native writer revalidates the identity
+under its lock before discarding any staged data or committing a change.
+
+Stage `guest-installed.sh`, the r1610 APK and the pinned local r2 app APK
+on a read-only fixture volume with `SHA256SUMS`. Mount it at
+`/mnt/fixture` in a fresh disposable networkless Q35 guest. After boot,
+run `sh guest-installed.sh --disposable-qemu` from that directory and
+power down. The test uses local temporary HTTP logins with stock grants.
+
+With KVM, one vCPU and 128 MiB, the guest denied Enable and Disable to
+the read-only login. The authorized requests preserved shared UCI staging,
+then applied and removed the nft log rule. The package downgrade preserved
+the original baseline and the stock package's removal restored it. A
+separate r1610 removal invoked native Restore for a named WAN. The final
+app, ACL, configuration, APK world and stateless ruleset matched their
+initial checks. The guest exited zero and powered down.
+
+The r2 baseline is the pinned local stock variant. The published
+`v0.1.61` release uses r1. Package transitions here are between completed
+requests. Active native write transitions, unexpected power loss and
+public feed activation remain separate checks.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| r1610 app APK | `3fbcd895b37ef462fcf975380f21082b0493687083c09c871299777d55adbfde` |
+| Local r2 app APK | `9af4b7dca443443cbedb5a571edca46ef58a2a938568f150195428cbef1e39a2` |
+| Read-only fixture image | `557f27d38049a601e5fe29d9dee5b5f629887969d589577ac87579d4a7b65a43` |
+| Guest serial transcript | `50dfe4688cc6e9b63538d9f70d11092d7bad00bd6a22d771741a66f95a518b2d` |
