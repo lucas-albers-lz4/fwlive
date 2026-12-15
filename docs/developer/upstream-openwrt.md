@@ -95,6 +95,55 @@ An in-tree snapshot with a clear “fwlive wins” rule fits LuCI practice bette
 5. If you need guest proof, run the QEMU 24.10 lab
    ([qemu-lab.md](qemu-lab.md)).
 
+## Private native package experiment
+
+Use a clean checkout of both feed packages. This mode requires a new
+directory and refuses `--replace` and `--allow-dirty`. It leaves the default
+cut, signed feed and legacy IPKs alone. Do not publish the fixture or use it
+to update the LuCI PR.
+
+```sh
+work=$(mktemp -d)
+./scripts/upstream-cut.sh --local-native "$work/pair"
+```
+
+The fixture records the source commit in `LOCAL-ONLY`. Copy only
+`applications/luci-app-fwlive` and `libs/fwlive-poll-runtime` into the same
+disposable LuCI feed. The noarch app requires the target runtime through
+`LUCI_DEPENDS`. As in [LuCI's NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15),
+`LUCI_EXTRA_DEPENDS` adds a version floor. The cut derives it from the
+runtime recipe. The runtime owns the compiled guards, readers and resolver
+dependency. Build-time preparation applies the private modes even after a
+Git checkout and runs on SNAPSHOT without inspecting the release number.
+The app owns the single executable RPC entry point, ACL and native WAN
+uninstall restore. The cut checks the feed's classifier fingerprint before
+rewriting the generator comment. Keeping that fingerprint in both packages
+allows a runtime from the same feed revision to recognize the app.
+
+In an isolated SDK, select the app, check that the runtime is selected and
+build both packages. Inspect the APKs before any feed repack. Index the
+unmodified pair and resolver module locally, then request just the app
+against a disposable copy of the target's installed package database.
+Check that removing the runtime from the index blocks a fresh install.
+Repeat with an older runtime installed and verify the solver upgrades it.
+The version floor cannot ensure that a newer runtime has a matching
+classifier. Test marker skew and its compatibility fallback separately.
+
+The 2026-12-14 x86/64 probe used 25.12.5, the pinned LuCI makefile and
+apk-tools 3.0.5. With scripts disabled in scratch roots, an unversioned
+dependency left runtime `1-r4` installed. With `>=1-r5` the solver upgraded
+the runtime first, both when adding the app and when upgrading the
+`0.1.62-r2` feed app to the `0.1.62-r3` fixture. Removal simulation placed
+the app before the runtime. These private packages reuse feed version
+numbers. Keep the local index separate from public repositories.
+
+LuCI maintainers still need to agree on the companion's location and
+whether a thin executable RPC entry point dispatching to ucode is acceptable.
+An SDK build and package selection alone do not establish that agreement,
+target coverage or ordinary six-method dispatch. Before any update, qualify
+the accepted layout on the intended SDKs and exercise real RPC calls,
+permissions, upgrade, downgrade and removal on installed packages.
+
 ## Luci-shaped copy + POT
 
 Paths below assume the fwlive monorepo and an `openwrt/luci` checkout as

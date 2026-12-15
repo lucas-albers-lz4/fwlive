@@ -12,6 +12,8 @@
 # as real files with clean history, regenerable on demand.
 #
 # Usage: ./scripts/upstream-cut.sh [--replace] [--allow-dirty] [outdir]
+#        ./scripts/upstream-cut.sh --local-native NEW_DIRECTORY
+#   --local-native exports a private two-package build fixture only.
 #   outdir defaults to out/upstream/luci-app-fwlive/
 #   Split lands on a temporary branch; --replace updates upstream/luci-app-fwlive.
 #   Uncommitted edits under openwrt-feed/luci-app-fwlive refuse the cut unless
@@ -28,13 +30,16 @@ cd "$ROOT"
 PKG=openwrt-feed/luci-app-fwlive
 REPLACE_CANONICAL=0
 ALLOW_DIRTY=0
+LOCAL_NATIVE=0
+RUNTIME=openwrt-feed/fwlive-poll-runtime
 OUT=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+		--local-native) LOCAL_NATIVE=1; shift ;;
 		--replace) REPLACE_CANONICAL=1; shift ;;
 		--allow-dirty) ALLOW_DIRTY=1; shift ;;
 		-h | --help)
-			sed -n '1,22p' "$0"
+			sed -n '1,24p' "$0"
 			exit 0
 			;;
 		-*)
@@ -51,6 +56,20 @@ while [[ $# -gt 0 ]]; do
 			;;
 	esac
 done
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	if [[ -z "$OUT" || "$REPLACE_CANONICAL" == 1 || "$ALLOW_DIRTY" == 1 ]]; then
+		echo "ERROR: --local-native requires a new directory and cannot use --replace or --allow-dirty" >&2
+		exit 1
+	fi
+	if [[ -n "$(git status --porcelain -- "$RUNTIME")" ]]; then
+		echo "ERROR: uncommitted changes under $RUNTIME" >&2
+		exit 1
+	fi
+	NATIVE_ROOT="$OUT"
+	OUT="$NATIVE_ROOT/applications/luci-app-fwlive"
+	NATIVE_RUNTIME="$NATIVE_ROOT/libs/fwlive-poll-runtime"
+	NATIVE_HEAD=$(git rev-parse HEAD)
+fi
 OUT="${OUT:-out/upstream/luci-app-fwlive}"
 CANONICAL_SPLIT_BRANCH="upstream/luci-app-fwlive"
 SPLIT_BRANCH="${CANONICAL_SPLIT_BRANCH}-cut-$$"
@@ -152,7 +171,19 @@ if git ls-tree -r "$SPLIT_BRANCH" | grep -q " commit "; then
 fi
 
 echo "== 2/5 export tree to $OUT =="
-rm -rf "$OUT"
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	mkdir -m 0700 "$NATIVE_ROOT"
+	printf 'Local build fixture only. Do not deploy or publish. Source %s\n' "$NATIVE_HEAD" >"$NATIVE_ROOT/LOCAL-ONLY"
+	mkdir -p "$NATIVE_RUNTIME"
+	if grep -q ' commit ' <<<"$(git ls-tree -r "$NATIVE_HEAD:$RUNTIME")"; then
+		echo "ERROR: gitlink in runtime" >&2
+		exit 1
+	fi
+	git archive "$NATIVE_HEAD:$RUNTIME" | tar -x -C "$NATIVE_RUNTIME"
+	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
+else
+	rm -rf "$OUT"
+fi
 mkdir -p "$OUT"
 git archive "$SPLIT_BRANCH" | tar -x -C "$OUT"
 
@@ -170,14 +201,38 @@ echo "== 3/5 rewrite monorepo-relative references =="
 sed -i 's|include $(TOPDIR)/feeds/luci/luci.mk|include ../../luci.mk|' \
 	"$OUT/Makefile"
 
-# The feed owns both package-specific Poll preparations.
-rm -rf "$OUT/legacy" "$OUT/current"
+rm -rf "$OUT/legacy"
 rm -f "$OUT/apk-recipe-profile"
-sed -Ei '/^-include \.\/(legacy|current)\/prepare\.mk$/d' "$OUT/Makefile"
-sed -i '/^# Feed WAN restore route$/,/^# End feed WAN restore route$/ {
-	/^\trestore_wan_log_baseline /!d
-	s/^\t//
-	}' "$OUT/Makefile"
+sed -i '/^-include \.\/legacy\/prepare\.mk$/d' "$OUT/Makefile"
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	# The build dependency alone lets apk keep an older installed guard.
+	local version release
+	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
+	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
+	[[ "$version" =~ ^[0-9]+([.][0-9]+)*$ && "$release" =~ ^[0-9]+$ ]] || return 1
+	# Reapply private modes at SDK build time, after the Git checkout.
+	# A SNAPSHOT build must run the same hook without a release check.
+	sed -i -e '/^LUCI_DEPENDS:=/s/$/ +fwlive-poll-runtime/' \
+		-e "/^LUCI_DEPENDS:=/a LUCI_EXTRA_DEPENDS:=fwlive-poll-runtime (>=$version-r$release)" \
+		-e 's|^-include ./current/prepare.mk$|include ./current/prepare.mk|' \
+		-e '/^# \(End feed\|Feed\) WAN restore route$/d' "$OUT/Makefile"
+	# shellcheck disable=SC2016 # Literal Make variables.
+	sed -i -e '/^include $(INCLUDE_DIR)\/version.mk$/d' \
+		-e '/^FWLIVE_CURRENT_SERIES:=/d' \
+		-e '/^ifneq ($(FWLIVE_CURRENT_SERIES),)$/d' -e '${ /^endif$/d; }' "$OUT/current/prepare.mk"
+	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
+	printf '%s\n' '## Dependencies' '' \
+		'The app requires fwlive-poll-runtime for its compiled guards and readers.' \
+		'The app owns the RPC entry point, ACL and WAN uninstall restore.' \
+		'Live polling requires both app and system-log read grants on the same session.' >>"$OUT/README.md"
+else
+	rm -rf "$OUT/current"
+	sed -i '/^-include \.\/current\/prepare\.mk$/d' "$OUT/Makefile"
+	sed -i '/^# Feed WAN restore route$/,/^# End feed WAN restore route$/ {
+		/^\trestore_wan_log_baseline /!d
+		s/^\t//
+		}' "$OUT/Makefile"
+fi
 
 # Drop the monorepo feed-wiring header comment — it references files that do
 # not exist in the luci tree (openwrt-feed/README.md, feeds.conf.example).
@@ -931,10 +986,10 @@ fail=0
 
 src_count=$(git ls-tree -r --name-only "HEAD:$PKG" | wc -l)
 # Count committed feed-only files and locales removed from the cut.
-drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk '
+drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk -v native="$LOCAL_NATIVE" '
 	BEGIN { n = 0 }
 	/^po\// && $0 !~ /^po\/templates\// { n++ }
-	/^(legacy|current)\// { n++ }
+	/^legacy\// || (!native && /^current\//) { n++ }
 	$0 == "apk-recipe-profile" { n++ }
 	END { print n }
 ')
@@ -1079,6 +1134,27 @@ fi
 
 echo "  OK: $out_count files (source $src_count minus $drop_count); Makefile include rewritten;"
 echo "  OK: luci README has no out-of-tree GitHub links; po/templates only (all other po/ dirs dropped)"
+
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	[[ "$(git rev-parse HEAD)" == "$NATIVE_HEAD" ]]
+	# Only the generator comment changes. Keep the source fingerprint
+	# compatible with an installed feed runtime of the same revision.
+	spec="$NATIVE_RUNTIME/files/classify-spec.uc"
+	fingerprint="$NATIVE_RUNTIME/files/poll-native-1"
+	cmp "$OUT/current/poll-native-1" "$fingerprint"
+	sha256sum "$spec" | cut -d' ' -f1 | cmp - "$fingerprint"
+	sed -i '2s|^// Generated from CLASSIFY_SPEC .*|// Generated classifier snapshot.|' "$spec"
+	upstream_cut_verify_artifacts "$NATIVE_RUNTIME"
+	if grep -riE 'https?://' "$OUT" "$NATIVE_RUNTIME"; then
+		echo "ERROR: URL in local package pair" >&2
+		exit 1
+	fi
+	grep -Fxq 'include ./current/prepare.mk' "$OUT/Makefile"
+	grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$OUT/Makefile"
+	grep -q 'native_wan_restore' "$OUT/Makefile"
+	echo "== 5/5 local build fixture only, do not deploy or publish: $NATIVE_ROOT =="
+	exit 0
+fi
 
 echo "== 5/5 next steps =="
 echo "  Copy $OUT into a luci fork at luci/applications/luci-app-fwlive/"

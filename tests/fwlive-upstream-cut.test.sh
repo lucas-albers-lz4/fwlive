@@ -897,6 +897,72 @@ fi
 [ ! -e "$LOCALE_OUT/po/fr" ] || die "scratch cut leaked po/fr"
 leftover=$(find "$LOCALE_OUT/po" -mindepth 1 -maxdepth 1 ! -name templates)
 [ -z "$leftover" ] || die "scratch cut leaked locale paths: $leftover"
+# Use the same committed app fixture with a committed runtime. This avoids
+# splitting the full project history again or mutating canonical refs.
+runtime=openwrt-feed/fwlive-poll-runtime
+cp -a "$ROOT/$runtime" "$LOCALE_REPO/openwrt-feed/"
+git -C "$LOCALE_REPO" add "$runtime"
+git -C "$LOCALE_REPO" commit -q -m 'native runtime fixture'
+native="$CUT_WORK/native"
+cut="$LOCALE_REPO/scripts/upstream-cut.sh"
+for option in --replace --allow-dirty; do
+	if "$cut" --local-native "$option" "$native" >/dev/null 2>&1; then
+		die "native fixture accepted $option"
+	fi
+done
+touch "$LOCALE_REPO/$runtime/uncommitted"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture accepted a dirty runtime"
+fi
+rm "$LOCALE_REPO/$runtime/uncommitted"
+"$cut" --local-native "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
+app="$native/applications/luci-app-fwlive"
+lib="$native/libs/fwlive-poll-runtime"
+[[ -f "$native/LOCAL-ONLY" && ! -e "$app/legacy" && ! -e "$app/apk-recipe-profile" ]]
+[[ $(find "$app/po" -type f -printf '%P\n') == templates/luci-app-fwlive.pot ]]
+grep -Fxq 'LUCI_PKGARCH:=all' "$app/Makefile"
+grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$app/Makefile"
+grep -q 'native_wan_restore' "$app/Makefile"
+grep -q '+ucode-mod-resolv' "$lib/Makefile"
+! grep -Eq '(/rpcd/|install-if)' "$lib/Makefile" || die "runtime must not own RPC or install-if"
+for source in guard.c read-peer.c; do
+	cmp "$lib/src/$source" "$ROOT/$runtime/src/$source"
+done
+cmp "$app/current/poll-native-1" "$lib/files/poll-native-1"
+cmp "$lib/files/poll-native-1" "$ROOT/$runtime/files/poll-native-1"
+diff <(tail -n +3 "$lib/files/classify-spec.uc") <(tail -n +3 "$ROOT/$runtime/files/classify-spec.uc")
+version=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$runtime/Makefile")
+release=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$runtime/Makefile")
+grep -Fxq "LUCI_EXTRA_DEPENDS:=fwlive-poll-runtime (>=$version-r$release)" "$app/Makefile"
+
+# Exercise the post-prepare hook under a SNAPSHOT version. Git does not
+# preserve private modes, so these must be set during SDK preparation.
+mkdir "$CUT_WORK/prepared"
+cp -a "$app/root" "$CUT_WORK/prepared/"
+make -s -C "$app" -f - VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$CUT_WORK/prepared" <<'MAKE'
+include current/prepare.mk
+all:
+	$(foreach hook,$(Hooks/Prepare/Post),$(call $(hook)))
+MAKE
+exec_dir="$CUT_WORK/prepared/root/usr/libexec"
+[[ $(find "$exec_dir/rpcd" -type f -printf '%f\n') == fwlive ]]
+cmp "$exec_dir/rpcd/fwlive" "$app/current/fwlive-entry"
+cmp "$app/root/usr/share/rpcd/acl.d/luci-app-fwlive.json" "$ROOT/$PKG/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
+[[ $(stat -c %a "$exec_dir/rpcd/fwlive") == 700 ]]
+[[ $(stat -c %a "$exec_dir/fwlive-wan-native/toggle.sh") == 600 ]]
+grep -q 'poll_admitted_fetch guarded' "$exec_dir/fwlive-poll/fwlive.sh"
+grep -q 'native_wan_toggle enable' "$exec_dir/fwlive-poll/fwlive.sh"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture overwrote an existing directory"
+fi
+printf '\n// scripts/gen-all.sh\n' >>"$LOCALE_REPO/$runtime/src/guard.c"
+git -C "$LOCALE_REPO" commit -qam 'runtime scanner probe'
+if "$cut" --local-native "$CUT_WORK/leak" >"$CUT_WORK/leak.log" 2>&1; then
+	die "native fixture accepted a runtime monorepo reference"
+fi
+grep -q 'post-rewrite artifact leakage: src/guard.c' "$CUT_WORK/leak.log"
+ok "private native pair keeps SNAPSHOT preparation, one owner, app restore and runtime checks"
+
 # Fail closed if a locale dir leaks after drop: plant po/fr in a copy.
 LEAK_OUT="$CUT_WORK/extra-locale-leak"
 cp -a "$LOCALE_OUT" "$LEAK_OUT"
