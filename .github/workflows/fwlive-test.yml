@@ -109,12 +109,28 @@ jobs:
             echo "=== docker-sdk build: OpenWrt $version_key ($package_format) ==="
             OWRT_MAKE_JOBS=4 ./scripts/docker-sdk.sh build --target x86-64 --version "$version_key"
           done
+          OWRT_MAKE_JOBS=4 ./scripts/docker-sdk.sh build --target armsr-armv8 --version 25.12
       - name: Inspect real package payloads
         if: steps.packaging.outputs.run_matrix != 'false'
         run: |
           set -euo pipefail
           source ./scripts/lib/sdk-matrix.sh
           version="$(sed -n 's/^PKG_VERSION:=//p' openwrt-feed/luci-app-fwlive/Makefile)"
+
+          extract_apk() {
+            local target="$1" version_key="$2" package="$3" payload_dir="$4" sdk_image
+            mkdir -p "$payload_dir"
+            sdk_image="$(sdk_matrix_read_digest_cache "$target" "$version_key")" || {
+              echo "no SDK image digest for $target $version_key" >&2
+              return 1
+            }
+            docker run --rm \
+              --user "$(id -u):$(id -g)" \
+              -v "$package:/tmp/fwlive-package.apk:ro" \
+              -v "$payload_dir:/payload" \
+              "$sdk_image" sh -c \
+              'cd /payload && /builder/staging_dir/host/bin/apk --allow-untrusted extract /tmp/fwlive-package.apk'
+          }
 
           for version_key in 23.05 24.10 25.12; do
             version_label="$(sdk_matrix_version_label "$version_key")"
@@ -138,17 +154,7 @@ jobs:
             payload_dir=""
             if [ "$package_format" = apk ]; then
               payload_dir="$RUNNER_TEMP/fwlive-apk-payload-$version_key"
-              mkdir -p "$payload_dir"
-              sdk_image="$(sdk_matrix_read_digest_cache x86-64 "$version_key")" || {
-                echo "no SDK image digest for x86-64 $version_key" >&2
-                exit 1
-              }
-              docker run --rm \
-                --user "$(id -u):$(id -g)" \
-                -v "$package:/tmp/fwlive-package.apk:ro" \
-                -v "$payload_dir:/payload" \
-                "$sdk_image" sh -c \
-                'cd /payload && /builder/staging_dir/host/bin/apk --allow-untrusted extract /tmp/fwlive-package.apk'
+              extract_apk x86-64 "$version_key" "$package" "$payload_dir"
             fi
 
             FWLIVE_REQUIRE_PACKAGE=1 \
@@ -162,6 +168,21 @@ jobs:
               FWLIVE_PACKAGE="$package" \
               FWLIVE_PAYLOAD_DIR="$payload_dir" \
               bash tests/fwlive-package-lifecycle.test.sh
+          done
+
+          version_label="$(sdk_matrix_version_label 25.12)"
+          shopt -s nullglob
+          for target in x86-64 armsr-armv8; do
+            arch="$(sdk_matrix_package_arch "$target")"
+            output="$GITHUB_WORKSPACE/out/$arch/$version_label"
+            sdk_matrix_out_poll_runtime_candidates "$output" runtimes
+            if [[ "${#runtimes[@]}" != 1 || ! -f "${runtimes[0]}" ]]; then
+              echo "expected exactly one runtime APK for $arch under $output" >&2
+              exit 1
+            fi
+            runtime_payload="$RUNNER_TEMP/fwlive-runtime-payload-$arch"
+            extract_apk "$target" 25.12 "${runtimes[0]}" "$runtime_payload"
+            python3 -B tests/fwlive-ucode-payload.test.py 25.12-runtime "$runtime_payload"
           done
 
   # Tier 2 mocked LuCI view smoke — required check (add test-view-mock to branch protection).
