@@ -1,5 +1,17 @@
 # Security review state
 
+**2026-12-14 native Poll orchestration delta.** The prepared 25.12 app
+normalizes the requested window inside the existing authorized ucode reader.
+After acquiring an admission slot and verifying the runtime fingerprint, the
+guarded process executes a fixed owner with the decimal window. The owner
+inherits the admission slot and rpcd parent-death guard. Its source, filter
+and publisher keep separate deadlines and private reply spools. It appends the
+adaptive fields within the final byte cap and records feedback after a
+successful reply publication. The shared state keeps the existing path, lock
+and newline-terminated format. Host contracts cover source descriptor
+inheritance, partial writes, capped final replies, failure replies and the
+adaptive policy. Installed lifecycle and package skew are checked separately.
+
 **2026-12-13 disposable APK hook proof.** A marker-only fixture under
 `experiments/ucode-rpcd-poll/package/upgrade-hooks/` checks incoming APK
 script order on OpenWrt 25.12.5 with apk-tools 3.0.5. A nonzero incoming

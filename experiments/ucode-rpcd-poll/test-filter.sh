@@ -25,7 +25,7 @@ expect_failure() {
 for FWLIVE_SUMMARY in 0 1; do
 	for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 		"${filter[@]}" < "$fixtures/$fixture" > "$work/filter-reply"
-		"${installed[@]}" 2000 < "$fixtures/$fixture" | cmp - "$work/filter-reply"
+		"${installed[@]}" 2000 "$FWLIVE_SUMMARY" < "$fixtures/$fixture" | cmp - "$work/filter-reply"
 		case "$(< "$work/filter-reply")" in
 			'{"log":['*'],"messages_received":'[0-9]*'}') ;;
 			*) printf 'unexpected shell merge delimiters in %s\n' "$fixture" >&2; exit 1 ;;
@@ -64,7 +64,7 @@ jq -e --slurpfile input "$work/filter-stream" '
 # The AWK encoder uses six bytes per DEL in its 1 KiB summary budget.
 jq -cn '{log:[range(3) | {msg: ("fw4: DROP IN=wan SRC=" + ("\u007f" * 54) + tostring)}]}' > "$work/filter-stream"
 jq -c '.log[]' "$work/filter-stream" | "${classify[@]}" -v SUMMARY=1 | jq -S . > "$work/filter-baseline"
-"${installed[@]}" 3 < "$work/filter-stream" | jq -S . > "$work/filter-normalized"
+"${installed[@]}" 3 1 < "$work/filter-stream" | jq -S . > "$work/filter-normalized"
 jq -e '.summary.truncated == true' "$work/filter-baseline" >/dev/null
 diff -u "$work/filter-baseline" "$work/filter-normalized"
 
@@ -86,17 +86,17 @@ expect_failure "${filter[@]}" < "$work/filter-stream"
 printf '{"log":[{"msg":"%1024s"}]}' '' | "${filter[@]}" | cmp - "$work/filter-empty"
 printf '{"log":[{"msg":"%1025s"}]}' '' > "$work/filter-stream"
 expect_failure "${filter[@]}" < "$work/filter-stream"
-"${installed[@]}" 1 < "$work/filter-stream" | cmp - "$work/filter-empty"
+"${installed[@]}" 1 0 < "$work/filter-stream" | cmp - "$work/filter-empty"
 
 # The guarded caller passes the admitted window to the installed worker.
 printf '%s' '{"log":[{"msg":"one"},{"msg":"two"}]}' > "$work/filter-stream"
-if "${installed[@]}" 1 < "$work/filter-stream" > "$work/filter-reply"; then
+if "${installed[@]}" 1 0 < "$work/filter-stream" > "$work/filter-reply"; then
 	printf '%s\n' 'installed filter accepted more rows than the admitted window' >&2
 	exit 1
 fi
 test ! -s "$work/filter-reply"
 if [[ -c /dev/full ]]; then
-	if "${installed[@]}" 50 <<< '{"log":[]}' > /dev/full; then
+	if "${installed[@]}" 50 0 <<< '{"log":[]}' > /dev/full; then
 		printf '%s\n' 'installed filter returned success after a failed stdout flush' >&2
 		exit 1
 	fi

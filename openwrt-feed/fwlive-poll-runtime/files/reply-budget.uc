@@ -18,7 +18,9 @@ export function captureReply(command, deadline, allowFileLimit, input) {
 	const status = system([
 		'/bin/busybox', 'ash', '-c',
 		'ulimit -f "$1" || exit 1; out=$2; in=$3; shift 3; ' +
-		'if [ "$in" != - ]; then exec <&"$in"; fi; exec "$@" >&"$out"',
+		// Reopen the source at offset zero. A buffered seek in the owner
+		// can leave the underlying descriptor positioned after the data.
+		'if [ "$in" != - ]; then exec <"/proc/self/fd/$in"; fi; exec "$@" >&"$out"',
 		'fwlive-log-reply', FILE_BLOCKS, file.fileno(), input ? input.fileno() : '-', ...command
 	], deadline);
 	if (status !== 0 && !(allowFileLimit && status === 3)) {
@@ -34,7 +36,7 @@ export function captureReply(command, deadline, allowFileLimit, input) {
 		file.close();
 		return null;
 	}
-	return { file, status };
+	return { file, status, bytes };
 };
 
 export function publishReply(reply, guardedPublish) {
