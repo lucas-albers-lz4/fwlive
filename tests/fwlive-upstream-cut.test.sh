@@ -947,6 +947,8 @@ grep -Fxq 'LUCI_PKGARCH:=all' "$app/Makefile"
 grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$app/Makefile"
 grep -q 'native_wan_restore' "$app/Makefile"
 grep -q '+ucode-mod-resolv' "$lib/Makefile"
+grep -Fxq "PKG_LICENSE:=Apache-2.0" "$lib/Makefile"
+grep -qE '^PKG_MAINTAINER:=[^[:space:]].+' "$lib/Makefile"
 ! grep -Eq '(/rpcd/|install-if)' "$lib/Makefile" || die "runtime must not own RPC or install-if"
 for source in guard.c read-peer.c; do
 	cmp "$lib/src/$source" "$ROOT/$runtime/src/$source"
