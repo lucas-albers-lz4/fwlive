@@ -89,7 +89,7 @@ git -C "$PRODUCTION_REPO" config user.email 'fwlive-test@example.com'
 git -C "$PRODUCTION_REPO" config user.name 'fwlive-test'
 git -C "$PRODUCTION_REPO" add .
 git -C "$PRODUCTION_REPO" commit -q -m 'invalid README path fixture'
-if (cd "$PRODUCTION_REPO" && ./scripts/upstream-cut.sh "$CUT_WORK/production-invalid") \
+if (cd "$PRODUCTION_REPO" && NATIVE_HEAD=refs/heads/no-such-cut ./scripts/upstream-cut.sh "$CUT_WORK/production-invalid") \
 	>"$CUT_WORK/production.out" 2>"$CUT_WORK/production.err"; then
 	die "production cut accepted the invalid README path fixture"
 fi
@@ -98,6 +98,23 @@ grep -Fq 'README row names a path the cut does not ship' "$CUT_WORK/production.o
 grep -Fq 'missing-production-path.js' "$CUT_WORK/production.out" \
 	|| die "production cut diagnostic omitted the invalid fixture path"
 ok "production cut runs README gate against the exported artifact"
+
+# A failed split-branch creation must never delete a pre-existing branch.
+if (cd "$PRODUCTION_REPO" && bash -ec '
+	branch=upstream/luci-app-fwlive-cut-$$
+	git branch "$branch"
+	printf "%s\n" "$branch" >"$1"
+	exec ./scripts/upstream-cut.sh "$2"
+' bash "$CUT_WORK/pre-existing-split" "$CUT_WORK/collision") \
+	>"$CUT_WORK/collision.out" 2>"$CUT_WORK/collision.err"; then
+	die "production cut overwrote a pre-existing temporary branch"
+fi
+pre_existing_split=$(cat "$CUT_WORK/pre-existing-split")
+grep -q 'could not create temporary split branch' "$CUT_WORK/collision.err" \
+	|| die "branch collision failed without a useful diagnostic"
+[[ $(git -C "$PRODUCTION_REPO" rev-parse "$pre_existing_split") == $(git -C "$PRODUCTION_REPO" rev-parse HEAD) ]] \
+	|| die "branch collision deleted or changed the pre-existing ref"
+ok "production cut preserves a pre-existing temporary branch"
 
 PROMOTE_REPO="$(mktemp -d)"
 git -C "$PROMOTE_REPO" init -q -b main
@@ -897,6 +914,80 @@ fi
 [ ! -e "$LOCALE_OUT/po/fr" ] || die "scratch cut leaked po/fr"
 leftover=$(find "$LOCALE_OUT/po" -mindepth 1 -maxdepth 1 ! -name templates)
 [ -z "$leftover" ] || die "scratch cut leaked locale paths: $leftover"
+# Use the same committed app fixture with a committed runtime. This avoids
+# splitting the full project history again or mutating canonical refs.
+runtime=openwrt-feed/fwlive-poll-runtime
+cp -a "$ROOT/$runtime" "$LOCALE_REPO/openwrt-feed/"
+git -C "$LOCALE_REPO" add "$runtime"
+git -C "$LOCALE_REPO" commit -q -m 'native runtime fixture'
+native="$CUT_WORK/native"
+cut="$LOCALE_REPO/scripts/upstream-cut.sh"
+for option in --replace --allow-dirty; do
+	if "$cut" --local-native "$option" "$native" >/dev/null 2>&1; then
+		die "native fixture accepted $option"
+	fi
+done
+git -C "$LOCALE_REPO" config status.showUntrackedFiles no
+touch "$LOCALE_REPO/$runtime/uncommitted"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture accepted a dirty runtime"
+fi
+rm "$LOCALE_REPO/$runtime/uncommitted"
+touch "$LOCALE_REPO/$PKG/uncommitted"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture accepted a dirty app"
+fi
+rm "$LOCALE_REPO/$PKG/uncommitted"
+"$cut" --local-native "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
+app="$native/applications/luci-app-fwlive"
+lib="$native/libs/fwlive-poll-runtime"
+[[ -f "$native/LOCAL-ONLY" && ! -e "$app/legacy" && ! -e "$app/apk-recipe-profile" ]]
+[[ $(find "$app/po" -type f -printf '%P\n') == templates/luci-app-fwlive.pot ]]
+grep -Fxq 'LUCI_PKGARCH:=all' "$app/Makefile"
+grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$app/Makefile"
+grep -q 'native_wan_restore' "$app/Makefile"
+grep -q '+ucode-mod-resolv' "$lib/Makefile"
+grep -Fxq "PKG_LICENSE:=Apache-2.0" "$lib/Makefile"
+grep -qE '^PKG_MAINTAINER:=[^[:space:]].+' "$lib/Makefile"
+! grep -Eq '(/rpcd/|install-if)' "$lib/Makefile" || die "runtime must not own RPC or install-if"
+for source in guard.c read-peer.c; do
+	cmp "$lib/src/$source" "$ROOT/$runtime/src/$source"
+done
+cmp "$app/current/poll-native-1" "$lib/files/poll-native-1"
+cmp "$lib/files/poll-native-1" "$ROOT/$runtime/files/poll-native-1"
+diff <(tail -n +3 "$lib/files/classify-spec.uc") <(tail -n +3 "$ROOT/$runtime/files/classify-spec.uc")
+version=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$runtime/Makefile")
+release=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$runtime/Makefile")
+grep -Fxq "LUCI_EXTRA_DEPENDS:=fwlive-poll-runtime (>=$version-r$release)" "$app/Makefile"
+
+# Exercise the post-prepare hook under a SNAPSHOT version. Git does not
+# preserve private modes, so these must be set during SDK preparation.
+mkdir "$CUT_WORK/prepared"
+cp -a "$app/root" "$CUT_WORK/prepared/"
+make -s -C "$app" -f - VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$CUT_WORK/prepared" <<'MAKE'
+include current/prepare.mk
+all:
+	$(foreach hook,$(Hooks/Prepare/Post),$(call $(hook)))
+MAKE
+exec_dir="$CUT_WORK/prepared/root/usr/libexec"
+[[ $(find "$exec_dir/rpcd" -type f -printf '%f\n') == fwlive ]]
+cmp "$exec_dir/rpcd/fwlive" "$app/current/fwlive-entry"
+cmp "$app/root/usr/share/rpcd/acl.d/luci-app-fwlive.json" "$ROOT/$PKG/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
+[[ $(stat -c %a "$exec_dir/rpcd/fwlive") == 700 ]]
+[[ $(stat -c %a "$exec_dir/fwlive-wan-native/toggle.sh") == 600 ]]
+grep -q 'poll_admitted_fetch guarded' "$exec_dir/fwlive-poll/fwlive.sh"
+grep -q 'native_wan_toggle enable' "$exec_dir/fwlive-poll/fwlive.sh"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture overwrote an existing directory"
+fi
+printf '\n// scripts/gen-all.sh\n' >>"$LOCALE_REPO/$runtime/src/guard.c"
+git -C "$LOCALE_REPO" commit -qam 'runtime scanner probe'
+if "$cut" --local-native "$CUT_WORK/leak" >"$CUT_WORK/leak.log" 2>&1; then
+	die "native fixture accepted a runtime monorepo reference"
+fi
+grep -q 'post-rewrite artifact leakage: src/guard.c' "$CUT_WORK/leak.log"
+ok "private native pair keeps SNAPSHOT preparation, one owner, app restore and runtime checks"
+
 # Fail closed if a locale dir leaks after drop: plant po/fr in a copy.
 LEAK_OUT="$CUT_WORK/extra-locale-leak"
 cp -a "$LOCALE_OUT" "$LEAK_OUT"
