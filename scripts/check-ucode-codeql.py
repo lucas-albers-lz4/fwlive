@@ -118,6 +118,7 @@ def check_source_contracts(run, codeql, producer_root):
     shipped_db = producer_root / "database"
     check_wan_reload_commands(query, fixture_db, shipped_db)
     check_rule_commands(query, fixture_db, shipped_db)
+    check_state_opens(query, fixture_db, shipped_db)
 
 
 def check_rows(label, actual, expected):
@@ -171,6 +172,32 @@ def check_rule_commands(query, fixture_db, shipped_db):
                    (path, "fixed-uci-read"): 1,
                    (path, "fixed-nft-read"): 1,
                }))
+
+
+def check_state_opens(query, fixture_db, shipped_db):
+    adaptive = "usr/libexec/fwlive-poll-runtime/adaptive-state.uc"
+    wan = "usr/libexec/fwlive-wan-native/state.uc"
+    fixtures = query("state-open-fixtures", fixture_db, "PrivateStateOpens.ql")
+    expected_fixtures = Counter({
+        (adaptive, 5, "exclusive-private-open"): 1,
+        (adaptive, 6, "other-open"): 1,
+        (adaptive, 7, "other-open"): 1,
+        (adaptive, 8, "other-open"): 1,
+        (adaptive, 9, "read-write-reopen"): 1,
+        (adaptive, 10, "other-open"): 1,
+        (wan, 5, "other-open"): 1,
+    })
+    check_rows("State open fixtures",
+               Counter((path, line, shape) for path, shape, line, _ in fixtures), expected_fixtures)
+    shipped = query("state-open-shipped", shipped_db, "PrivateStateOpens.ql")
+    expected_shipped = Counter({
+        (adaptive, "exclusive-private-open"): 2,
+        (adaptive, "read-write-reopen"): 1,
+        (wan, "exclusive-private-open"): 2,
+        (wan, "read-write-reopen"): 1,
+    })
+    check_rows("State open shipped source",
+               Counter((path, shape) for path, shape, _, _ in shipped), expected_shipped)
 
 
 def scan(consumer, output, run_id):
