@@ -394,6 +394,7 @@ bash tests/guard-feed-deploy.test.sh
 
 echo "== fwlive package payload layout (R9a) ==" >&2
 bash tests/fwlive-package-payload.test.sh
+bash tests/fwlive-ucode-payload-host.test.sh
 
 echo "== fwlive package lifecycle hook (#389 / #420) ==" >&2
 bash tests/fwlive-package-lifecycle.test.sh

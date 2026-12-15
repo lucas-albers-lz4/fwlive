@@ -26,23 +26,36 @@ includes the helper for configured log files.
 
 ## Package evidence
 
-The `test-ipk-payload` job compares the exact installed `.uc` path and
-content sets against Git blobs for each legacy app, the 25.12 app, and
-the two 25.12 runtime architectures. The 25.12 app carries 11 ucode
-modules, the runtime carries 14, and the legacy apps carry 3 and 4.
-The union comprises 27 distinct source files.
+When the packaging path gate selects the SDK matrix, `test-ipk-payload`
+builds four cells. The [verifier](../../tests/fwlive-ucode-payload.test.py)
+compares the complete set of extracted `.uc` paths and their bytes with Git
+blobs at `HEAD`. The SDK job supplies `FWLIVE_PAYLOAD_RELEASE` for the app.
+It checks one copy of the noarch app and both target runtime APKs.
 
-Run the same comparison against an already extracted package from the
-matching source checkout:
+| SDK target | OpenWrt | App modules | Runtime modules |
+| --- | --- | ---: | ---: |
+| x86/64 | 23.05.5 | 3 | — |
+| x86/64 | 24.10.8 | 4 | — |
+| x86/64 | 25.12.5 | 11 | 14 |
+| armsr/armv8 | 25.12.5 | Same noarch profile, checked on x86/64 | 14 |
+
+The union comprises 27 distinct source files. The
+[fast host fixture](../../tests/fwlive-ucode-payload-host.test.sh) assembles
+the four layouts from committed sources and checks that extra, changed,
+missing and symlinked modules fail. It requires no SDK. A source-shaped IPK
+fixture without a release label skips the full app inventory comparison.
+
+Run either check from the matching source checkout.
 
 ```sh
+bash tests/fwlive-ucode-payload-host.test.sh
 python3 -B tests/fwlive-ucode-payload.test.py 25.12-runtime /path/to/extracted-runtime
 ```
 
-Use the SDK archive tooling to extract the package and the feed
-verification process if checking signed release artifacts. The file
-comparison establishes package contents. Installed QEMU tests establish
-credential and route selection, including optional runtime installation
-and real worker execution. Record the OpenWrt patch release, source
-commit, architecture, and package hashes with those results. Requalify
-the native paths when adding a later supported OpenWrt series.
+The comparison covers `.uc` files only. It excludes the `poll-native-1`
+fingerprints, `abi-1` and `peers-1` markers, executable helpers, inline
+ucode and package signatures. Verify signed artifacts through the feed
+process before extraction. Use installed guest tests for worker selection,
+authorization and fallback behavior. Record the OpenWrt patch release,
+source commit, architecture and package hashes with those results.
+Requalify the native paths when adding a supported OpenWrt series.

@@ -37,6 +37,7 @@ expect_match scripts/docker-sdk.sh
 expect_match scripts/ci-packaging-paths.sh
 expect_match docker-compose.yml
 expect_match tests/fwlive-package-payload.test.sh
+expect_match tests/fwlive-ucode-payload.test.py
 expect_match tests/fwlive-package-lifecycle.test.sh
 expect_match tests/fwlive-package-payload-apk-host.test.sh
 expect_match scripts/lib/sdk-apk.sh
@@ -54,12 +55,12 @@ job_block="$(awk '
 	/^  [A-Za-z0-9_-]+:/ { if (p) exit }
 	p { print }
 ' "$ROOT/.github/workflows/fwlive-test.yml")"
-if printf '%s\n' "$job_block" | grep -qE '^    if:'; then
+if grep -qE '^    if:' <<<"$job_block"; then
 	bad "test-ipk-payload job must not have an if: (required check)"
 else
 	ok "test-ipk-payload job is unconditional"
 fi
-if printf '%s\n' "$job_block" | grep -c 'steps.packaging.outputs.run_matrix != .false.' | grep -qx 2; then
+if [[ "$(grep -c 'steps.packaging.outputs.run_matrix != .false.' <<<"$job_block")" == 2 ]]; then
 	ok "SDK build and inspect steps are gated"
 else
 	bad "expected both SDK steps to gate on packaging.outputs.run_matrix"

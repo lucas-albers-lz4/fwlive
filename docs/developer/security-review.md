@@ -1491,6 +1491,8 @@ reopen an accepted residual without new evidence.
 
 > **2026-09-21 #370 payload follow-up:** The required per-PR payload job builds and inspects current-version 23.05 IPK, 24.10 IPK, and 25.12 APK artifacts with `FWLIVE_REQUIRE_PACKAGE=1`. The format-aware payload inspector checks shipped modules, ACL/menu files, libexec layout, and executable modes; the lifecycle test executes extracted IPK `prerm-pkg` cases and checks the APK pre-deinstall contract when present, while APK data-only extraction does not execute the APK hook.
 >
+> **2026-12-14 #1624:** The #557 gate now selects four SDK builds, adding 25.12.5 armsr/armv8 to the three x86/64 builds. Host tests cover the verifier path matcher and the four module layouts on every PR.
+>
 > **2026-09-23 #557:** The `test-ipk-payload` check still always reports (job id stays required). The three-cell SDK build and `FWLIVE_REQUIRE_PACKAGE=1` inspect run only when packaging-relevant paths change, or when path detection fail-closes (missing/all-zero/unusable base SHA, fetch failure, or diff failure). Host `test` still runs the source-shaped payload/lifecycle inspectors on every PR.
 >
 > **2026-09-19 #378 Phase 2 delta:** `rules` is nft-only. The `iptables-save` dump path, `IPTABLES_TIMEOUT`, and `__rulesmap_iptables` CLI hook are gone. Detect failure is `unknown`/`no_backend`; a selected nft dump still uses `nft_failed`. Sticky `/tmp`, mktemp fail-closed, the then-current timeout arrangement (later removed by #1053), size/key caps, and first-wins dedup are unchanged at this historical snapshot. No ACL, DOM sink, or LuCI change.
@@ -1831,6 +1833,7 @@ change. This scoped smoke review is not a full security audit.
 | Workflow inputs into `run:` bodies | 2026-10-03 | Delta + host tests | Dispatch values enter shell only through step `env`; tag grammar/control characters are checked before writing step output or `GITHUB_ENV`. Checkout uses the validated step output in `refs/tags/...`; commit/HEAD and push SHA are verified before repository install/scripts. `tests/release-tag-validation.test.py`, actionlint and zizmor pass; no workflow run. The earlier permission/secret/pinning review remains as recorded above. |
 | LuCI view (templates / shipped JS) | 2026-10-02 | Scoped UI delta (full source pass 2026-10-01) | #1129 accessible-name behavior passed in the mocked Chromium fixture; prior installed 24.10 evidence remains dated 2026-10-01 and does not cover this change. |
 | Package/install surface (Makefiles, prerm, feed layout) | 2026-10-01 | Full source + scoped fresh proof | All current package metadata/hooks/ACL/menu and generated payload modes checked; real artifacts on all three lines inspected. Actual 24.10/25.12 lifecycle checked. #1097 installer preclear defect is resolved in PR #1114, with host negative controls and two actual same-version 24.10.8 IPK reinstall checks; this does not add an APK transition result. |
+| #1624 ucode package payload | 2026-12-14 | Scoped host and SDK checks | [SDK job on abdd292](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49475752200/job/152306778418) matched 3, 4 and 11 app modules and 14 runtime modules per architecture. Host fixtures also reject invalid module sets and bytes. See [scope](ucode-rpc-validation.md#package-evidence). |
 | #370 package payload | 2026-10-01 | Full source + scoped fresh proof | Fresh 23.05/24.10 IPK and 25.12 APK SDK artifacts inspected, including 14 JS modules, ACL/menu/libexec, modes and lifecycle metadata. Actual APK lifecycle separately checked on 25.12. |
 | #370 installed matrix | 2026-10-01 | Full source + scoped fresh proof | Fresh artifact-only current 24.10 IPK/25.12 APK, helper/ACL hashes, real nft/log pipeline and uninstall restore. 24.10 browser and authenticated roles, 25.12 read-only roles checked. No fresh 23.05/armsr/hardware run. |
 | Build inputs (`feeds.lock`, `package-lock.json`) | 2026-10-01 | Full source + scoped fresh proof | All current pins/cache ownership/freshness and locked dependencies reassessed; fresh three-cell SDK builds and within-cell reproducibility passed. npm install audit reported no known vulnerabilities at execution time. |
@@ -3334,5 +3337,6 @@ The package job checks each app payload and both 25.12 runtime payloads
 against their committed ucode source paths and bytes. The
 [native RPC validation guide](ucode-rpc-validation.md) records dispatch,
 compatibility paths, and the authorization and privileged operations that
-require runtime evidence. These checks cover package contents and leave the
-shipped ACL, dispatch, and publishing workflow untouched.
+require runtime evidence. The comparison covers extracted `.uc` files only.
+It excludes capability markers, ELF binaries, signatures and execution.
+The shipped ACL, dispatch and publishing workflow are unchanged.
