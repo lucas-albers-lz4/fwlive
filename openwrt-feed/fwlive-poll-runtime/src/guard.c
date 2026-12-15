@@ -16,6 +16,7 @@
 #define EXEC_FAILURE 127
 #define COMPANION "/usr/libexec/fwlive-poll/fwlive.sh"
 #define COLLECTOR "/usr/libexec/fwlive-poll-runtime/guarded-reply.uc"
+#define FILTER "/usr/libexec/fwlive-poll-runtime/poll-filter-worker.uc"
 
 static int decimal(const char *text, unsigned int maximum, unsigned int *result)
 {
@@ -84,7 +85,8 @@ int main(int argc, char **argv)
 	if (argc != 4 || !decimal(argv[2], INT_MAX, &expected) || expected <= 1 ||
 	    !guard_parent((pid_t)expected))
 		return FAILURE;
-	if (!strcmp(argv[1], "collector") || !strcmp(argv[1], "source")) {
+	if (!strcmp(argv[1], "collector") || !strcmp(argv[1], "filter-collector") ||
+	    !strcmp(argv[1], "filter") || !strcmp(argv[1], "source")) {
 		if (!decimal(argv[3], 2000, &value) || value == 0)
 			return FAILURE;
 		char lines[5];
@@ -92,6 +94,10 @@ int main(int argc, char **argv)
 			return FAILURE;
 		if (!strcmp(argv[1], "collector")) {
 			execl("/usr/bin/ucode", "ucode", "-S", COLLECTOR, lines, (char *)NULL);
+		} else if (!strcmp(argv[1], "filter-collector")) {
+			execl("/usr/bin/ucode", "ucode", "-S", COLLECTOR, lines, "filter", (char *)NULL);
+		} else if (!strcmp(argv[1], "filter")) {
+			execl("/usr/bin/ucode", "ucode", "-S", FILTER, lines, (char *)NULL);
 		} else {
 			char request[48];
 			if (snprintf(request, sizeof(request), "{\"lines\":%u,\"stream\":false}", value) < 0)

@@ -10,15 +10,16 @@ const PUBLISH_MS = 1000;
 // the immediate child supervised by system(). No program receives a path
 // to the spool. The extra block makes a capped write distinguishable from
 // a successful reply at exactly REPLY_BYTES.
-export function captureReply(command, deadline, allowFileLimit) {
+export function captureReply(command, deadline, allowFileLimit, input) {
 	const file = mkstemp('fwlive-log-reply');
 	if (!file)
 		return null;
 
 	const status = system([
 		'/bin/busybox', 'ash', '-c',
-		'ulimit -f "$1" || exit 1; fd=$2; shift 2; exec "$@" >&"$fd"',
-		'fwlive-log-reply', FILE_BLOCKS, file.fileno(), ...command
+		'ulimit -f "$1" || exit 1; out=$2; in=$3; shift 3; ' +
+		'if [ "$in" != - ]; then exec <&"$in"; fi; exec "$@" >&"$out"',
+		'fwlive-log-reply', FILE_BLOCKS, file.fileno(), input ? input.fileno() : '-', ...command
 	], deadline);
 	if (status !== 0 && !(allowFileLimit && status === 3)) {
 		file.close();

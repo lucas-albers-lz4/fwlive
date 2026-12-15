@@ -12,6 +12,7 @@ const SHELL_DST = path.join(ROOT,
 	'openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-is-firewall-event.sh');
 const AWK_DST = path.join(ROOT,
 	'openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-is-firewall-event.awk');
+const UCODE_DST = path.join(ROOT, 'openwrt-feed/fwlive-poll-runtime/files/classify-spec.uc');
 const LUCI_DST = path.join(ROOT,
 	'openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js');
 const GEN_SHELL = path.join(ROOT, 'scripts/gen-shell-classifier.js');
@@ -30,6 +31,11 @@ assert.equal(fs.statSync(AWK_DST).mode & 0o111, 0,
 	'fwlive-is-firewall-event.awk must not be executable');
 const awkSyntax = spawnSync('awk', ['-f', AWK_DST], { input: '', encoding: 'utf8' });
 assert.equal(awkSyntax.status, 0, 'generated awk fails syntax check: ' + awkSyntax.stderr);
+
+const ucode = spawnSync(process.execPath, [GEN_SHELL, '--ucode-spec'], { encoding: 'utf8' });
+assert.equal(ucode.status, 0, ucode.stderr || ucode.stdout);
+assert.strictEqual(ucode.stdout, fs.readFileSync(UCODE_DST, 'utf8'),
+	'classify-spec.uc is stale — run ./scripts/gen-all.sh and commit');
 
 const kvCases = [
 	['IN=br-drop OUT= ACCEPT', ' OUT= ACCEPT'],

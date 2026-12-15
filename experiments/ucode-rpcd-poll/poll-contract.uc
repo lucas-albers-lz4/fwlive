@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { MAX_LINES as ROWS_MAX_LINES, MAX_BYTES, read_poll_bytes as read_bytes, logd_rows as validate_rows, select_rows as classify_rows } from './poll-rows.uc';
+
+export const MAX_LINES = ROWS_MAX_LINES;
+export const read_poll_bytes = read_bytes;
+
 const DEFAULT_LINES = 50;
-export const MAX_LINES = 2000;
 const MAX_MESSAGE_BYTES = 1024;
 
 export function poll_grants(sid) {
@@ -49,69 +53,12 @@ export function poll_lines(addresses) {
 	return min(int(digits, 10), MAX_LINES);
 };
 
-// Internal classifier input only. All native logd fields are scalars. Rebuild
-// each object so arbitrary nested "msg" keys cannot be seen by the AWK scanner.
 export function logd_rows(reply, lines) {
-	if (type(lines) != 'int' || lines < 1 || lines > MAX_LINES ||
-	    type(reply) != 'object' || type(reply.log) != 'array' ||
-	    length(reply.log) > lines)
-		return null;
-
-	const rows = [];
-	for (let entry in reply.log) {
-		if (type(entry) != 'object' || type(entry.msg) != 'string' ||
-		    length(entry.msg) > MAX_MESSAGE_BYTES || index(entry.msg, chr(0)) >= 0)
-			return null;
-
-		const row = { msg: entry.msg };
-		for (let key in ['id', 'priority', 'source', 'time']) {
-			if (!(key in entry))
-				continue;
-			if (type(entry[key]) != 'int' || entry[key] < 0 ||
-			    (key != 'time' && entry[key] > 0xffffffff))
-				return null;
-			row[key] = entry[key];
-		}
-		push(rows, row);
-	}
-
-	return rows;
+	return validate_rows(reply, lines, MAX_MESSAGE_BYTES);
 };
 
-// Preserve received order. Validate every row before invoking the classifier.
 export function select_rows(reply, lines, matches) {
-	const rows = logd_rows(reply, lines);
-	if (rows === null)
-		return null;
-	return {
-		messages_received: length(rows),
-		log: filter(rows, (row) => matches(row.msg))
-	};
-};
-
-const MAX_BYTES = 4 * 1024 * 1024;
-
-// Read one byte beyond the budget to distinguish exact-cap input from a
-// stream with more data. Never parse or retain an over-limit response.
-export function read_poll_bytes(stream, limit) {
-	limit = limit ?? MAX_BYTES;
-	if (type(limit) != 'int' || limit < 1 || limit > MAX_BYTES)
-		return null;
-	const chunks = [];
-	let bytes = 0;
-	try {
-		while (true) {
-			const part = stream.read(min(4096, limit - bytes + 1));
-			if (part === '')
-				return join('', chunks);
-			if (type(part) != 'string' || length(part) > limit - bytes)
-				return null;
-			bytes += length(part);
-			push(chunks, part);
-		}
-	} catch (e) {
-		return null;
-	}
+	return classify_rows(reply, lines, matches, MAX_MESSAGE_BYTES);
 };
 
 // A malformed row rejects the entire batch: no partial result can masquerade

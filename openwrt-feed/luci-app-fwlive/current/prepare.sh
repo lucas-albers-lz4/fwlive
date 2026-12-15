@@ -20,7 +20,12 @@ for mode in stock guarded; do
 	  print "\tLC_ALL=C exec ucode -S /usr/libexec/fwlive-logging-status-worker.uc"; status++; next
 	 }
 	 mode == "guarded" && $0 == "\t\tubus -t 5 call log read \"{\\\"lines\\\":$3,\\\"stream\\\":false}\"" {
-	  print "\t\texec /usr/libexec/fwlive-poll-runtime/guard collector \"$$\" \"$3\""; read++; next
+	  print "\t\tpoll_guarded_read \"$$\" \"$3\""; read++; next
+	 }
+	 mode == "guarded" && $0 == "\tif ! out=$(printf \047%s\047 \"$raw\" | \"$FILTER_SH\" /tmp); then" {
+	  print "\tif [ \"$poll_native_filter:$poll_source\" = 1:logd ]; then"
+	  print "\t\tout=\"$raw\""
+	  sub(/^\tif /, "\telif "); print; filtered++; next
 	 }
 	 $0 == "\tfetch_firewall_logs \"$_poll_args\"" {
 	  print "\t. /usr/libexec/fwlive-poll/admission.sh"
@@ -45,7 +50,7 @@ for mode in stock guarded; do
 	  resolve++; next
 	 }
 	 { print }
-	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1 || rules != 1 || resolve != 1 || enable != 1 || disable != 1) exit 1 }
+	 END { if (path != 1 || status != 1 || read != expected_reads || filtered != expected_reads || admission != 1 || rules != 1 || resolve != 1 || enable != 1 || disable != 1) exit 1 }
 	' "$src" >"$root/usr/libexec/fwlive-poll/$companion"
 	chmod 0700 "$root/usr/libexec/fwlive-poll/$companion"
 	sh -n "$root/usr/libexec/fwlive-poll/$companion"

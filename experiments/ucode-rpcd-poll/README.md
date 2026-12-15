@@ -921,7 +921,7 @@ same file and wrote JSON to separate files on tmpfs.
 | Installed filter, summaries off | 940 / 950 | 925 | 3452 |
 | Native selection, summaries off | 110 / 110 | 110 | 5600 |
 
-To repeat, copy the fixture, test-native.uc, poll-contract.uc and classifier.uc
+To repeat, copy the fixture, test-native.uc, poll-contract.uc, poll-rows.uc and classifier.uc
 with their repository paths intact. Use the spec.json from the guest bundle.
 From the copied tree root in the guest, repeat the following pair ten times.
 
