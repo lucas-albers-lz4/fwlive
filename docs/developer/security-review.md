@@ -1529,6 +1529,22 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-14 installed RPC smoke (#1623)
+
+- `lab` — [Four disposable OpenWrt 25.12.5 boots](../evidence/issue-1623-installed-rpc.md)
+  checked published v0.1.63 with and without runtime 1-r5 on x86 and ARM64.
+  A stock-role subset of the ACL smoke covered the separate System Log
+  grant, all-method denials for two roles and both read-only write denials.
+  Guest-only mounts recorded native and standalone shell worker labels.
+  Poll returned the injected event. Both WAN methods exercised staged
+  refusal and changed operations in fresh offline overlays.
+- `host` — The ACL harness checks the guest control wiring and manifest
+  pins, then tests fixed labels and forwarding with a stand-in interpreter.
+  `manual` — Reviewed the guest guards, private staging and teardown.
+  A changed base index failed the fixture check before QEMU launched.
+  No shipped ACL, rpcd, package or publishing changes. Full audit deferred
+  for this lab-only delta. Crash recovery and hardware remain outside it.
+
 ### 2026-12-13 merged-PR delta at `f8c6890` (#1491–#1532)
 
 | Surface | Proof class | Result and limit |

@@ -80,3 +80,67 @@ for pin in \
 done
 
 echo "qemu ACL session helper source-contract checks passed"
+
+# Exercise the exact guest trace body with a stand-in interpreter. No QEMU
+# or pexpect dependency in the source-contract lane. Only fixed labels may
+# reach the trace, even for a request whose payload names a worker.
+guest="$ROOT/scripts/lib/installed-native-guest.sh"
+sh -n "$guest"
+shellcheck "$guest"
+python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text())' \
+	"$ROOT/scripts/qemu-installed-native-smoke.py"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+export work
+printf '%s\n' 'work=${work:?}' > "$work/trace"
+sed -n "/cat <<'TRACE'/,/^TRACE$/ { /cat <<'TRACE'/d; /^TRACE$/d; p; }" "$guest" >> "$work/trace"
+shellcheck -s sh "$work/trace"
+printf '%s\n' '#!/bin/sh' 'printf "%s\\n" "$@"' > "$work/ucode"
+chmod +x "$work/ucode"
+trace() {
+	local expected="$1"
+	shift
+	: > "$work/calls"
+	sh "$work/trace" "$@" > "$work/actual"
+	printf '%s\n' "$@" > "$work/expected"
+	cmp "$work/expected" "$work/actual"
+	[[ "$(cat "$work/calls")" == "$expected" ]]
+}
+runtime=/usr/libexec/fwlive-poll-runtime
+wan=/usr/libexec/fwlive-wan-native/preflight-entry.uc
+trace poll -S "$runtime/poll-owner.uc" 50
+trace rules "$runtime/rules.uc" list ruleset
+trace resolve -S "$runtime/resolve-stdin.uc"
+trace logging_status -S /usr/libexec/fwlive-logging-status-worker.uc
+trace enable_wan_logging -S "$wan" enable
+trace disable_wan_logging -S "$wan" disable
+trace '' -S -e 'request data' "$runtime/poll-owner.uc" 50
+trace '' -S "$wan" unsupported
+echo "installed guest trace labels and argument forwarding passed"
+
+# Keep the authenticated controls and exact fixture manifest in CI even
+# when the machine cannot boot the manual lab. This checks source only.
+for pin in \
+	'luci-mod-status-logs' 'denied "$app_only" log read' 'poll_access_denied' \
+	'for sid in "$logs_only" "$neither"' 'for method in poll rules resolve logging_status' \
+	'for sid in "$reader" "$app_only" "$logs_only" "$neither"' \
+	'for method in enable_wan_logging disable_wan_logging' 'denied "$sid" fwlive "$method"' \
+	'= -32002' 'request "$sid" log read' 'call "$reader" poll' \
+	'index(row.msg, "SIX_NATIVE:' 'expected="stock-$2"' '"!fwlive-poll-runtime"' \
+	'firewall_changes_pending'; do
+	grep -Fq "$pin" "$guest" || { echo "installed guest missing control: $pin" >&2; exit 1; }
+done
+runner="$ROOT/scripts/qemu-installed-native-smoke.py"
+grep -Fq 'if manifest != reference.read_text():' "$runner"
+evidence="$ROOT/docs/evidence/issue-1623"
+report="${evidence}-installed-rpc.md"
+for arch in x86_64 aarch64_generic; do
+	manifest="$evidence/$arch.sha256"
+	[[ $(wc -l < "$manifest") == 8 ]]
+	grep -Fxq "$(sha256sum "$guest" | cut -d ' ' -f1)  guest.sh" "$manifest"
+	while read -r digest path; do
+		case "$path" in guest.sh|versions) continue ;; esac
+		grep -Fq "$digest" "$report"
+	done < "$manifest"
+done
+echo "installed guest control and manifest source contracts passed"
