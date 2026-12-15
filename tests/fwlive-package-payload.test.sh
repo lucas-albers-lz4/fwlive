@@ -227,4 +227,13 @@ if [ -n "$release" ] || [ "$FORMAT" = apk ] || [ "$PKG" = "$WORK/source-fixture.
 		test ! -e "$EXTRACT/usr/libexec/fwlive-log-file.uc"
 	fi
 fi
+case "$release" in
+	23.05 | 23.05.*) ucode_cell=23.05 ;;
+	24.10 | 24.10.*) ucode_cell=24.10 ;;
+	25.12 | 25.12.*) ucode_cell=25.12-app ;;
+	*) ucode_cell= ;;
+esac
+if [ -n "$ucode_cell" ]; then
+	python3 -B "$ROOT/tests/fwlive-ucode-payload.test.py" "$ucode_cell" "$EXTRACT"
+fi
 echo "fwlive $FORMAT package payload test passed ($module_count modules)"

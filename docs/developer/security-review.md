@@ -3327,3 +3327,12 @@ boundaries, so a quoted nft prefix cannot masquerade as another member. Proof:
 host fixtures exercise quoted prefixes, colliding names, missing targets, map
 caps and view lookup. No new trust boundary or HTML sink was introduced. The full-pass
 gate is not triggered by this delta; independent final-head review remains due.
+
+### Native RPC package and route evidence
+
+The package job checks each app payload and both 25.12 runtime payloads
+against their committed ucode source paths and bytes. The
+[native RPC validation guide](ucode-rpc-validation.md) records dispatch,
+compatibility paths, and the authorization and privileged operations that
+require runtime evidence. These checks cover package contents and leave the
+shipped ACL, dispatch, and publishing workflow untouched.
