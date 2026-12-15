@@ -31,6 +31,7 @@ PKG=openwrt-feed/luci-app-fwlive
 REPLACE_CANONICAL=0
 ALLOW_DIRTY=0
 LOCAL_NATIVE=0
+NATIVE_HEAD=HEAD
 RUNTIME=openwrt-feed/fwlive-poll-runtime
 OUT=""
 while [[ $# -gt 0 ]]; do
@@ -162,7 +163,7 @@ if [[ "$ALLOW_DIRTY" != 1 ]]; then
 fi
 
 echo "== 1/5 git subtree split ($PKG -> $SPLIT_BRANCH) =="
-split_head=$(git subtree split --prefix="$PKG" "${NATIVE_HEAD:-HEAD}")
+split_head=$(git subtree split --prefix="$PKG" "$NATIVE_HEAD")
 if ! git branch "$SPLIT_BRANCH" "$split_head"; then
 	echo "ERROR: could not create temporary split branch $SPLIT_BRANCH" >&2
 	exit 1

@@ -89,7 +89,7 @@ git -C "$PRODUCTION_REPO" config user.email 'fwlive-test@example.com'
 git -C "$PRODUCTION_REPO" config user.name 'fwlive-test'
 git -C "$PRODUCTION_REPO" add .
 git -C "$PRODUCTION_REPO" commit -q -m 'invalid README path fixture'
-if (cd "$PRODUCTION_REPO" && ./scripts/upstream-cut.sh "$CUT_WORK/production-invalid") \
+if (cd "$PRODUCTION_REPO" && NATIVE_HEAD=refs/heads/no-such-cut ./scripts/upstream-cut.sh "$CUT_WORK/production-invalid") \
 	>"$CUT_WORK/production.out" 2>"$CUT_WORK/production.err"; then
 	die "production cut accepted the invalid README path fixture"
 fi
