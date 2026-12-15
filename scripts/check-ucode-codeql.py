@@ -74,12 +74,19 @@ def source_manifest(git, commit):
 
 
 def scan(consumer, output, run_id):
-    actual = subprocess.check_output(
-        ["git", "-C", consumer, "rev-parse", "HEAD"], text=True
-    ).strip()
+    # These variables can override the repository selected by git -C.
+    local_vars = subprocess.check_output(
+        ["git", "rev-parse", "--local-env-vars"], text=True
+    ).splitlines()
+    git_env = {name: value for name, value in os.environ.items() if name not in local_vars}
+
+    def git(repository, *args):
+        return subprocess.check_output(["git", "-C", repository, *args], env=git_env)
+
+    actual = git(consumer, "rev-parse", "HEAD").decode().strip()
     if actual != CONSUMER:
         raise ValueError(f"Expected codeql-openwrt {CONSUMER}, got {actual}")
-    if subprocess.check_output(["git", "-C", consumer, "status", "--porcelain"]):
+    if git(consumer, "status", "--porcelain"):
         raise ValueError("codeql-openwrt checkout must be clean")
     sys.path.insert(0, str(consumer))
     from tools.base_openwrt_linux import SourceProfile, finish, stage_profile
@@ -87,12 +94,11 @@ def scan(consumer, output, run_id):
     from tools.r3_linux_handoff import Run, bootstrap_verified_release, digest, write_json
 
     env = clean_environment()
-
-    def git(*args):
-        return subprocess.check_output(["git", "-C", ROOT, *args], env=env)
-
-    commit = git("rev-parse", "HEAD").decode().strip()
-    manifest = source_manifest(git, commit)
+    for name in local_vars:
+        env.pop(name, None)
+    git_env = env
+    commit = git(ROOT, "rev-parse", "HEAD").decode().strip()
+    manifest = source_manifest(lambda *args: git(ROOT, *args), commit)
     run = Run(output, run_id)
     for key in os.environ.keys() - env.keys():
         run.env.pop(key, None)
@@ -105,7 +111,7 @@ def scan(consumer, output, run_id):
         commit, manifest["source"]["tree"], digest(manifest_path),
         SOURCE_SCHEMA, len(manifest["selected"]), 0,
     )
-    repo = git("rev-parse", "--absolute-git-dir").decode().strip()
+    repo = git(ROOT, "rev-parse", "--absolute-git-dir").decode().strip()
     files = stage_profile(manifest, repo, run.root / "stage", env, spec)
     oracle = run.root / "stage-oracle.json"
     write_json(oracle, {"schema": "ucode-installed-stage-v1", "files": files})
