@@ -119,6 +119,7 @@ def check_source_contracts(run, codeql, producer_root):
     check_wan_reload_commands(query, fixture_db, shipped_db)
     check_rule_commands(query, fixture_db, shipped_db)
     check_state_opens(query, fixture_db, shipped_db)
+    check_wan_uci_arguments(query, fixture_db, shipped_db)
 
 
 def check_rows(label, actual, expected):
@@ -198,6 +199,42 @@ def check_state_opens(query, fixture_db, shipped_db):
     })
     check_rows("State open shipped source",
                Counter((path, shape) for path, shape, _, _ in shipped), expected_shipped)
+
+
+def check_wan_uci_arguments(query, fixture_db, shipped_db):
+    path = "usr/libexec/fwlive-wan-native/direct.uc"
+    fixtures = query("wan-uci-fixtures", fixture_db, "WanUciArguments.ql")
+    expected_fixture_shapes = [
+        (4, "writer-set"),
+        (5, "writer-delete"),
+        (6, "writer-save"),
+        (7, "writer-revert"),
+        (8, "staged-revert"),
+        (9, "staged-commit"),
+        (10, "other-set"),
+        (11, "other-delete"),
+        (12, "other-save"),
+        (13, "other-commit"),
+        (14, "other-commit"),
+        (15, "other-commit"),
+        (16, "other-set"),
+        (17, "other-set"),
+        (18, "other-commit"),
+    ]
+    check_rows("WAN UCI fixtures",
+               Counter((file, line, shape) for file, shape, line, _ in fixtures),
+               Counter((path, line, shape) for line, shape in expected_fixture_shapes))
+    shipped = query("wan-uci-shipped", shipped_db, "WanUciArguments.ql")
+    check_rows("WAN UCI shipped source",
+               Counter((file, shape) for file, shape, _, _ in shipped),
+               Counter({
+                   (path, "writer-set"): 1,
+                   (path, "writer-delete"): 1,
+                   (path, "writer-save"): 1,
+                   (path, "writer-revert"): 1,
+                   (path, "staged-revert"): 1,
+                   (path, "staged-commit"): 1,
+               }))
 
 
 def scan(consumer, output, run_id):

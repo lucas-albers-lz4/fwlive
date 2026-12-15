@@ -216,6 +216,20 @@ argument, and an import from another module. This verifies the call
 arguments and import shapes. Path identity, lock behavior, filesystem
 races, and resulting ownership or mode are runtime properties.
 
+### WAN UCI argument contract
+
+The workflow inventories direct dot calls to `set`, `delete`, `save`,
+`revert`, and `commit` in the shipped WAN `direct.uc`. It requires the
+literal `firewall` package and `log` option for the named writer's
+`set` and `delete`, and one literal `firewall` argument for the
+expected `save`, `revert`, and `commit` sites.
+
+The controls change the package, option, receiver, and argument form,
+including an extra argument, spread, and optional calls. The inventory matches
+source receiver names. It does not resolve a libuci cursor at runtime or
+prove section identity, write ordering, rollback, or commit scope. Native
+host and installed-package tests cover those behaviors.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
