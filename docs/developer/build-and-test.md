@@ -89,9 +89,9 @@ session ACL enforcement, and device behavior require the QEMU checks.
 On Linux x86_64, run `bash tests/native-host-required.test.sh` and
 `./scripts/test-native-host.sh` from the repository root. The
 [CI job](../../.github/workflows/fwlive-native-host.yml) lists the Ubuntu
-packages. Use Node.js 22, Python 3, Git, curl and a host with no ambient UCI
-firewall changes. The runner downloads and verifies the libubox, UCI and
-ucode source archives using the mirror hashes from the
+packages. Use the Ubuntu 24.04 toolchain, Node.js 22, Python 3, Git and curl.
+Choose a host with no ambient UCI firewall changes. The runner downloads
+and verifies the libubox, UCI and ucode archives using mirror hashes from the
 [25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf), then builds
 host tools in a temporary directory. Existing helpers supply 25.12 jshn and
 BusyBox 1.37 awk.

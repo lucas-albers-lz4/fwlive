@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   native-host:
-    runs-on: ubuntu-26.04
+    # The pinned ucode release fails -Werror at lib.c:3647 with the
+    # Ubuntu 26.04 GCC 15 and glibc headers (strrchr discards const).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
