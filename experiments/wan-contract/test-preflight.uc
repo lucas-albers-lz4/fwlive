@@ -11,15 +11,9 @@ import { captureToggle } from './preflight.uc';
 
 const dir = ARGV[0], action = ARGV[1], event = ARGV[2];
 const uci = fixtureUci(dir, true), state = fixtureState(dir);
-const result = captureToggle(action, uci, function(expected) {
+const result = captureToggle(action, uci, function(expected, method) {
 	assert(event !== 'early', 'unexpected identity read');
-	let identity;
-	try {
-		identity = checkedIdentity(uci, state, expected);
-	} catch (e) {
-		assert(event === 'legacy' && index(e.message, 'legacy baseline present') >= 0, e.message);
-		return null;
-	}
+	const identity = checkedIdentity(uci, state, expected, method);
 	if (event === 'delta-race') {
 		const path = uci.observer + '/firewall';
 		const original = readfile(path);

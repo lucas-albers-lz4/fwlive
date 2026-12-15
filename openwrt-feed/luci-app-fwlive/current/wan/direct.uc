@@ -245,7 +245,8 @@ function stage(uci, view, target, hooks) {
 	let error;
 	if (pending(uci, fresh))
 		error = 'firewall_changes_pending';
-	else if (!matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(uci) !== original)
+	else if ((hooks?.stillCurrent && !hooks.stillCurrent()) ||
+	         !matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(uci) !== original)
 		error = 'wan_zone_identity_changed';
 	if (error) {
 		// Package-wide revert is confined to our exclusive scratch savedir.

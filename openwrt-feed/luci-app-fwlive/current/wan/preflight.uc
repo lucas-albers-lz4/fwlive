@@ -61,7 +61,7 @@ export function captureToggle(action, paths, checkIdentity, proc) {
 	delete section.log;
 	if (length(before.edits))
 		expected.staged = true;
-	const identity = checkIdentity(expected);
+	const identity = checkIdentity(expected, action);
 	const after = snapshot(paths);
 	if (after?.base !== before.base || after.edits !== before.edits ||
 	    (identity && identity !== sprintf('%J', section)))

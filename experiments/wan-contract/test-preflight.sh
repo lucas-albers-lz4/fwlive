@@ -188,6 +188,9 @@ capture disable clear | jq -e '.ok and .changed and .wan_zone == "@zone[1]"' >/d
 [ ! -s "$delta" ]
 echo 'PASS pending UCI refusal, lock precedence and pinned handoff after operator edits clear'
 
+# shellcheck source=experiments/wan-contract/test-legacy-markers.sh
+( . "$here/test-legacy-markers.sh" )
+
 # Simulate the fixed worker boundary without running any installed transaction.
 wan_log_capture_toggle() { echo captured; return 1; }
 logger() { :; }

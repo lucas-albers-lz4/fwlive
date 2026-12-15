@@ -2,6 +2,10 @@
 'use strict';
 import { installedReply } from './installed-map.uc';
 function equal(a, b) { assert(sprintf('%J', a) == sprintf('%J', b)); }
+equal(installedReply('enable', { error: 'legacy_baseline_present' }, 'wan'),
+	{ status: 0, body: { ok: false, changed: false, wan_zone: 'wan', error: 'legacy_baseline_present' } });
+assert(installedReply('disable', { error: 'legacy_baseline_present' }, 'wan') === null);
+assert(installedReply('enable', { error: 'legacy_baseline_present', changed: true }, 'wan') === null);
 for (let action in ['enable', 'disable']) {
 	for (let changed in [true, false])
 		equal(installedReply(action, { changed }, '@zone[1]'),
