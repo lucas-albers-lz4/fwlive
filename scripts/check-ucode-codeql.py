@@ -74,51 +74,60 @@ def source_manifest(git, commit):
     }
 
 
-def check_wan_reload_commands(run, codeql, producer_root):
+def check_source_contracts(run, codeql, producer_root):
     # Reuse the verified bundle and the dependency cache built by its runner.
     # This check has its own contract and does not change the producer suite.
     producer_bundle = producer_root / "bundle"
     codeql_dir = ROOT / "tests/codeql-ucode"
-    fixture_db = run.root / "db/fwlive-wan-fixtures"
+    fixture_db = run.root / "db/fwlive-fixtures"
     fixtures = codeql_dir / "fixtures"
     database_cache = producer_root / "cache/database"
-    run.call("wan-fixtures-init", [
+    run.call("contract-fixtures-init", [
         codeql, "database", "init", fixture_db, "--language=ucode",
         f"--search-path={producer_bundle / 'extractor-pack'}",
         f"--common-caches={database_cache}", f"--source-root={fixtures}",
     ])
-    run.call("wan-fixtures-index", [
+    run.call("contract-fixtures-index", [
         codeql, "database", "index-files", "--language=ucode", "--include=**/*.uc",
         f"--working-dir={fixtures}", f"--common-caches={database_cache}", fixture_db,
     ])
-    run.call("wan-fixtures-finalize", [
+    run.call("contract-fixtures-finalize", [
         codeql, "database", "finalize", fixture_db, f"--common-caches={database_cache}",
     ])
 
     # Keep CodeQL's optional Git metadata lookup out of worktree checkouts.
     # Run the locked pack outside the checkout with the consumer's warning gate.
-    pack = run.root / "wan-queries"
+    pack = run.root / "contract-queries"
     pack.mkdir()
-    for name in ("qlpack.yml", "codeql-pack.lock.yml", "WanReloadCommand.ql", "WanFixtureCalls.ql"):
-        (pack / name).write_bytes((codeql_dir / name).read_bytes())
+    for path in sorted(codeql_dir.iterdir()):
+        if path.suffix in {".ql", ".qll"} or path.name in {"qlpack.yml", "codeql-pack.lock.yml"}:
+            (pack / path.name).write_bytes(path.read_bytes())
 
     def query(cell, database, name):
-        bqrs = run.root / f"out/wan-reload-{cell}.bqrs"
-        run.call(f"wan-{cell}-query", [
+        bqrs = run.root / f"out/{cell}.bqrs"
+        run.call(f"{cell}-query", [
             codeql, "query", "run", pack / name,
             f"--database={database}", f"--additional-packs={producer_bundle / 'ql/lib'}",
             f"--common-caches={producer_root / 'cache/queries'}",
             f"--compilation-cache={producer_root / 'cache/compile'}",
             "--no-default-compilation-cache", "--threads=1", "--ram=2048", f"--output={bqrs}",
         ])
-        decoded = run.call(f"wan-{cell}-decode", [codeql, "bqrs", "decode", "--format=json", bqrs])
+        decoded = run.call(f"{cell}-decode", [codeql, "bqrs", "decode", "--format=json", bqrs])
         return json.loads(decoded)["#select"]["tuples"]
 
-    def check(cell, actual, expected):
-        if actual != expected:
-            raise ValueError(f"WAN reload {cell}: missing {expected - actual}, unexpected {actual - expected}")
-        print(f"WAN reload source contract passed ({cell}, {sum(actual.values())} call sites)")
+    shipped_db = producer_root / "database"
+    check_wan_reload_commands(query, fixture_db, shipped_db)
+    check_rule_commands(query, fixture_db, shipped_db)
 
+
+def check_rows(label, actual, expected):
+    if actual != expected:
+        # CI records missing and unexpected source shapes without dumping call arguments.
+        raise ValueError(f"{label}: missing {expected - actual}, unexpected {actual - expected}")
+    print(f"{label} passed ({sum(actual.values())} call sites)")
+
+
+def check_wan_reload_commands(query, fixture_db, shipped_db):
     wan = "usr/libexec/fwlive-wan-native/"
     preflight = wan + "preflight-entry.uc"
     installed = wan + "installed-entry.uc"
@@ -130,17 +139,38 @@ def check_wan_reload_commands(run, codeql, producer_root):
         (preflight, 7, "other-direct-system"),
         (installed, 4, "fixed-firewall-reload"),
     ]
-    extracted = query("extraction", fixture_db, "WanFixtureCalls.ql")
+    extracted = query("wan-extraction", fixture_db, "WanFixtureCalls.ql")
     expected = Counter((path, line) for path, line, _ in controls)
     expected[(wan + "adjacent.uc", 3)] += 1
-    check("extraction", Counter(map(tuple, extracted)), expected)
-    fixture_rows = query("fixtures", fixture_db, "WanReloadCommand.ql")
-    check("fixtures", Counter((path, line, shape) for path, shape, line, _ in fixture_rows), Counter(controls))
-    shipped = query("shipped", producer_root / "database", "WanReloadCommand.ql")
-    check("shipped", Counter((path, shape) for path, shape, _, _ in shipped), Counter({
+    check_rows("WAN fixture extraction", Counter(map(tuple, extracted)), expected)
+    fixture_rows = query("wan-fixtures", fixture_db, "WanReloadCommand.ql")
+    check_rows("WAN reload fixtures", Counter((path, line, shape) for path, shape, line, _ in fixture_rows), Counter(controls))
+    shipped = query("wan-shipped", shipped_db, "WanReloadCommand.ql")
+    check_rows("WAN reload shipped source", Counter((path, shape) for path, shape, _, _ in shipped), Counter({
         (preflight, "fixed-firewall-reload"): 1,
         (installed, "fixed-firewall-reload"): 1,
     }))
+
+
+def check_rule_commands(query, fixture_db, shipped_db):
+    path = "usr/libexec/fwlive-poll-runtime/rules.uc"
+    fixture_rows = query("rules-fixtures", fixture_db, "RulesReadCommands.ql")
+    check_rows("Rules command fixtures", Counter((file, line, shape) for file, shape, line, _ in fixture_rows),
+               Counter({
+                   (path, 6, "forwarded-read"): 1,
+                   (path, 7, "other-popen"): 1,
+                   (path, 11, "fixed-uci-read"): 1,
+                   (path, 12, "fixed-nft-read"): 1,
+                   (path, 13, "other-read-lines"): 1,
+                   (path, 15, "other-read-lines"): 1,
+               }))
+    shipped = query("rules-shipped", shipped_db, "RulesReadCommands.ql")
+    check_rows("Rules command shipped source", Counter((file, shape) for file, shape, _, _ in shipped),
+               Counter({
+                   (path, "forwarded-read"): 1,
+                   (path, "fixed-uci-read"): 1,
+                   (path, "fixed-nft-read"): 1,
+               }))
 
 
 def scan(consumer, output, run_id):
@@ -198,7 +228,7 @@ def scan(consumer, output, run_id):
         "--stage", run.root / "stage", "--oracle", oracle, "--output", producer_root,
     ])
     finish(run, manifest, files, producer_root, bootstrap, lock, spec)
-    check_wan_reload_commands(run, bootstrap["codeql"], producer_root)
+    check_source_contracts(run, bootstrap["codeql"], producer_root)
 
 
 if __name__ == "__main__":

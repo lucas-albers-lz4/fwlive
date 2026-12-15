@@ -3,15 +3,11 @@
 import codeql.files.FileSystem
 import codeql.ucode.ast.internal.TreeSitter
 import codeql.ucode.m3.Models
+import SourceLiterals
 
 private predicate watchedSource(string path) {
   path = "usr/libexec/fwlive-wan-native/installed-entry.uc" or
   path = "usr/libexec/fwlive-wan-native/preflight-entry.uc"
-}
-
-private predicate plainString(UCODE::String literal, string value) {
-  literal.getChild(0).(UCODE::StringFragment).getValue() = value and
-  not exists(literal.getChild(1))
 }
 
 private predicate fixedFirewallReload(BuiltinSystemCall call) {
