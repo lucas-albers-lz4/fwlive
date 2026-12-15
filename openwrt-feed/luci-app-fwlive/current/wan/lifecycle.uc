@@ -2,7 +2,7 @@
 'use strict';
 
 // Shared transaction for host fixtures and disposable installed-layout tests.
-import { fixtureUci, installedUci, stagedSelection, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
+import { fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { legacyMarkers, legacyUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
@@ -69,6 +69,7 @@ function begin(uci, state, action, hooks, expected) {
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
 	if (legacy) {
 		plan.legacy = legacy;
+		plan.selector = expected.selector;
 		hooks = { ...(hooks ?? {}), stillCurrent: () => legacyUnchanged(state, legacy, plan) };
 	}
 	saveReloadIntent(state, plan);
@@ -123,11 +124,9 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 			// An already-off legacy Disable still reloads for a retained V2.
 			// Report a verified on-bit on the original WAN even when a newer
 			// intent owns cleanup. A replacement zone proves no such race.
-			if (action === 'disable' && !plan.changed && plan.legacy?.v2) {
-				const current = observeUci(uci, { identity: plan.identity });
-				if (!current.error && (decimal(current.raw) & 1))
-					return { error: 'firewall_commit_raced' };
-			}
+			if (action === 'disable' && !plan.changed && plan.legacy?.v2 &&
+			    selectedBindingEnabled(uci, plan.selector, plan.binding))
+				return { error: 'firewall_commit_raced' };
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')

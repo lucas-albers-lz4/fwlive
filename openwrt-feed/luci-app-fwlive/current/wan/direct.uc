@@ -191,6 +191,20 @@ export function stagedSelection(uci, expected) {
 	return selectedZone(load(uci, uci.observer, true), expected);
 };
 
+// Reporting only. Resolve the public selector again in the effective UCI
+// view. An unrelated option edit can change the full operation identity,
+// which is still required for every mutation, rollback and cleanup.
+export function selectedBindingEnabled(uci, selector, binding) {
+	const observer = load(uci, uci.observer, true);
+	const zone = selectZone(observer);
+	if (!zone || !selector || !(decimal(zone.raw) & 1))
+		return false;
+	const selected = observer.get_all('firewall', selector);
+	return selected && selected['.name'] === zone.id &&
+	       zone.binding.name === binding.name && zone.binding.network === binding.network &&
+	       zone.binding.device === binding.device && zone.binding.section === binding.section;
+};
+
 export function observeUci(uci, expected) {
 	const observer = load(uci, uci.observer, true);
 	if (pending(uci, observer))

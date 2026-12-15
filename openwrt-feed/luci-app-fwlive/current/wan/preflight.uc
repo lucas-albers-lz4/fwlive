@@ -68,5 +68,7 @@ export function captureToggle(action, paths, checkIdentity, proc) {
 		return { body: { ...failure, error: 'wan_zone_identity_changed' } };
 	if (!identity || length(sprintf('%J', identity)) >= 16384)
 		return null;
+	if (expected.legacy)
+		expected.selector = zone;
 	return { zone, expected: { ...expected, identity } };
 };

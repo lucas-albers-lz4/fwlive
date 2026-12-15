@@ -49,10 +49,15 @@ const reply = transactWithState(dir, state, action, () => {
 		bumpGeneration(state);
 	if (index(event, 'operator-') === 0) {
 		const operator = cursor(uci.config, uci.observer, uci.overrides);
-		assert(operator.load('firewall') && operator.get('firewall', 'wide', 'log') === '2');
+		const id = request.expected.id;
+		assert(operator.load('firewall') && operator.get('firewall', id, 'log') === '2');
+		if (event === 'operator-ordinal')
+			assert(operator.reorder('firewall', 'local', 0));
 		if (event === 'operator-rebind')
-			assert(operator.set('firewall', 'wide', 'device', 'eth8'));
-		assert(operator.set('firewall', 'wide', 'log', '3') && operator.commit('firewall'));
+			assert(operator.set('firewall', id, 'device', 'eth8'));
+		if (event === 'operator-input')
+			assert(operator.set('firewall', id, 'input', 'DROP'));
+		assert(operator.set('firewall', id, 'log', '3') && operator.commit('firewall'));
 	}
 	if (event === 'intent' || event === 'intent-success' || event === 'operator-compete') {
 		const competing = sprintf('%J', { ...intent, action: 'enable' }) + '\n';

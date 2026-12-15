@@ -11,8 +11,13 @@ logger() { :; }
 reload_firewall() {
 	printf 'reload\n' >"$fixture/reloads"
 	case "$event" in
+		operator-ordinal)
+			uci set 'firewall.@zone[0].log=3'
+			uci reorder firewall.local=0
+			uci commit firewall ;;
 		operator-*)
 			if [ "$event" = operator-rebind ]; then uci set firewall.wide.device=eth8; fi
+			if [ "$event" = operator-input ]; then uci set firewall.wide.input=DROP; fi
 			uci set firewall.wide.log=3
 			uci commit firewall
 			[ "$event" != operator-fail ] ;;
@@ -33,6 +38,10 @@ config zone 'wide'
 	option device 'eth9'
 	option log '$1'
 CONFIG
+	if [ "${event:-}" = operator-ordinal ]; then
+		sed -i "s/^config zone 'wide'$/config zone/" "$file"
+		printf "config zone 'local'\n\toption name 'lan'\n" >>"$file"
+	fi
 }
 assert_markers() {
 	printf '002\n' | cmp - "$legacy"
@@ -48,17 +57,19 @@ native_legacy() {
 compare_legacy() {
 	action=$1
 	event=$3
+	mask_key=firewall.wide.log
+	if [ "$event" = operator-ordinal ]; then mask_key='firewall.@zone[1].log'; fi
 	reset_legacy "$2"
 	expected=$("${action}_wan_logging")
 	assert_markers
-	value=$(uci -q get firewall.wide.log || :)
+	value=$(uci -q get "$mask_key" || :)
 	generation=$(cat "$fixture/generation" 2>/dev/null || :)
 	reloads=$(cat "$fixture/reloads" 2>/dev/null || :)
 	reset_legacy "$2"
 	actual=$(native_legacy "$action" "$event")
 	printf '%s' "$actual" | jq -e --argjson expected "$expected" '. == $expected' >/dev/null ||
 		{ echo "legacy $action $2 $event: $actual vs $expected" >&2; exit 1; }
-	[ "$(uci -q get firewall.wide.log || :)" = "$value" ]
+	[ "$(uci -q get "$mask_key" || :)" = "$value" ]
 	[ "$(cat "$fixture/generation" 2>/dev/null || :)" = "$generation" ]
 	[ "$(cat "$fixture/reloads" 2>/dev/null || :)" = "$reloads" ]
 	[ ! -s "$delta" ]
@@ -66,8 +77,9 @@ compare_legacy() {
 	assert_markers
 	if [ "${event#operator-}" != "$event" ]; then
 		[ "$value" = 3 ]
+		if [ "$event" = operator-input ]; then [ "$(uci get firewall.wide.input)" = DROP ]; fi
 		case "$event" in
-			operator-rebind) printf '%s' "$actual" | jq -e '.ok and .changed == false' >/dev/null ;;
+			operator-rebind|operator-ordinal) printf '%s' "$actual" | jq -e '.ok and .changed == false' >/dev/null ;;
 			operator-fail) printf '%s' "$actual" | jq -e '.error == "firewall_reload_failed"' >/dev/null ;;
 			*) printf '%s' "$actual" | jq -e '.error == "firewall_commit_raced" and .changed == false' >/dev/null ;;
 		esac
@@ -94,7 +106,7 @@ for layout in old both; do
 done
 echo 'PASS legacy and conflicting V2 markers match stock toggles, rollback and uninstall refusal'
 layout=both
-for edit in operator-on operator-compete operator-rebind operator-fail; do
+for edit in operator-on operator-input operator-compete operator-ordinal operator-rebind operator-fail; do
 	compare_legacy disable 2 "$edit"
 done
 echo 'PASS already-off Disable reports an operator on-mask only for the same WAN after successful reload'
