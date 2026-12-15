@@ -9,6 +9,7 @@ worker=( "$@" -S "$here/filter-stdin.uc" )
 filter=( "${worker[@]}" "$work/spec.json" )
 fixtures="$root/tests/fixtures"
 libexec="$root/openwrt-feed/luci-app-fwlive/root/usr/libexec"
+installed=( "$@" -S "$root/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc" )
 classify=( env LC_ALL=C awk -v MODE=json_reply -f "$libexec/fwlive-is-firewall-event.awk" )
 failure='{"log":[],"error":"filter_failed"}'
 export FWLIVE_SUMMARY
@@ -24,6 +25,7 @@ expect_failure() {
 for FWLIVE_SUMMARY in 0 1; do
 	for fixture in logread-mixed.json logread-2000.json logread-iptables.json logread-parser-kv.json logread-tcp-flags.json; do
 		"${filter[@]}" < "$fixtures/$fixture" > "$work/filter-reply"
+		"${installed[@]}" 2000 < "$fixtures/$fixture" | cmp - "$work/filter-reply"
 		case "$(< "$work/filter-reply")" in
 			'{"log":['*'],"messages_received":'[0-9]*'}') ;;
 			*) printf 'unexpected shell merge delimiters in %s\n' "$fixture" >&2; exit 1 ;;
@@ -59,6 +61,13 @@ jq -e --slurpfile input "$work/filter-stream" '
 	.messages_received == 3 and .log == ($input[0].log[1:] | map(del(.nested)))
 ' "$work/filter-reply" >/dev/null
 
+# The AWK encoder uses six bytes per DEL in its 1 KiB summary budget.
+jq -cn '{log:[range(3) | {msg: ("fw4: DROP IN=wan SRC=" + ("\u007f" * 54) + tostring)}]}' > "$work/filter-stream"
+jq -c '.log[]' "$work/filter-stream" | "${classify[@]}" -v SUMMARY=1 | jq -S . > "$work/filter-baseline"
+"${installed[@]}" 3 < "$work/filter-stream" | jq -S . > "$work/filter-normalized"
+jq -e '.summary.truncated == true' "$work/filter-baseline" >/dev/null
+diff -u "$work/filter-baseline" "$work/filter-normalized"
+
 FWLIVE_SUMMARY=0
 for invalid in '' '{' '{}' '{"log":{}}' '{"log":[{"msg":"fw4: DROP"},null]}' \
 	'{"log":[{"msg":"a\u0000b"}]}' '{"log":[{"msg":"x","id":"file:1"}]}' '{"log":[]} extra'; do
@@ -77,6 +86,21 @@ expect_failure "${filter[@]}" < "$work/filter-stream"
 printf '{"log":[{"msg":"%1024s"}]}' '' | "${filter[@]}" | cmp - "$work/filter-empty"
 printf '{"log":[{"msg":"%1025s"}]}' '' > "$work/filter-stream"
 expect_failure "${filter[@]}" < "$work/filter-stream"
+"${installed[@]}" 1 < "$work/filter-stream" | cmp - "$work/filter-empty"
+
+# The guarded caller passes the admitted window to the installed worker.
+printf '%s' '{"log":[{"msg":"one"},{"msg":"two"}]}' > "$work/filter-stream"
+if "${installed[@]}" 1 < "$work/filter-stream" > "$work/filter-reply"; then
+	printf '%s\n' 'installed filter accepted more rows than the admitted window' >&2
+	exit 1
+fi
+test ! -s "$work/filter-reply"
+if [[ -c /dev/full ]]; then
+	if "${installed[@]}" 50 <<< '{"log":[]}' > /dev/full; then
+		printf '%s\n' 'installed filter returned success after a failed stdout flush' >&2
+		exit 1
+	fi
+fi
 
 printf '%4194294s%s' '' '{"log":[]}' > "$work/filter-stream"
 test "$(wc -c < "$work/filter-stream")" -eq 4194304

@@ -181,7 +181,7 @@ install_file() {
 if [ "$installed_filter" = 0 ]; then
 	mkdir "$modules"
 	created=1
-	for file in poll-contract.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
+	for file in poll-contract.uc poll-rows.uc adaptive.uc dispatch.uc render.uc summary.uc classifier.uc spec.json; do
 		install_file "$modules/$file" <"$file"
 	done
 	if [ "${2:-}" = --recovery ]; then

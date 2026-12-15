@@ -509,11 +509,21 @@ const out = [
 ].join('\n');
 
 if (require.main === module) {
-	if (process.argv.length > 2 && process.argv[2] !== '--awk') {
-		console.error('usage: gen-shell-classifier.js [--awk]');
+	const format = process.argv[2];
+	if (format && format !== '--awk' && format !== '--ucode-spec') {
+		console.error('usage: gen-shell-classifier.js [--awk|--ucode-spec]');
 		process.exit(2);
 	}
-	process.stdout.write(process.argv[2] === '--awk' ? awkOut : out);
+	if (format === '--ucode-spec') {
+		process.stdout.write([
+			'// SPDX-License-Identifier: Apache-2.0',
+			'// Generated from CLASSIFY_SPEC in core/fwlive-log.js by scripts/gen-all.sh.',
+			'export const CLASSIFY_SPEC = ' + JSON.stringify(SPEC, null, '\t') + ';',
+			''
+		].join('\n'));
+	} else {
+		process.stdout.write(format === '--awk' ? awkOut : out);
+	}
 }
 
 module.exports = { emitAwkPred, emitAwkRules, emitAwkProgram };

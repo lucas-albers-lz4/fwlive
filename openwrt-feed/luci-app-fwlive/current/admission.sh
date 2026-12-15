@@ -29,7 +29,8 @@ poll_prepare_pool() {
 }
 
 poll_admitted_fetch() {
-	local pool=/var/run/fwlive-poll-admission slot
+	local pool=/var/run/fwlive-poll-admission slot mode="$1" poll_native_filter=0
+	local filter_cap=/usr/libexec/fwlive-poll-runtime/poll-filter-1
 	if ! command -v flock >/dev/null 2>&1; then
 		# A stock-only platform without flock has no native pool to share.
 		if [ "$1" = stock ] && [ ! -e "$pool" ] && [ ! -L "$pool" ]; then
@@ -46,6 +47,9 @@ poll_admitted_fetch() {
 			fi
 			if flock -n -x 6; then
 				# The owner and direct workers retain the descriptor until exit.
+				if [ "$mode" = guarded ] && [ -f "$filter_cap" ] && [ ! -L "$filter_cap" ]; then
+					poll_native_filter=1
+				fi
 				fetch_firewall_logs "$@"
 				return $?
 			fi
@@ -55,4 +59,15 @@ poll_admitted_fetch() {
 		return 0
 	fi
 	printf '%s\n' '{"log":[],"error":"poll_admission_unavailable"}'
+}
+
+poll_guarded_read() {
+	local summary=0
+	if [ "$poll_native_filter" = 1 ]; then
+		if fwlive_adaptive_enabled; then
+			summary=1
+		fi
+		LC_ALL=C FWLIVE_SUMMARY="$summary" exec /usr/libexec/fwlive-poll-runtime/guard filter-collector "$@"
+	fi
+	exec /usr/libexec/fwlive-poll-runtime/guard collector "$@"
 }
