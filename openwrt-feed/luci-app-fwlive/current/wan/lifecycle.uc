@@ -2,7 +2,7 @@
 'use strict';
 
 // Shared transaction for host fixtures and disposable installed-layout tests.
-import { fixtureUci, installedUci, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
+import { fixtureUci, installedUci, stagedSelection, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
@@ -126,10 +126,23 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}, onRetry, retries);
 }
 
-function transact(uci, state, action, reload, onRetry, retries, hooks, expected) {
+function transact(openUci, state, action, reload, onRetry, retries, hooks, expected) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
+	let uci = openUci(expected?.staged);
 	try {
-		const plan = withLock(state, () => begin(uci, state, action, hooks, expected), onRetry, retries);
+		const plan = withLock(state, function() {
+			if (expected?.staged) {
+				// Pending edits lose to lock failure but precede intent recovery.
+				// If cleared while waiting, only the original WAN may proceed.
+				const current = observeUci(uci, expected);
+				if (current.error === 'firewall_changes_pending')
+					return current;
+				if (current.error)
+					return { error: 'wan_zone_identity_changed' };
+				uci = openUci(false);
+			}
+			return begin(uci, state, action, hooks, expected);
+		}, onRetry, retries);
 		if (!plan.reload)
 			return plan;
 		// Never hold a UCI cursor or the transaction lock across reload.
@@ -162,14 +175,15 @@ function transact(uci, state, action, reload, onRetry, retries, hooks, expected)
 	}
 };
 
-export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage, afterCommit) {
-	return transact(fixtureUci(dir), state, action, reload, onRetry, retries, { afterStage, afterCommit });
+export function transactWithState(dir, state, action, reload, onRetry, retries, afterStage, afterCommit, expected) {
+	return transact((observeOnly) => fixtureUci(dir, observeOnly), state, action, reload, onRetry, retries,
+		{ afterStage, afterCommit }, expected);
 };
 
 export function transactInstalled(action, reload, expected) {
 	try {
 		const state = installedState();
-		return transact(installedUci(), state, action, reload, null, 5, null, expected);
+		return transact(installedUci, state, action, reload, null, 5, null, expected);
 	} catch (e) {
 		return { error: 'state_failed' };
 	}
@@ -180,15 +194,18 @@ export function transactFixture(dir, action, reload, onRetry, retries, afterStag
 };
 
 // The real transaction revalidates the paths and binding under the lock.
+export function checkedIdentity(uci, state, expected) {
+	const marker = hasBaseline(state);
+	const zone = expected?.staged ? stagedSelection(uci, expected) : observeUci(uci, expected);
+	if (zone.error || (marker && readBaseline(state, zone.binding) === null))
+		return null;
+	return zone.identity;
+};
+
 export function installedIdentity(expected) {
 	try {
 		const state = installedState();
-		const uci = installedUci(true);
-		const marker = hasBaseline(state);
-		const zone = observeUci(uci, expected);
-		if (zone.error || (marker && readBaseline(state, zone.binding) === null))
-			return null;
-		return zone.identity;
+		return checkedIdentity(installedUci(true), state, expected);
 	} catch (e) {
 		return null;
 	}

@@ -59,6 +59,19 @@ sequenceDiagram
 
 ## WAN logging and baseline lifecycle
 
+On the 25.12 feed, both Poll companion scripts start the same WAN worker for
+Enable and Disable. It shares zone selection and logger checks with logging
+status and validates the binding against the transaction's independent UCI
+read. The base configuration and operator delta must each match byte for byte
+during capture, with a combined limit of 256 KiB. For an ordinary staged
+edit the worker checks the effective zone and then takes the shared lock.
+If staging remains, it reports pending changes before opening the private
+writer or reading reload intent. If staging cleared while waiting, the same
+non-log identity must still win selection. The transaction then reads the
+latest mask under that lock. Overrides, unsupported layouts and incompatible
+markers can defer to shell capture before dispatch. A failed worker never
+triggers a second write. Removal still uses the package's restore hook.
+
 The browser uses separate ACL write methods for WAN logging. rpcd's helper checks the
 zone, `nf_log` readiness on enable, the lock, and pending UCI changes before changing
 the owned log bit. Enable snapshots the prior mask and advances a generation before
