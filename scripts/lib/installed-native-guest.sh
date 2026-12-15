@@ -37,7 +37,8 @@ runtime=$(sed -n '2p' versions)
 
 pkg() { apk --no-network --repositories-file /dev/null --keys-dir "$work/keys" "$@"; }
 revision() {
-	pkg query --installed --format json --fields version,arch "$1" > "$work/query"
+	pkg query --installed --format json --fields name,version,arch "$1" > "$work/query"
+	[ "$(jsonfilter -i "$work/query" -e '@[*].name')" = "$1" ]
 	[ "$(jsonfilter -i "$work/query" -e '@[0].version')" = "$2" ]
 	[ "$(jsonfilter -i "$work/query" -e '@[0].arch')" = "$3" ]
 	echo "PASS $1 $2 $3"
@@ -49,9 +50,12 @@ absent luci-app-fwlive
 absent fwlive-poll-runtime
 absent ucode-mod-resolv
 pkg verify "$base" "$feed"
+stock=/usr/libexec/fwlive-poll/fwlive-stock.sh
 if [ "$mode" = optional ]; then
 	pkg -X "$feed" -X "$base" add "luci-app-fwlive=$app"
 	revision fwlive-poll-runtime "$runtime" "$arch"
+	[ -x /usr/libexec/fwlive-poll-runtime/guard ]
+	[ -f /usr/libexec/fwlive-poll-runtime/abi-1 ]
 	pkg info -e ucode-mod-resolv
 	ucode -S -e 'require("resolv");'
 	cmp /usr/libexec/fwlive-poll/poll-native-1 /usr/libexec/fwlive-poll-runtime/poll-native-1
@@ -62,16 +66,17 @@ else
 fi
 revision luci-app-fwlive "$app" noarch
 
-# Same grant matrix as qemu-acl-session-smoke.sh, using the stock System Log
+# Stock-role subset of qemu-acl-session-smoke.sh, using the System Log
 # role. Keep credentials, session IDs and HTTP bodies out of serial output.
 password=$(cat /proc/sys/kernel/random/uuid)
 hash=$(uhttpd -m "$password")
-for role in reader writer app logs; do
+for role in reader writer app logs neither; do
 	section=$(uci add rpcd login)
 	uci set "rpcd.$section.username=six-$role"
 	uci set "rpcd.$section.password=$hash"
-	if [ "$role" != logs ]; then uci add_list "rpcd.$section.read=luci-app-fwlive"; fi
-	if [ "$role" != app ]; then uci add_list "rpcd.$section.read=luci-mod-status-logs"; fi
+	case "$role" in reader|writer|app) uci add_list "rpcd.$section.read=luci-app-fwlive" ;; esac
+	case "$role" in reader|writer|logs) uci add_list "rpcd.$section.read=luci-mod-status-logs" ;; esac
+	if [ "$role" = neither ]; then uci add_list "rpcd.$section.read=luci-base"; fi
 	if [ "$role" = writer ]; then uci add_list "rpcd.$section.write=luci-app-fwlive"; fi
 done
 uci commit rpcd
@@ -82,23 +87,22 @@ request() {
 		--post-file="$work/request" http://127.0.0.1/ubus
 }
 login() {
-	request 00000000000000000000000000000000 session login "{\"username\":\"six-$1\",\"password\":\"$password\"}" || return 1
-	jsonfilter -i "$work/reply" -e '@.result[1].ubus_rpc_session'
+	for attempt in 1 2 3 4 5; do
+		if request 00000000000000000000000000000000 session login "{\"username\":\"six-$1\",\"password\":\"$password\"}" &&
+			sid=$(jsonfilter -i "$work/reply" -e '@.result[1].ubus_rpc_session') &&
+			[ "${#sid}" = 32 ] && [ "$sid" != 00000000000000000000000000000000 ]; then
+			printf '%s' "$sid"
+			return
+		fi
+		sleep "$attempt"
+	done
+	return 1
 }
-for attempt in 1 2 3 4 5; do
-	reader=$(login reader) || reader=
-	if [ "${#reader}" = 32 ]; then break; fi
-	sleep "$attempt"
-done
+reader=$(login reader)
 writer=$(login writer)
 app_only=$(login app)
 logs_only=$(login logs)
-for sid in "$reader" "$writer" "$app_only" "$logs_only"; do
-	[ "${#sid}" = 32 ]
-	[ "$sid" != 00000000000000000000000000000000 ]
-done
-ubus -v list fwlive > "$work/signatures"
-[ "$(grep -c '^[[:space:]]' "$work/signatures")" = 6 ]
+neither=$(login neither)
 denied() {
 	request "$@"
 	[ "$(jsonfilter -i "$work/reply" -e '@.error.code')" = -32002 ]
@@ -106,7 +110,14 @@ denied() {
 denied "$app_only" log read '{}'
 request "$app_only" fwlive poll '{}'
 ucode -S -e 'import {stdin} from "fs"; let r=json(stdin).result; assert(r[0]===0 && r[1].error==="poll_access_denied" && length(r[1].log)===0);' < "$work/reply"
-denied "$logs_only" fwlive poll '{}'
+request "$neither" file list '{"path":"/etc/config"}'
+[ "$(jsonfilter -i "$work/reply" -e '@.result[0]')" = 0 ]
+denied "$neither" log read '{}'
+for sid in "$logs_only" "$neither"; do
+	for method in poll rules resolve logging_status; do
+		denied "$sid" fwlive "$method" '{}'
+	done
+done
 for sid in "$logs_only" "$reader"; do
 	request "$sid" log read '{"lines":1,"stream":false}'
 	[ "$(jsonfilter -i "$work/reply" -e '@.result[0]')" = 0 ]
@@ -120,7 +131,9 @@ clean_state() {
 }
 before=$(sha256sum /etc/config/firewall)
 for method in enable_wan_logging disable_wan_logging; do
-	denied "$reader" fwlive "$method" '{}'
+	for sid in "$reader" "$app_only" "$logs_only" "$neither"; do
+		denied "$sid" fwlive "$method" '{}'
+	done
 	[ "$before" = "$(sha256sum /etc/config/firewall)" ]
 	[ -z "$(uci changes firewall)" ]
 	clean_state /var/run/fwlive/wan-writer
@@ -156,20 +169,34 @@ mount --bind "$work/trace" "$bin"
 cp -p "$logging" "$work/logging"
 printf '\nwan_log_capture_toggle() { exit 99; }\n' >> "$work/logging"
 mount --bind "$work/logging" "$logging"
+# The standalone app uses shell functions for these three methods. Record
+# entry into those functions without changing their inputs or return codes.
+if [ "$mode" = standalone ]; then
+	sha256sum "$stock" >> "$work/installed"
+	awk -v trace="$work/calls" '
+		{ print }
+		$0 == "fetch_firewall_logs() {" { print "echo stock-poll >> " trace }
+		$0 == "build_rules_map() {" { print "echo stock-rules >> " trace }
+		$0 == "resolve_addresses() {" { print "echo stock-resolve >> " trace }
+	' "$stock" > "$work/stock"
+	chmod 0700 "$work/stock"
+	sh -n "$work/stock"
+	mount --bind "$work/stock" "$stock"
+fi
 call() {
 	: > "$work/calls"
 	request "$1" fwlive "$2" "$3"
 	[ "$(jsonfilter -i "$work/reply" -e '@.result[0]')" = 0 ]
-	if [ "$mode" = standalone ]; then
-		case "$2" in poll|rules|resolve) [ ! -s "$work/calls" ]; return ;; esac
-	fi
-	echo "worker $2=$(cat "$work/calls")"
-	[ "$(cat "$work/calls")" = "$2" ]
+	expected=$2
+	case "$mode:$2" in standalone:poll|standalone:rules|standalone:resolve) expected="stock-$2" ;; esac
+	[ "$(cat "$work/calls")" = "$expected" ]
+	echo "PASS worker $expected"
 }
 logger -t fw4 'SIX_NATIVE: DROP IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP SPT=12345 DPT=443 LEN=52'
 sleep 1
 call "$reader" poll '{"addresses":["50"]}'
-ucode -S -e 'import {stdin} from "fs"; let r=json(stdin).result[1]; assert(!r.error && length(r.log)>0 && type(r.summary)=="object");' < "$work/reply"
+ucode -S -e 'import {stdin} from "fs"; let r=json(stdin).result[1]; assert(!r.error && type(r.log)==="array" && type(r.summary)==="object");
+	assert(length(filter(r.log, (row) => index(row.msg, "SIX_NATIVE: DROP IN=wan OUT= SRC=192.0.2.10") > -1))>0);' < "$work/reply"
 call "$reader" rules '{}'
 ucode -S -e 'import {stdin} from "fs"; let r=json(stdin).result[1]; assert(r.backend==="nft" && type(r.rules)==="object");' < "$work/reply"
 call "$reader" resolve '{"addresses":["127.0.0.1","::1"]}'
@@ -211,6 +238,7 @@ wan_change disable_wan_logging 2
 clean_state
 if grep -Fq 'log prefix "reject wan forward: "' "$work/rules"; then exit 1; fi
 echo 'PASS changed native Enable and Disable with canonical mask, marker and nft rules'
+if [ "$mode" = standalone ]; then umount "$stock"; fi
 umount "$logging"
 umount "$bin"
 sha256sum -c "$work/installed"

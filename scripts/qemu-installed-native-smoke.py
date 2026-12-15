@@ -53,6 +53,9 @@ def stage(args, work):
             shutil.copyfile(source / name, fixture / directory / name)
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
                        for f in sorted(fixture.rglob("*")) if f.is_file())
+    reference = ROOT / "docs/evidence/issue-1623" / f"{args.arch}.sha256"
+    if manifest != reference.read_text():
+        raise ValueError(f"fixture differs from {reference}")
     (fixture / "SHA256SUMS").write_text(manifest)
     shutil.copyfile(fixture / "SHA256SUMS", args.results / "SHA256SUMS")
     subprocess.run(["mkfs.ext4", "-q", "-d", "stage", "fixture.ext4", "16M"], cwd=work, check=True)
@@ -88,7 +91,9 @@ def boot(arch, mode, work, results):
         guest.sendline("")
         guest.expect(r"root@[^\r\n]+:[^#\r\n]*# ")
         guest.sendline(
-            "mkdir -p /mnt/fixture && (mount -o ro /dev/vdb /mnt/fixture 2>/dev/null || mount -o ro /dev/vda /mnt/fixture) && "
+            'for dev in vda vdb; do [ "$(cat /sys/block/$dev/ro)" = 1 ] && break; done; '
+            '[ "$(cat /sys/block/$dev/ro)" = 1 ] && mkdir -p /mnt/fixture && '
+            'mount -o ro "/dev/$dev" /mnt/fixture && '
             f"cd /mnt/fixture && sh ./guest.sh --disposable-qemu {arch} {mode}; "
             r'value=$?; printf "\nSIX_RPC:%s\n" "$value"; poweroff'
         )

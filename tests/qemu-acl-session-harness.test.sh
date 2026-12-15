@@ -117,3 +117,30 @@ trace disable_wan_logging -S "$wan" disable
 trace '' -S -e 'request data' "$runtime/poll-owner.uc" 50
 trace '' -S "$wan" unsupported
 echo "installed guest trace labels and argument forwarding passed"
+
+# Keep the authenticated controls and exact fixture manifest in CI even
+# when the machine cannot boot the manual lab. This checks source only.
+for pin in \
+	'luci-mod-status-logs' 'denied "$app_only" log read' 'poll_access_denied' \
+	'for sid in "$logs_only" "$neither"' 'for method in poll rules resolve logging_status' \
+	'for sid in "$reader" "$app_only" "$logs_only" "$neither"' \
+	'for method in enable_wan_logging disable_wan_logging' 'denied "$sid" fwlive "$method"' \
+	'= -32002' 'request "$sid" log read' 'call "$reader" poll' \
+	'index(row.msg, "SIX_NATIVE:' 'expected="stock-$2"' '"!fwlive-poll-runtime"' \
+	'firewall_changes_pending'; do
+	grep -Fq "$pin" "$guest" || { echo "installed guest missing control: $pin" >&2; exit 1; }
+done
+runner="$ROOT/scripts/qemu-installed-native-smoke.py"
+grep -Fq 'if manifest != reference.read_text():' "$runner"
+evidence="$ROOT/docs/evidence/issue-1623"
+report="${evidence}-installed-rpc.md"
+for arch in x86_64 aarch64_generic; do
+	manifest="$evidence/$arch.sha256"
+	[[ $(wc -l < "$manifest") == 8 ]]
+	grep -Fxq "$(sha256sum "$guest" | cut -d ' ' -f1)  guest.sh" "$manifest"
+	while read -r digest path; do
+		case "$path" in guest.sh|versions) continue ;; esac
+		grep -Fq "$digest" "$report"
+	done < "$manifest"
+done
+echo "installed guest control and manifest source contracts passed"
