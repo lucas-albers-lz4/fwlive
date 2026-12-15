@@ -11,6 +11,9 @@ app_recipe="$root/openwrt-feed/luci-app-fwlive/Makefile"
 runtime_recipe="$root/openwrt-feed/fwlive-poll-runtime/Makefile"
 app_version="$(feed_publish_apk_recipe_version "$app_recipe")"
 runtime_version="$(feed_publish_apk_recipe_version "$runtime_recipe")"
+# The synthetic SDK packages exercise the recipe's real dependencies.
+runtime_depends="$(sed -n 's/^[[:blank:]]*DEPENDS:=//p' "$runtime_recipe")"
+runtime_depends="${runtime_depends//+/}"
 previous_version="${app_version%-r*}-r0"
 trial_app_release=1603
 trial_runtime_release=1603
@@ -25,7 +28,7 @@ openssl pkey -in "$work/keys/test.rsa" -pubout -out "$work/keys/test.pub"
 docker_sdk() {
 	docker run --rm --pull never --network none --platform linux/amd64 \
 		-v "$work:/work" --user "$1" "$image" sh -ec "$2" sh "$label" \
-		"$app_version" "$runtime_version" "$previous_version" "$trial_app_version" "$trial_runtime_version"
+		"$app_version" "$runtime_version" "$previous_version" "$trial_app_version" "$trial_runtime_version" "$runtime_depends"
 }
 docker_sdk "$(id -u):$(id -g)" '
 	cd /work
@@ -49,8 +52,8 @@ docker_sdk "$(id -u):$(id -g)" '
 		build "luci-i18n-fwlive-$locale" 1-r1 noarch "$cell"
 	done
 	cp "$cell"/luci-*.apk "$arm"/
-	build fwlive-poll-runtime "$3" x86_64 "$cell" -I "install-if:luci-app-fwlive=$2 libc"
-	build fwlive-poll-runtime "$3" aarch64_generic "$arm" -I "install-if:luci-app-fwlive=$2 libc"
+	build fwlive-poll-runtime "$3" x86_64 "$cell" -I "install-if:luci-app-fwlive=$2 libc" -I "depends:$7"
+	build fwlive-poll-runtime "$3" aarch64_generic "$arm" -I "install-if:luci-app-fwlive=$2 libc" -I "depends:$7"
 	trial_x86="trial/x86_64/$1/fwlive"
 	trial_arm="trial/aarch64_generic/$1/fwlive"
 	stale_x86="stale-runtime/x86_64/$1/fwlive"
@@ -59,13 +62,16 @@ docker_sdk "$(id -u):$(id -g)" '
 	build luci-app-fwlive "$5" noarch "$trial_x86" -I depends:libc
 	cp "$cell"/luci-i18n-*.apk "$trial_x86"/
 	cp "$trial_x86"/luci-*.apk "$trial_arm"/
-	build fwlive-poll-runtime "$6" x86_64 "$trial_x86" -I "install-if:luci-app-fwlive=$5 libc"
-	build fwlive-poll-runtime "$6" aarch64_generic "$trial_arm" -I "install-if:luci-app-fwlive=$5 libc"
+	build fwlive-poll-runtime "$6" x86_64 "$trial_x86" -I "install-if:luci-app-fwlive=$5 libc" -I "depends:$7"
+	build fwlive-poll-runtime "$6" aarch64_generic "$trial_arm" -I "install-if:luci-app-fwlive=$5 libc" -I "depends:$7"
 	cp "$cell"/luci-*.apk "$stale_x86"/
 	cp "$arm"/luci-*.apk "$stale_arm"/
-	build fwlive-poll-runtime "$6" x86_64 "$stale_x86" -I "install-if:luci-app-fwlive=$2 libc"
-	build fwlive-poll-runtime "$6" aarch64_generic "$stale_arm" -I "install-if:luci-app-fwlive=$2 libc"
+	build fwlive-poll-runtime "$6" x86_64 "$stale_x86" -I "install-if:luci-app-fwlive=$2 libc" -I "depends:$7"
+	build fwlive-poll-runtime "$6" aarch64_generic "$stale_arm" -I "install-if:luci-app-fwlive=$2 libc" -I "depends:$7"
 	build libc 1-r1 noarch base
+	for dependency in ucode ucode-mod-fs ucode-mod-resolv; do
+		build "$dependency" 1-r1 noarch base
+	done
 	for repo in previous base; do
 		"$apk" mkndx --allow-untrusted --sign keys/test.rsa --output "$repo/packages.adb" "$repo"/*.apk
 	done
@@ -94,11 +100,18 @@ docker_sdk 0:0 '
 		query add --no-scripts "luci-app-fwlive=$2"
 		test "$(cat "$probe/luci-app-fwlive")" = noarch
 		case "$arch" in
-			mips_24kc) test ! -e "$probe/fwlive-poll-runtime" ;;
-			*) test "$(cat "$probe/fwlive-poll-runtime")" = "$arch" ;;
+			mips_24kc)
+				test ! -e "$probe/fwlive-poll-runtime"
+				test ! -e "$probe/ucode-mod-resolv"
+				;;
+			*)
+				test "$(cat "$probe/fwlive-poll-runtime")" = "$arch"
+				test -f "$probe/ucode-mod-resolv"
+				;;
 		esac
 		query add --no-scripts "luci-app-fwlive=$4"
 		test ! -e "$probe/fwlive-poll-runtime"
+		test ! -e "$probe/ucode-mod-resolv"
 		echo "PASS signed optional APK upgrade and rollback for $arch"
 	done
 	mkdir /tmp/fwlive-empty-keys

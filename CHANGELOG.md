@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Install the resolver module with the OpenWrt 25.12 runtime so reverse DNS uses the native reader by default (#1615).
+
 ## [v0.1.62] — 2026-12-14
 
 ### Fixed

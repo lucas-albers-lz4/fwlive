@@ -38,8 +38,10 @@ and one noarch app. The SDK index names archives using
 `${name}-${version}-${arch}.apk`. This lets the x86/64 and ARM64
 runtimes share a package name and version while retaining distinct
 archives. The runtime is installed automatically when the exact app
-version and `libc` are installed. Other architectures can install
-the noarch app from the same index without the runtime. The 23.05 and
+version and `libc` are installed. The runtime pulls in `ucode-mod-resolv`
+from the matching OpenWrt base feed for native PTR lookups. Other
+architectures can install the noarch app from the same index without the
+runtime. The 23.05 and
 24.10 IPK feeds use their existing layout.
 
 Use a separate build root containing the optional candidate artifacts
