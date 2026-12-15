@@ -72,6 +72,15 @@ latest mask under that lock. Overrides, unsupported layouts and incompatible
 markers can defer to shell capture before dispatch. A failed worker never
 triggers a second write. Removal still uses the package's restore hook.
 
+A legacy marker records a value without a zone identity. With that marker,
+Enable can acknowledge an already-set bit but must refuse a new write.
+Explicit Disable can clear bit zero and retains both the unbound marker and
+any conflicting V2 record. The worker compares marker bytes and file identity
+in memory across reload. It writes the existing Disable intent with no owned
+baseline. A pre-existing reload intent cannot establish which legacy files
+it observed, so that combination uses the compatibility path. Uninstall
+leaves unbound state for manual recovery.
+
 The browser uses separate ACL write methods for WAN logging. rpcd's helper checks the
 zone, `nf_log` readiness on enable, the lock, and pending UCI changes before changing
 the owned log bit. Enable snapshots the prior mask and advances a generation before

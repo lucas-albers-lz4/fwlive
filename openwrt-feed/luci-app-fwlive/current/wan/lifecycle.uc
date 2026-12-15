@@ -2,21 +2,26 @@
 'use strict';
 
 // Shared transaction for host fixtures and disposable installed-layout tests.
-import { fixtureUci, installedUci, stagedSelection, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
+import { fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
-import { readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
+import { legacyMarkers, legacyUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 
 function begin(uci, state, action, hooks, expected) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
+	const legacy = expected?.legacy;
 	const savedIntent = readReloadIntent(state);
+	if (legacy && (action !== 'disable' || savedIntent))
+		return { error: 'rollback_tracking_failed' };
 	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
 	const view = inspectUci(uci, pendingReload, expected);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
-	let baseline = readBaseline(state, binding);
+	// A legacy Disable owns neither marker. A conflicting V2 still
+	// requests a reload on an already-off retry, but must never be retired.
+	let baseline = legacy ? null : readBaseline(state, binding);
 	if (action == 'restore' && baseline === null)
 		return { error: 'restore_raced' };
 	const off = toggleTarget(previous, false);
@@ -30,7 +35,7 @@ function begin(uci, state, action, hooks, expected) {
 	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
-	let reload = changed || (action != 'enable' && baseline !== null);
+	let reload = changed || (action != 'enable' && (baseline !== null || !!legacy?.v2));
 	const sameIntent = savedIntent && identity === savedIntent.identity && baseline === savedIntent.baseline;
 	const committedTarget = sameIntent && decimal(previous) == decimal(savedIntent.target);
 	if (pendingReload) {
@@ -49,6 +54,9 @@ function begin(uci, state, action, hooks, expected) {
 			clearReloadIntent(state, savedIntent.generation);
 	}
 
+	if (legacy && !legacyUnchanged(state, legacy))
+		return { error: 'rollback_tracking_failed' };
+
 	// Even a restore retry without a UCI write supersedes older intent.
 	const generation = bumpGeneration(state);
 	if (action == 'enable' && baseline === null) {
@@ -59,6 +67,11 @@ function begin(uci, state, action, hooks, expected) {
 		return { changed: false };
 
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
+	if (legacy) {
+		plan.legacy = legacy;
+		plan.selector = expected.selector;
+		hooks = { ...(hooks ?? {}), stillCurrent: () => legacyUnchanged(state, legacy, plan) };
+	}
 	saveReloadIntent(state, plan);
 	if (changed) {
 		const result = writeUci(uci, previous, target, identity, hooks);
@@ -72,7 +85,9 @@ function begin(uci, state, action, hooks, expected) {
 
 function stillOwned(uci, state, plan) {
 	// A shell restore can retire the marker without changing generation.
-	if (readGeneration(state) !== plan.generation || readBaseline(state, plan.binding) !== plan.baseline)
+	if (readGeneration(state) !== plan.generation)
+		return false;
+	if (plan.legacy ? !legacyUnchanged(state, plan.legacy, plan) : readBaseline(state, plan.binding) !== plan.baseline)
 		return false;
 	const view = inspectUci(uci);
 	return !view.error && view.identity === plan.identity && view.previous === plan.target;
@@ -82,8 +97,10 @@ function compensate(uci, state, plan) {
 	if (!stillOwned(uci, state, plan))
 		return false;
 	const generation = bumpGeneration(state);
-	saveReloadIntent(state, { ...plan, generation, previous: plan.target, target: plan.previous });
-	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity);
+	const rollback = { ...plan, generation, previous: plan.target, target: plan.previous };
+	saveReloadIntent(state, rollback);
+	const hooks = plan.legacy ? { stillCurrent: () => legacyUnchanged(state, plan.legacy, rollback) } : null;
+	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity, hooks);
 	return reverted.changed === true;
 }
 
@@ -104,6 +121,12 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}
 	return withLock(state, function() {
 		if (!stillOwned(uci, state, plan)) {
+			// An already-off legacy Disable still reloads for a retained V2.
+			// Report a verified on-bit on the original WAN even when a newer
+			// intent owns cleanup. A replacement zone proves no such race.
+			if (action === 'disable' && !plan.changed && plan.legacy?.v2 &&
+			    selectedBindingEnabled(uci, plan.selector, plan.binding))
+				return { error: 'firewall_commit_raced' };
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')
@@ -128,10 +151,12 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 
 function transact(openUci, state, action, reload, onRetry, retries, hooks, expected) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
-	let uci = openUci(expected?.staged);
+	const legacy = expected?.legacy;
+	const observeFirst = expected?.staged || !!legacy;
+	let uci = openUci(observeFirst);
 	try {
 		const plan = withLock(state, function() {
-			if (expected?.staged) {
+			if (observeFirst) {
 				// Pending edits lose to lock failure but precede intent recovery.
 				// If cleared while waiting, only the original WAN may proceed.
 				const current = observeUci(uci, expected);
@@ -139,6 +164,16 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 					return current;
 				if (current.error)
 					return { error: 'wan_zone_identity_changed' };
+				if (legacy) {
+					if (!legacyUnchanged(state, legacy))
+						return { error: 'rollback_tracking_failed' };
+					if (action === 'enable') {
+						if (!(decimal(current.raw) & 1))
+							return { error: 'legacy_baseline_present' };
+						bumpGeneration(state);
+						return { changed: false };
+					}
+				}
 				uci = openUci(false);
 			}
 			return begin(uci, state, action, hooks, expected);
@@ -154,7 +189,8 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 				return { error: 'firewall_reload_failed', rolledBack: false };
 			try {
 				withLock(state, () => {
-					if (readGeneration(state) === plan.generation)
+					if (readGeneration(state) === plan.generation &&
+						    (!plan.legacy || legacyUnchanged(state, plan.legacy, plan)))
 						clearReloadIntent(state, plan.generation);
 				}, onRetry, retries);
 			} catch (e) {
@@ -194,18 +230,29 @@ export function transactFixture(dir, action, reload, onRetry, retries, afterStag
 };
 
 // The real transaction revalidates the paths and binding under the lock.
-export function checkedIdentity(uci, state, expected) {
-	const marker = hasBaseline(state);
+export function checkedIdentity(uci, state, expected, action) {
+	// Only the in-process preflight can carry the marker snapshot. Keep
+	// Restore and the separate --check ABI on the original refusal path.
+	if (action === 'enable' || action === 'disable') {
+		const legacy = legacyMarkers(state);
+		if (legacy) {
+			// A stored plan cannot prove which legacy files it observed.
+			if (!legacyUnchanged(state, legacy))
+				return null;
+			expected.legacy = legacy;
+		}
+	}
+	const marker = !expected?.legacy && hasBaseline(state);
 	const zone = expected?.staged ? stagedSelection(uci, expected) : observeUci(uci, expected);
 	if (zone.error || (marker && readBaseline(state, zone.binding) === null))
 		return null;
 	return zone.identity;
 };
 
-export function installedIdentity(expected) {
+export function installedIdentity(expected, action) {
 	try {
 		const state = installedState();
-		return checkedIdentity(installedUci(true), state, expected);
+		return checkedIdentity(installedUci(true), state, expected, action);
 	} catch (e) {
 		return null;
 	}
