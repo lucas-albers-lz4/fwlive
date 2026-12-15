@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.64] — 2026-12-15
+
+### Changed
+- Add CodeQL checks for the shipped ucode modules, including Rules commands, private state-file opens, WAN reloads, and WAN UCI calls (#1622, #1626, #1630, #1631, #1632).
+- Verify which implementations serve all six RPC methods on OpenWrt 25.12, using signed packages on x86-64 and ARM64 guests. Check the ucode payloads for each supported package and architecture (#1624, #1627).
+- Require the native ucode and UCI host contracts to run without skips in CI. Build the host tools on Ubuntu 26.04 with the OpenWrt 25.12 stable ucode fix (#1625, #1633).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.63] — 2026-12-14
 
 ### Changed
@@ -1075,6 +1088,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.64]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.63...v0.1.64
 [v0.1.63]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.62...v0.1.63
 [v0.1.62]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.61...v0.1.62
 [v0.1.61]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.60...v0.1.61
