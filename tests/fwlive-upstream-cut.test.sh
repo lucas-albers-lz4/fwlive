@@ -927,11 +927,17 @@ for option in --replace --allow-dirty; do
 		die "native fixture accepted $option"
 	fi
 done
+git -C "$LOCALE_REPO" config status.showUntrackedFiles no
 touch "$LOCALE_REPO/$runtime/uncommitted"
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture accepted a dirty runtime"
 fi
 rm "$LOCALE_REPO/$runtime/uncommitted"
+touch "$LOCALE_REPO/$PKG/uncommitted"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture accepted a dirty app"
+fi
+rm "$LOCALE_REPO/$PKG/uncommitted"
 "$cut" --local-native "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
 app="$native/applications/luci-app-fwlive"
 lib="$native/libs/fwlive-poll-runtime"

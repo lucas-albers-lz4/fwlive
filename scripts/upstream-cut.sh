@@ -61,7 +61,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		echo "ERROR: --local-native requires a new directory and cannot use --replace or --allow-dirty" >&2
 		exit 1
 	fi
-	if [[ -n "$(git status --porcelain -- "$RUNTIME")" ]]; then
+	if [[ -n "$(git status --porcelain --untracked-files=all -- "$RUNTIME")" ]]; then
 		echo "ERROR: uncommitted changes under $RUNTIME" >&2
 		exit 1
 	fi
@@ -153,7 +153,7 @@ trap cleanup_split_branch EXIT
 DROP_CSS=1
 
 if [[ "$ALLOW_DIRTY" != 1 ]]; then
-	dirty="$(git status --porcelain -- "$PKG")"
+	dirty="$(git status --porcelain --untracked-files=all -- "$PKG")"
 	if [[ -n "$dirty" ]]; then
 		echo "ERROR: uncommitted changes under ${PKG} (git archive would omit them). Commit or pass --allow-dirty." >&2
 		printf '%s\n' "$dirty" >&2
@@ -162,7 +162,7 @@ if [[ "$ALLOW_DIRTY" != 1 ]]; then
 fi
 
 echo "== 1/5 git subtree split ($PKG -> $SPLIT_BRANCH) =="
-split_head=$(git subtree split --prefix="$PKG")
+split_head=$(git subtree split --prefix="$PKG" "${NATIVE_HEAD:-HEAD}")
 if ! git branch "$SPLIT_BRANCH" "$split_head"; then
 	echo "ERROR: could not create temporary split branch $SPLIT_BRANCH" >&2
 	exit 1
@@ -171,7 +171,7 @@ CREATED_SPLIT_BRANCH=1
 
 # A PR-able package must be plain files. Any gitlink means a submodule leaked
 # into the tree and upstream cannot build it.
-if git ls-tree -r "$SPLIT_BRANCH" | grep -q " commit "; then
+if git ls-tree -r "$split_head" | grep -q " commit "; then
 	echo "ERROR: split tree contains gitlinks (submodules) — not PR-able upstream" >&2
 	exit 1
 fi
@@ -191,7 +191,7 @@ else
 	rm -rf "$OUT"
 fi
 mkdir -p "$OUT"
-git archive "$SPLIT_BRANCH" | tar -x -C "$OUT"
+git archive "$split_head" | tar -x -C "$OUT"
 
 upstream_cut_guarded_rewrite() {
 	local OUT="$1"
