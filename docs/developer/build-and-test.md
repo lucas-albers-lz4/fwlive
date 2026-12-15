@@ -91,12 +91,13 @@ On Linux x86_64, run `bash tests/native-host-required.test.sh` and
 [CI job](../../.github/workflows/fwlive-native-host.yml) lists the Ubuntu
 packages. Use the Ubuntu 26.04 toolchain, Node.js 22, Python 3, Git and curl.
 Choose a host with no ambient UCI firewall changes. The runner verifies and
-builds the host dependencies in a temporary directory. It uses libubox and
-UCI from the [25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf)
-and ucode from the [July 9 OpenWrt recipe](https://github.com/openwrt/openwrt/blob/23ac692e6d1164694fe354bcc9a2d94b339271fd/package/utils/ucode/Makefile).
-That ucode revision includes the [const-pointer fix](https://github.com/ucode-lang/ucode/commit/beafcff845fcdbb46308ee54422661e80300079d)
-required by the newer host compiler and libc headers. Existing helpers
-supply 25.12 jshn and BusyBox 1.37 awk.
+builds the host dependencies in a temporary directory. The source archives
+come from the [25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf).
+For ucode, the runner verifies and applies [OpenWrt's stable backport of the
+const-pointer fix](https://github.com/openwrt/openwrt/commit/d966bd2e2e324d5d58cefc82edf801838bfd10a5)
+to that archive before compiling with the upstream warning policy. The
+January source preserves the regexp behavior used by the 25.12 contract
+fixtures. Existing helpers supply 25.12 jshn and BusyBox 1.37 awk.
 
 The general runner keeps the following local opt-ins. The dedicated job sets
 all of them and calls the [shared tests](../../scripts/lib/native-contracts.sh)
