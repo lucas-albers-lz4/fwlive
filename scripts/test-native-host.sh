@@ -40,7 +40,9 @@ build_host_tool libubox-2026.06.19~7dd12784 82f1a83069c0636722fc1c57d567a21f8b14
 	-DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF
 build_host_tool uci-2025.12.02~66127cd7 ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d \
 	-DBUILD_LUA=OFF
-build_host_tool ucode-2026.01.16~85922056 8c6f586f90e704827dc8736bf3726d15989a978c6a726a52d51e33f8019403b6 \
+# OpenWrt recipe 23ac692e6d1164694fe354bcc9a2d94b339271fd pins a ucode
+# revision with upstream const-pointer fix beafcff8 for newer host toolchains.
+build_host_tool ucode-2026.07.09~b885dd0f 654ba9dc8714aa8caf75ef422962fb465c2b21c8fbe4518a47f9de391cce6e71 \
 	-DUCI_SUPPORT=ON -DFS_SUPPORT=ON -DRESOLV_SUPPORT=ON -DUBUS_SUPPORT=OFF \
 	-DULOOP_SUPPORT=OFF -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DDIGEST_SUPPORT=OFF
 ./scripts/install-host-jshn.sh --release 25.12
@@ -49,4 +51,4 @@ fwlive_test_assert_busybox_awk_lane "$FWLIVE_BUSYBOX_AWK_BIN"
 export UCODE_BIN="$prefix/bin/ucode" UCODE_MODULE_DIR="$prefix/lib/ucode"
 export FWLIVE_TEST_UCI_NATIVE="$prefix/bin/uci" FWLIVE_NATIVE_UCI="$prefix/bin/uci"
 native_run_required "$work/contracts.log"
-echo "PASS: OpenWrt 25.12.5 native host contracts for $(git rev-parse HEAD)"
+echo "PASS: native host contracts for $(git rev-parse HEAD)"
