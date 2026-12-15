@@ -265,6 +265,12 @@ node scripts/embed-fwlive-css.js
 That regenerates `…/fwlive/css.js` (`styleText` string). Do not edit `css.js` by hand;
 `tests/fwlive-theme-css.test.js` fails if the committed file is stale.
 
+## Installed RPC smoke on OpenWrt 25.12.5
+
+[Run the offline signed package smoke](../evidence/issue-1623-installed-rpc.md)
+to check all six authenticated HTTP methods on x86 and ARM64. It creates its
+own disposable guests for the standalone app and the optional runtime.
+
 ## QEMU smoke (guest running)
 
 ```sh

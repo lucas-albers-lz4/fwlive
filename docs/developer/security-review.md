@@ -1529,6 +1529,19 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-14 installed RPC smoke (#1623)
+
+- `lab` — [Four disposable OpenWrt 25.12.5 boots](../evidence/issue-1623-installed-rpc.md)
+  checked published v0.1.63 with and without runtime 1-r5 on x86 and ARM64.
+  Authenticated loopback requests covered the separate System Log grant,
+  both read-only write denials, worker selection, staged refusal and changed
+  WAN toggles. The checks used guest-only mounts and fresh offline overlays.
+- `host` — The ACL harness exercises fixed trace labels, argument forwarding
+  and unrelated calls with a stand-in interpreter. `manual` — Reviewed the
+  guest guards, image and feed key pins, private staging and teardown.
+  No shipped ACL, rpcd, package or publishing changes. Full audit deferred
+  for this lab-only delta. Crash recovery and hardware remain outside it.
+
 ### 2026-12-13 merged-PR delta at `f8c6890` (#1491–#1532)
 
 | Surface | Proof class | Result and limit |
