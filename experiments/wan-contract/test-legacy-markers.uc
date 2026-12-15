@@ -3,6 +3,7 @@
 
 // Installed preflight with private configuration/state and a stub reload.
 import { open, readfile, writefile, rename } from 'fs';
+import { cursor } from 'uci';
 import { fixtureUci } from './direct.uc';
 import { fixtureState, readReloadIntent, bumpGeneration } from './state.uc';
 import { checkedIdentity, transactWithState } from './lifecycle.uc';
@@ -46,11 +47,18 @@ const reply = transactWithState(dir, state, action, () => {
 		assert(writefile(state.baseline, 'operator\n') === 9);
 	if (event === 'generation')
 		bumpGeneration(state);
-	if (event === 'intent' || event === 'intent-success') {
+	if (index(event, 'operator-') === 0) {
+		const operator = cursor(uci.config, uci.observer, uci.overrides);
+		assert(operator.load('firewall') && operator.get('firewall', 'wide', 'log') === '2');
+		if (event === 'operator-rebind')
+			assert(operator.set('firewall', 'wide', 'device', 'eth8'));
+		assert(operator.set('firewall', 'wide', 'log', '3') && operator.commit('firewall'));
+	}
+	if (event === 'intent' || event === 'intent-success' || event === 'operator-compete') {
 		const competing = sprintf('%J', { ...intent, action: 'enable' }) + '\n';
 		assert(writefile(state.intent, competing) === length(competing));
 	}
-	return event === 'ok' || event === 'intent-success';
+	return event === 'ok' || event === 'intent-success' || (index(event, 'operator-') === 0 && event !== 'operator-fail');
 }, null, 0, afterStage, null, request.expected);
 const mapped = installedReply(action, reply, request.zone);
 assert(mapped?.body, sprintf('%J', reply));

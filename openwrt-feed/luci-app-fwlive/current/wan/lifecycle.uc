@@ -120,6 +120,14 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}
 	return withLock(state, function() {
 		if (!stillOwned(uci, state, plan)) {
+			// An already-off legacy Disable still reloads for a retained V2.
+			// Report a verified on-bit on the original WAN even when a newer
+			// intent owns cleanup. A replacement zone proves no such race.
+			if (action === 'disable' && !plan.changed && plan.legacy?.v2) {
+				const current = observeUci(uci, { identity: plan.identity });
+				if (!current.error && (decimal(current.raw) & 1))
+					return { error: 'firewall_commit_raced' };
+			}
 			// A newer toggle owns its own baseline. An older uninstall
 			// must not claim the marker has been retired.
 			if (action == 'restore')

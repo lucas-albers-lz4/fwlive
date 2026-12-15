@@ -10,7 +10,14 @@ intent=$fixture/reload-intent
 logger() { :; }
 reload_firewall() {
 	printf 'reload\n' >"$fixture/reloads"
-	[ "$event" = ok ]
+	case "$event" in
+		operator-*)
+			if [ "$event" = operator-rebind ]; then uci set firewall.wide.device=eth8; fi
+			uci set firewall.wide.log=3
+			uci commit firewall
+			[ "$event" != operator-fail ] ;;
+		*) [ "$event" = ok ] ;;
+	esac
 }
 reset_legacy() {
 	rm -f "$v2" "$intent" "$fixture/generation" "$fixture/reloads" "$delta" "$fixture/writer/firewall"
@@ -57,7 +64,15 @@ compare_legacy() {
 	[ ! -s "$delta" ]
 	[ ! -s "$fixture/writer/firewall" ]
 	assert_markers
-	if [ "$event" = ok ]; then
+	if [ "${event#operator-}" != "$event" ]; then
+		[ "$value" = 3 ]
+		case "$event" in
+			operator-rebind) printf '%s' "$actual" | jq -e '.ok and .changed == false' >/dev/null ;;
+			operator-fail) printf '%s' "$actual" | jq -e '.error == "firewall_reload_failed"' >/dev/null ;;
+			*) printf '%s' "$actual" | jq -e '.error == "firewall_commit_raced" and .changed == false' >/dev/null ;;
+		esac
+		if [ "$event" = operator-compete ]; then jq -e '.action == "enable"' "$intent" >/dev/null; fi
+	elif [ "$event" = ok ]; then
 		[ ! -e "$intent" ]
 	else
 		jq -e '.baseline == null and .action == "disable" and (keys | length) == 6' "$intent" >/dev/null
@@ -78,6 +93,11 @@ for layout in old both; do
 	[ ! -e "$fixture/reloads" ]
 done
 echo 'PASS legacy and conflicting V2 markers match stock toggles, rollback and uninstall refusal'
+layout=both
+for edit in operator-on operator-compete operator-rebind operator-fail; do
+	compare_legacy disable 2 "$edit"
+done
+echo 'PASS already-off Disable reports an operator on-mask only for the same WAN after successful reload'
 layout=old
 reset_legacy 3
 : >"$legacy"
