@@ -3327,3 +3327,12 @@ boundaries, so a quoted nft prefix cannot masquerade as another member. Proof:
 host fixtures exercise quoted prefixes, colliding names, missing targets, map
 caps and view lookup. No new trust boundary or HTML sink was introduced. The full-pass
 gate is not triggered by this delta; independent final-head review remains due.
+
+### Native host contract CI (#1623)
+
+The read-only pull request job builds checksum-pinned OpenWrt 25.12.5 host
+sources in a temporary prefix. Checkout credentials are discarded. The job
+uses the existing pinned jshn and BusyBox helpers and runs fixture contracts
+without deployment credentials or access to a router. Failure probes cover
+missing tools and modules, nonzero test exits and zero-exit skip reports.
+The release workflows, package recipes, RPC entry point and ACLs are unchanged.

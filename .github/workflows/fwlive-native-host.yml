@@ -1,0 +1,31 @@
+name: fwlive native host contracts
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-host:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install host build and fixture tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential busybox cmake dash jq libjson-c-dev pkg-config zstd
+      - name: Check native prerequisite and skip failures
+        run: bash tests/native-host-required.test.sh
+      - name: Build OpenWrt 25.12.5 host tools and run native contracts
+        run: ./scripts/test-native-host.sh

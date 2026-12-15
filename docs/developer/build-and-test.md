@@ -84,6 +84,34 @@ include partial output.
 The suite checks the source ACL and host replies. Live rpcd registration,
 session ACL enforcement, and device behavior require the QEMU checks.
 
+## Required native host contracts
+
+On Linux x86_64, run `bash tests/native-host-required.test.sh` and
+`./scripts/test-native-host.sh` from the repository root. The
+[CI job](../../.github/workflows/fwlive-native-host.yml) lists the Ubuntu
+packages. Use Node.js 22, Python 3, Git, curl and a host with no ambient UCI
+firewall changes. The runner downloads and verifies the libubox, UCI and
+ucode source archives using the mirror hashes from the
+[25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf), then builds
+host tools in a temporary directory. Existing helpers supply 25.12 jshn and
+BusyBox 1.37 awk.
+
+The general runner keeps the following local opt-ins. The dedicated job sets
+all of them and calls the [shared tests](../../scripts/lib/native-contracts.sh)
+unconditionally. Missing modules, failed tests and reported skips fail the job.
+
+| General runner input | Contracts |
+| --- | --- |
+| `UCODE_BIN` | Poll and adaptive policy, reverse DNS including resolv, request authorization budget |
+| `FWLIVE_TEST_UCI_NATIVE` | WAN transactions, lock races, UCI call budgets, identity and restore under dash and BusyBox sh |
+| Both above on Linux | Rules comparison using real UCI output |
+| `FWLIVE_NATIVE_UCI` | Logging status and WAN direct, preflight and lifecycle fixtures under both shells |
+
+Both UCI variables point to the same CLI. `UCODE_MODULE_DIR` supplies its
+matching ucode modules. The job exercises source fixtures with isolated
+configurations and stubbed services. Installed package selection, real ubus
+authorization and firewall reloads still require guest tests.
+
 ## Native configured-file integration
 
 The optional host test follows an OpenWrt 24.10 configured file through the
