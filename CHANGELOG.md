@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use ucode to classify and summarize live firewall logs when the OpenWrt 25.12 runtime supports it (#1615).
 - Move live Poll planning, adaptive feedback and reply assembly into the matching OpenWrt 25.12 runtime (#1615).
 - Check WAN zone selection, logger readiness and pending firewall changes in ucode for ordinary OpenWrt 25.12 configurations (#1615).
+- Preserve unbound legacy WAN markers during supported native Enable and Disable calls on OpenWrt 25.12 (#1615).
 
 ## [v0.1.62] — 2026-12-14
 
