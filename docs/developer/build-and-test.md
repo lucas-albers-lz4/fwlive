@@ -203,6 +203,20 @@ The installed smoke establishes worker invocation and observed replies.
 Indirect callees and request flow through the launcher and guard are
 outside this contract.
 
+### WAN and adaptive state-file open contract
+
+The pinned inventory checks direct calls named `open` in the two state
+modules. The shipped projection requires two exclusive creations per
+module with literal `'wx'` and `0600`, plus one two-argument `'r+'`
+reopen per module. Matching calls must use the source-declared named
+import from `fs`.
+
+The fixtures exercise the accepted open and reopen shapes plus a different
+creation mode, wider permissions, missing permissions, an extra reopen
+argument, and an import from another module. This verifies the call
+arguments and import shapes. Path identity, lock behavior, filesystem
+races, and resulting ownership or mode are runtime properties.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
