@@ -35,6 +35,8 @@ fwlive_skip_missing() {
 	exit 1
 }
 
+# shellcheck source=lib/native-contracts.sh
+source "$ROOT/scripts/lib/native-contracts.sh"
 # shellcheck source=lib/fwlive-test-busybox-awk.sh
 source "$ROOT/scripts/lib/fwlive-test-busybox-awk.sh"
 
@@ -140,14 +142,7 @@ if command -v busybox >/dev/null 2>&1; then
 			"${ROOT}/openwrt-feed/luci-app-fwlive/root/usr/libexec/rpcd/fwlive" __selftest
 		PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" SH='busybox sh' "$NODE" tests/fwlive-shell-filter.test.js
 		if [[ -n "${UCODE_BIN:-}" ]]; then
-			echo "== fwlive native poll and reverse DNS contracts ==" >&2
-			PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" bash experiments/ucode-rpcd-poll/test-contract.sh
-			bash experiments/ucode-rpcd-poll/test-policy.sh
-			ucode_args=("$UCODE_BIN")
-			if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
-				ucode_args+=(-L "$UCODE_MODULE_DIR")
-			fi
-			"$NODE" tests/fwlive-ucode-resolve.test.js "${ucode_args[@]}"
+			native_poll
 		else
 			echo "SKIP: native poll and reverse DNS contracts (set UCODE_BIN)" >&2
 		fi
@@ -177,68 +172,18 @@ bash tests/fwlive-logging-zone-baseline.test.sh
 bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	if [[ -n "${UCODE_BIN:-}" && "$(uname -s)" == Linux ]]; then
-		UCODE_BIN="$(command -v "$UCODE_BIN")" python3 experiments/ucode-rpcd/test-rules-uci.py -v
+		native_rules
 	else
 		echo "SKIP: native rules UCI comparison (requires Linux and UCODE_BIN)" >&2
 	fi
-	dash experiments/wan-contract/native.sh --enable-reorder
-	busybox sh experiments/wan-contract/native.sh --enable-reorder
-	dash experiments/wan-contract/native.sh --disable-reorder
-	busybox sh experiments/wan-contract/native.sh --disable-reorder
-	dash experiments/wan-contract/native.sh --prerm
-	busybox sh experiments/wan-contract/native.sh --prerm
-	dash experiments/wan-contract/native.sh --lock-wait
-	busybox sh experiments/wan-contract/native.sh --lock-wait
-	dash experiments/wan-contract/native.sh --concurrent
-	busybox sh experiments/wan-contract/native.sh --concurrent
-	dash tests/fwlive-logging-native-budget.test.sh
-	dash tests/fwlive-logging-native-budget.test.sh empty
-	dash tests/fwlive-logging-native-budget.test.sh quoted
-	busybox sh tests/fwlive-logging-native-budget.test.sh
-	busybox sh tests/fwlive-logging-native-budget.test.sh empty
-	busybox sh tests/fwlive-logging-native-budget.test.sh quoted
-	dash tests/fwlive-logging-native-identity.test.sh forward-reorder
-	dash tests/fwlive-logging-native-identity.test.sh forward-wan-reorder
-	dash tests/fwlive-logging-native-identity.test.sh already-on-reorder
-	dash tests/fwlive-logging-native-identity.test.sh forward-named-after-marker
-	dash tests/fwlive-logging-native-identity.test.sh already-on-named-after-marker
-	dash tests/fwlive-logging-native-identity.test.sh already-on-device-after-marker
-	dash tests/fwlive-logging-native-identity.test.sh forward-anon-after-marker
-	dash tests/fwlive-logging-native-identity.test.sh rollback-replacement
-	dash tests/fwlive-logging-native-identity.test.sh rollback-same-id
-	dash tests/fwlive-logging-native-identity.test.sh rollback-multiline
-	busybox sh tests/fwlive-logging-native-identity.test.sh forward-reorder
-	busybox sh tests/fwlive-logging-native-identity.test.sh forward-wan-reorder
-	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-reorder
-	busybox sh tests/fwlive-logging-native-identity.test.sh forward-named-after-marker
-	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-named-after-marker
-	busybox sh tests/fwlive-logging-native-identity.test.sh already-on-device-after-marker
-	busybox sh tests/fwlive-logging-native-identity.test.sh forward-anon-after-marker
-	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-replacement
-	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-same-id
-	busybox sh tests/fwlive-logging-native-identity.test.sh rollback-multiline
-	for mode in operator-edit already-on-edit normal leading-zero equivalent-off; do
-		dash tests/fwlive-logging-native-restore-mask.test.sh "$mode"
-		busybox sh tests/fwlive-logging-native-restore-mask.test.sh "$mode"
-	done
+	native_wan
 else
 	echo "SKIP: native UCI budget (set FWLIVE_TEST_UCI_NATIVE)" >&2
 fi
 
 echo "== fwlive native ucode logging status ==" >&2
 if [[ -n "${FWLIVE_NATIVE_UCI:-}" ]]; then
-	ucode_status_args=("${UCODE_BIN:-ucode}")
-	if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
-		ucode_status_args+=(-L "$UCODE_MODULE_DIR")
-	fi
-	"$NODE" tests/fwlive-logging-status-package-input.test.js "${ucode_status_args[@]}"
-	"$NODE" tests/fwlive-ucode-logging-status.test.js "${ucode_status_args[@]}"
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" dash experiments/wan-contract/test-direct.sh
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-direct.sh
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" dash experiments/wan-contract/test-preflight.sh
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-preflight.sh
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" dash experiments/wan-contract/test-lifecycle.sh
-	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-lifecycle.sh
+	native_status
 else
 	echo "SKIP: native ucode logging status (set FWLIVE_NATIVE_UCI)" >&2
 fi
@@ -486,8 +431,7 @@ echo "== fwlive RPC contract ==" >&2
 "$NODE" tests/fwlive-rpc-contract.test.js
 "$NODE" tests/fwlive-ucode-slot-accounting.test.js
 if [[ -n "${UCODE_BIN:-}" ]]; then
-	FWLIVE_UCODE="$UCODE_BIN" FWLIVE_UCODE_LIB="${UCODE_MODULE_DIR:-}" \
-		python3 tests/fwlive-poll-request-budget.test.py
+	native_request
 else
 	echo "SKIP: native poll request budget (set UCODE_BIN)" >&2
 fi
