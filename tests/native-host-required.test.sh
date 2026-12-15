@@ -19,7 +19,7 @@ touch "$modules"/{fs,uci,resolv}.so
 # Stub only for the runner test. Check failures in a fresh errexit shell
 # because calling the function in an if condition suppresses Bash errexit.
 probe() {
-	bash -euc '
+	bash -euo pipefail -c '
 		source scripts/lib/native-contracts.sh
 		NODE=node
 		FWLIVE_TEST_UCI_NATIVE=/bin/true
@@ -36,13 +36,15 @@ probe() {
 			missing-module) UCODE_MODULE_DIR=/missing ;;
 			module) UCODE_BIN=/bin/false ;;
 			failed) native_rules() { false; echo unexpected; } ;;
+			skipped) native_poll() { echo "SKIP: missing helper"; } ;;
 		esac
-		native_contracts_required
+		native_run_required "$2/contracts.log"
 	' bash "$1" "$modules"
 }
-[[ "$(probe pass)" == $'poll\nrules\nwan\nstatus\nrequest' ]]
-for scenario in missing missing-module module failed; do
-	if probe "$scenario"; then
+pass=$(probe pass)
+[[ "$(sed '/^== native /d' <<<"$pass")" == $'poll\nrules\nwan\nstatus\nrequest' ]]
+for scenario in missing missing-module module failed skipped; do
+	if probe "$scenario" >/dev/null 2>&1; then
 		echo "Ignored $scenario failure" >&2
 		exit 1
 	fi

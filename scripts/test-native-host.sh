@@ -5,7 +5,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap '
+	status=$?
+	if (( status != 0 )) && [[ -s "$work/contracts.log" ]]; then
+		cat "$work/contracts.log" >&2
+	fi
+	rm -rf "$work"
+' EXIT
 prefix="$work/host"
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 export FWLIVE_TEST_REQUIRE_ZERO_SKIPS=1
@@ -42,6 +48,5 @@ fwlive_test_prepare_busybox_awk "$ROOT"
 fwlive_test_assert_busybox_awk_lane "$FWLIVE_BUSYBOX_AWK_BIN"
 export UCODE_BIN="$prefix/bin/ucode" UCODE_MODULE_DIR="$prefix/lib/ucode"
 export FWLIVE_TEST_UCI_NATIVE="$prefix/bin/uci" FWLIVE_NATIVE_UCI="$prefix/bin/uci"
-native_contracts_required 2>&1 | tee "$work/contracts.log"
-native_assert_no_skips "$work/contracts.log"
+native_run_required "$work/contracts.log"
 echo "PASS: OpenWrt 25.12.5 native host contracts for $(git rev-parse HEAD)"

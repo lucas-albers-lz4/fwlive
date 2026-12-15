@@ -87,3 +87,12 @@ native_assert_no_skips() {
 		END { exit bad || !NR }
 	' "$1"
 }
+
+
+native_run_required() {
+	local log="$1"
+	# Run directly under errexit so an inner failure stops the full suite.
+	native_contracts_required >"$log" 2>&1
+	native_assert_no_skips "$log"
+	cat "$log"
+}
