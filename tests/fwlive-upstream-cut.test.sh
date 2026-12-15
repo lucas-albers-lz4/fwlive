@@ -99,6 +99,23 @@ grep -Fq 'missing-production-path.js' "$CUT_WORK/production.out" \
 	|| die "production cut diagnostic omitted the invalid fixture path"
 ok "production cut runs README gate against the exported artifact"
 
+# A failed split-branch creation must never delete a pre-existing branch.
+if (cd "$PRODUCTION_REPO" && bash -ec '
+	branch=upstream/luci-app-fwlive-cut-$$
+	git branch "$branch"
+	printf "%s\n" "$branch" >"$1"
+	exec ./scripts/upstream-cut.sh "$2"
+' bash "$CUT_WORK/pre-existing-split" "$CUT_WORK/collision") \
+	>"$CUT_WORK/collision.out" 2>"$CUT_WORK/collision.err"; then
+	die "production cut overwrote a pre-existing temporary branch"
+fi
+pre_existing_split=$(cat "$CUT_WORK/pre-existing-split")
+grep -q 'could not create temporary split branch' "$CUT_WORK/collision.err" \
+	|| die "branch collision failed without a useful diagnostic"
+[[ $(git -C "$PRODUCTION_REPO" rev-parse "$pre_existing_split") == $(git -C "$PRODUCTION_REPO" rev-parse HEAD) ]] \
+	|| die "branch collision deleted or changed the pre-existing ref"
+ok "production cut preserves a pre-existing temporary branch"
+
 PROMOTE_REPO="$(mktemp -d)"
 git -C "$PROMOTE_REPO" init -q -b main
 git -C "$PROMOTE_REPO" config user.email 'fwlive-test@example.com'

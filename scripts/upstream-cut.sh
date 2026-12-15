@@ -74,8 +74,9 @@ OUT="${OUT:-out/upstream/luci-app-fwlive}"
 CANONICAL_SPLIT_BRANCH="upstream/luci-app-fwlive"
 SPLIT_BRANCH="${CANONICAL_SPLIT_BRANCH}-cut-$$"
 KEEP_SPLIT_BRANCH=0
+CREATED_SPLIT_BRANCH=0
 cleanup_split_branch() {
-	if [[ "${KEEP_SPLIT_BRANCH}" == 1 ]]; then
+	if [[ "${KEEP_SPLIT_BRANCH}" == 1 || "${CREATED_SPLIT_BRANCH}" != 1 ]]; then
 		return 0
 	fi
 	git branch -D "$SPLIT_BRANCH" >/dev/null 2>&1 || true
@@ -161,7 +162,12 @@ if [[ "$ALLOW_DIRTY" != 1 ]]; then
 fi
 
 echo "== 1/5 git subtree split ($PKG -> $SPLIT_BRANCH) =="
-git subtree split --prefix="$PKG" --branch="$SPLIT_BRANCH" >/dev/null
+split_head=$(git subtree split --prefix="$PKG")
+if ! git branch "$SPLIT_BRANCH" "$split_head"; then
+	echo "ERROR: could not create temporary split branch $SPLIT_BRANCH" >&2
+	exit 1
+fi
+CREATED_SPLIT_BRANCH=1
 
 # A PR-able package must be plain files. Any gitlink means a submodule leaked
 # into the tree and upstream cannot build it.
