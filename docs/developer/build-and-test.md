@@ -193,9 +193,10 @@ The workflow checks the two direct, same-file `readLines()` calls in the
 shipped Rules worker. Their command argument must be the expected literal
 firewall UCI listing or nft ruleset listing. The query also checks the
 helper's direct call to the imported `popen()`, with its first formal
-parameter as the command and literal read mode. Extracted controls cover a
-different command, an indirect command argument, and a different helper
-sink argument.
+parameter as the command, literal read mode, and exactly two arguments.
+The query rejects modeled writes to that parameter. Extracted controls
+cover a different or indirect command, a changed sink argument, a wrong
+mode, an extra argument, and a reassigned helper parameter.
 
 The check covers those direct calls and their apparent local bindings.
 The installed smoke establishes worker invocation and observed replies.
