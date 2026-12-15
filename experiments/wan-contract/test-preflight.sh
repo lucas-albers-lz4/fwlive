@@ -29,6 +29,8 @@ uci() {
 }
 export FWLIVE_NF_LOG_IPV4_PATH="$fixture/ipv4" FWLIVE_NF_LOG_IPV6_PATH="$fixture/ipv6"
 export FWLIVE_IPV6_AVAILABLE_PATH="$fixture/addresses"
+export FWLIVE_WAN_LOG_LOCK_FILE="$fixture/lock" FWLIVE_WAN_LOG_BASELINE_FILE="$fixture/baseline"
+export FWLIVE_WAN_LOG_GENERATION_FILE="$fixture/generation"
 # shellcheck source=/dev/null
 . "$lib/fwlive-logging.sh"
 # shellcheck source=/dev/null
@@ -94,12 +96,97 @@ printf " list device 'eth0 eth1'\n" >>"$file"
 [ "$(capture disable early)" = null ]
 printf "config zone 'wan'\n option name 'a|b'\n" >"$file"
 [ "$(capture disable early)" = null ]
-printf "config zone 'wan'\n" >"$file"
-uci set firewall.wan.log=3
-cp "$fixture/delta/firewall" "$fixture/pending"
-[ "$(capture disable early)" = null ]
-cmp "$fixture/delta/firewall" "$fixture/pending"
 echo 'PASS native capture matches shell selection, readiness and diagnostics, refuses races and delegates unsupported inputs'
+
+# Refusals must succeed without a writer directory, even when reading
+# reload intent would fail. Compare shell error ordering on the same delta.
+rmdir "$fixture/writer"
+: >"$fixture/lock"
+printf 'unreadable intent format\n' >"$fixture/reload-intent"
+printf '42' >"$fixture/generation"
+printf 'nf_log_ipv4\n' >"$fixture/ipv4"
+export WAN_LOG_LOCK_WAIT_SEC=0
+cat >"$file" <<'CONFIG'
+config zone 'home'
+	option name 'lan'
+config zone
+	option name 'wan'
+	option log '002'
+CONFIG
+cp "$file" "$fixture/base"
+delta=$fixture/delta/firewall
+pending() {
+	cp "$delta" "$fixture/pending"
+	expected=$(if wan_log_toggle_preamble "$1"; then exit 1; fi)
+	reply=$(capture "$1" pending)
+	printf '%s' "$reply" | jq -e --argjson expected "$expected" --arg error "$2" \
+		'. == $expected and .error == $error' >/dev/null || { echo "$reply vs $expected" >&2; exit 1; }
+	cmp "$file" "$fixture/base"
+	cmp "$delta" "$fixture/pending"
+	[ ! -e "$fixture/writer" ] && [ ! -e "$fixture/baseline" ] || exit 1
+	[ "$(cat "$fixture/generation")" = 42 ]
+	[ "$(cat "$fixture/reload-intent")" = 'unreadable intent format' ]
+}
+uci set firewall.home.input=DROP
+printf '002\n' >"$fixture/baseline.legacy"
+[ "$(capture enable legacy)" = null ]
+printf '002\n' | cmp - "$fixture/baseline.legacy"
+rm "$fixture/baseline.legacy"
+pending enable firewall_changes_pending
+pending disable firewall_changes_pending
+(
+	flock -n 8
+	pending enable lock_failed
+	pending disable lock_failed
+) 8>>"$fixture/lock"
+printf 'NONE\n' >"$fixture/ipv4"
+pending enable nf_log_missing
+pending disable firewall_changes_pending
+uci set 'firewall.@zone[1].name=uplink'
+pending enable no_wan_zone
+pending disable no_wan_zone
+uci revert firewall
+printf 'nf_log_ipv4\n' >"$fixture/ipv4"
+uci reorder 'firewall.@zone[1]=0'
+pending enable firewall_changes_pending
+capture enable rebind | jq -e '.error == "wan_zone_identity_changed" and .wan_zone == "@zone[0]"' >/dev/null
+cmp "$file" "$fixture/base"
+uci set firewall.home.network=wan6
+pending enable firewall_changes_pending
+pending disable firewall_changes_pending
+capture disable rebind | jq -e '.error == "wan_zone_identity_changed" and .wan_zone == "home"' >/dev/null
+cmp "$file" "$fixture/base"
+[ ! -e "$fixture/writer" ]
+uci set firewall.home.input=DROP
+capture enable delta-race | jq -e '.error == "wan_zone_identity_changed"' >/dev/null
+printf '\n' >"$delta"
+capture disable pending | jq -e '.error == "firewall_changes_pending"' >/dev/null
+printf '\n' | cmp - "$delta"
+# One byte beyond the combined cap delegates before probing identity.
+n=$((256 * 1024 - $(wc -c <"$file") + 1))
+head -c "$n" /dev/zero | tr '\000' ' ' >"$delta"
+[ "$(wc -c <"$delta")" -eq "$n" ]
+[ "$(capture disable early)" = null ]
+: >"$delta"
+uci set 'firewall.@zone[1].log=3'
+pending enable firewall_changes_pending
+pending disable firewall_changes_pending
+rm "$fixture/generation" "$fixture/reload-intent"
+mkdir "$fixture/writer"
+capture enable clear | jq -e '.ok and .changed and .wan_zone == "@zone[1]"' >/dev/null
+[ "$(uci get 'firewall.@zone[1].log')" = 3 ]
+[ "$(tail -n 1 "$fixture/baseline")" = 002 ]
+uci set 'firewall.@zone[1].log=2'
+cp "$fixture/baseline" "$fixture/owned"
+capture disable pending | jq -e '.error == "firewall_changes_pending"' >/dev/null
+cmp "$fixture/baseline" "$fixture/owned"
+[ "$(cat "$fixture/generation")" = 1 ]
+capture disable clear | jq -e '.ok and .changed and .wan_zone == "@zone[1]"' >/dev/null
+[ "$(uci get 'firewall.@zone[1].log')" = 2 ]
+[ ! -e "$fixture/baseline" ]
+[ ! -e "$fixture/reload-intent" ]
+[ ! -s "$delta" ]
+echo 'PASS pending UCI refusal, lock precedence and pinned handoff after operator edits clear'
 
 # Simulate the fixed worker boundary without running any installed transaction.
 wan_log_capture_toggle() { echo captured; return 1; }

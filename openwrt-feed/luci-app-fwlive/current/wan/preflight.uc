@@ -8,15 +8,22 @@ import { validZoneSelector } from './installed-map.uc';
 
 // The status stamp alone cannot detect a same-size in-place edit. Compare
 // the full configuration around selection and the writer's independent read.
-// Leave overrides and operator deltas to the existing capture and lock path.
+// Selection includes the operator's delta. Limit the two files together
+// and keep the byte ranges separate, even if a value spans multiple lines.
+function bytes(path, file) {
+	const data = readfile(path, file.size + 1);
+	return type(data) == 'string' && length(data) === file.size && index(data, chr(0)) < 0 ? data : null;
+}
+
 function snapshot(paths) {
 	const file = lstat(paths.config + '/firewall');
 	const delta = lstat(paths.observer + '/firewall');
-	if (lstat(paths.overrides + '/firewall') || (delta && (delta.type != 'file' || delta.size)) ||
-	    file?.type != 'file' || file.size <= 0 || file.size > 256 * 1024)
+	if (lstat(paths.overrides + '/firewall') || (delta && delta.type != 'file') ||
+	    file?.type != 'file' || file.size <= 0 || file.size + (delta?.size ?? 0) > 256 * 1024)
 		return null;
-	const data = readfile(paths.config + '/firewall', file.size + 1);
-	return type(data) == 'string' && length(data) === file.size && index(data, chr(0)) < 0 ? data : null;
+	const base = bytes(paths.config + '/firewall', file);
+	const edits = delta?.size ? bytes(paths.observer + '/firewall', delta) : '';
+	return base === null || edits === null ? null : { base, edits };
 }
 
 export function captureToggle(action, paths, checkIdentity, proc) {
@@ -52,8 +59,12 @@ export function captureToggle(action, paths, checkIdentity, proc) {
 		device: value(section.device), section: section['.anonymous'] ? '-' : id
 	};
 	delete section.log;
+	if (length(before.edits))
+		expected.staged = true;
 	const identity = checkIdentity(expected);
-	if (snapshot(paths) !== before || (identity && identity !== sprintf('%J', section)))
+	const after = snapshot(paths);
+	if (after?.base !== before.base || after.edits !== before.edits ||
+	    (identity && identity !== sprintf('%J', section)))
 		return { body: { ...failure, error: 'wan_zone_identity_changed' } };
 	if (!identity || length(sprintf('%J', identity)) >= 16384)
 		return null;
