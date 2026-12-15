@@ -9,12 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.63] — 2026-12-14
+
 ### Changed
-- Install the resolver module with the OpenWrt 25.12 runtime so reverse DNS uses the native reader by default (#1615).
-- Use ucode to classify and summarize live firewall logs when the OpenWrt 25.12 runtime supports it (#1615).
-- Move live Poll planning, adaptive feedback and reply assembly into the matching OpenWrt 25.12 runtime (#1615).
-- Check WAN zone selection, logger readiness and pending firewall changes in ucode for ordinary OpenWrt 25.12 configurations (#1615).
-- Preserve unbound legacy WAN markers during supported native Enable and Disable calls on OpenWrt 25.12 (#1615).
+- Install the resolver module with the OpenWrt 25.12 runtime so reverse DNS uses the native reader by default (#1616).
+- Use ucode for live Poll classification, summaries, adaptive planning and reply assembly on OpenWrt 25.12 with the matching runtime (#1617, #1618).
+- Check WAN zone selection, logger readiness and pending firewall changes in ucode for ordinary OpenWrt 25.12 configurations (#1619).
+- Preserve unbound legacy WAN logging backups during supported native Enable and Disable calls on OpenWrt 25.12 (#1621).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
 
 ## [v0.1.62] — 2026-12-14
 
@@ -1068,6 +1075,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.51]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.50...v0.1.51
 [v0.1.52]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.51...v0.1.52
 [v0.1.53]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.52...v0.1.53
+[v0.1.63]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.62...v0.1.63
 [v0.1.62]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.61...v0.1.62
 [v0.1.61]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.60...v0.1.61
 [v0.1.60]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.59...v0.1.60
