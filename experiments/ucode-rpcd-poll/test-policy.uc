@@ -4,6 +4,11 @@
 import { readfile } from 'fs';
 import { planPoll, recordPoll } from './adaptive.uc';
 
+// Older summaries can have no estimated recovery size until the next
+// representative sample. A missing estimate must still allow growth.
+const initial = { duration_ms: 900, limit: 250, bucket: 'hot', shed: 1, completed_cs: 1, recovery_limit: 0 };
+assert(recordPoll(initial, planPoll(initial, [2000]), 50).limit === 500);
+
 // Replay the same start/completion order independently of the shell.
 // Compare every intermediate state, even if a later poll resets the cap.
 let state = null, pending;

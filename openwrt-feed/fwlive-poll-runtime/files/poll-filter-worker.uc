@@ -4,8 +4,8 @@ import { CLASSIFY_SPEC } from './classify-spec.uc';
 import { filterLogs } from './poll-filter.uc';
 import { MAX_LINES } from './poll-rows.uc';
 
-const summary = getenv('FWLIVE_SUMMARY');
-if (length(ARGV) != 1 || !match(ARGV[0], /^[0-9]{1,4}$/) || (summary != '0' && summary != '1'))
+const summary = ARGV[1];
+if (length(ARGV) != 2 || !match(ARGV[0], /^[0-9]{1,4}$/) || (summary != '0' && summary != '1'))
 	exit(1);
 const lines = int(ARGV[0], 10);
 if (lines < 1 || lines > MAX_LINES)

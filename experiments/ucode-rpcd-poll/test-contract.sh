@@ -11,6 +11,16 @@ if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
 fi
 runner=( "${ucode[@]}" -S "$here/test-contract.uc" )
 "${ucode[@]}" -S "$here/test-role-contract.uc" "$root/openwrt-feed/luci-app-fwlive/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
+"${ucode[@]}" -S -e '
+	const window = loadfile(ARGV[0], { raw_mode: true })();
+	for (let pair in [
+		[null, 50], [[""], 50], [[0], 50], [[true], 1], [[false], 50], [[5.0], 50],
+		[["0200"], 200], [[-300], 50], [[2001], 2000], [{"1": "40"}, 40], ["90", 50],
+		[["100\n"], 100], [["501" + chr(0) + "tail"], 501], [["99999999999999999999"], 2000],
+		[json("[1000000000000000000000000000]"), 2000]
+	])
+		assert(window(pair[0]) === pair[1], sprintf("%J", [pair[0], window(pair[0]), pair[1]]));
+' "$root/openwrt-feed/luci-app-fwlive/current/poll-window.uc"
 classify=( env LC_ALL=C awk -v MODE=json_reply -v SUMMARY=1 -f "$classifier" )
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

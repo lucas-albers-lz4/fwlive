@@ -2,6 +2,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const { spawnSync } = require('./lib/child-process-timeout');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -36,6 +37,10 @@ const ucode = spawnSync(process.execPath, [GEN_SHELL, '--ucode-spec'], { encodin
 assert.equal(ucode.status, 0, ucode.stderr || ucode.stdout);
 assert.strictEqual(ucode.stdout, fs.readFileSync(UCODE_DST, 'utf8'),
 	'classify-spec.uc is stale — run ./scripts/gen-all.sh and commit');
+const digest = createHash('sha256').update(ucode.stdout).digest('hex') + '\n';
+for (const packageDir of ['luci-app-fwlive/current', 'fwlive-poll-runtime/files'])
+	assert.equal(fs.readFileSync(path.join(ROOT, 'openwrt-feed', packageDir, 'poll-native-1'), 'utf8'),
+		digest, 'Poll package fingerprint must match the generated ucode spec');
 
 const kvCases = [
 	['IN=br-drop OUT= ACCEPT', ' OUT= ACCEPT'],

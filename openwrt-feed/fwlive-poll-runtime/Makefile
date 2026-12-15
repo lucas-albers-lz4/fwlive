@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fwlive-poll-runtime
 PKG_VERSION:=1
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 PKG_LICENSE:=Apache-2.0
 
 include $(INCLUDE_DIR)/package.mk
@@ -34,6 +34,7 @@ define Package/fwlive-poll-runtime/install
 	$(INSTALL_DATA) ./files/reply-budget.uc $(1)/usr/libexec/fwlive-poll-runtime/
 	$(INSTALL_DATA) ./files/poll-filter-worker.uc ./files/poll-filter.uc ./files/poll-rows.uc \
 		./files/classify-spec.uc ./files/classifier.uc ./files/summary.uc $(1)/usr/libexec/fwlive-poll-runtime/
+	$(INSTALL_DATA) ./files/poll-owner.uc ./files/adaptive-policy.uc ./files/adaptive-state.uc $(1)/usr/libexec/fwlive-poll-runtime/
 	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/*.uc
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/reader-rules $(1)/usr/libexec/fwlive-poll-runtime/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/reader-resolve $(1)/usr/libexec/fwlive-poll-runtime/
@@ -43,8 +44,8 @@ define Package/fwlive-poll-runtime/install
 	$(INSTALL_DATA) ./files/resolve-stdin.uc $(1)/usr/libexec/fwlive-poll-runtime/
 	touch $(1)/usr/libexec/fwlive-poll-runtime/peers-1
 	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/peers-1
-	touch $(1)/usr/libexec/fwlive-poll-runtime/poll-filter-1
-	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/poll-filter-1
+	$(INSTALL_DATA) ./files/poll-native-1 $(1)/usr/libexec/fwlive-poll-runtime/
+	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/poll-native-1
 	touch $(1)/usr/libexec/fwlive-poll-runtime/abi-1
 	chmod 0600 $(1)/usr/libexec/fwlive-poll-runtime/abi-1
 endef

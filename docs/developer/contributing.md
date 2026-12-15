@@ -3,7 +3,7 @@
 ## Principles
 
 - **Small steps** — one behavior per change. For UI changes, make sure that it works in CLI and QEMU LuCI.
-- **Parser sync** — edit `CLASSIFY_SPEC` in `core/fwlive-log.js`, mirror the same object in `htdocs/.../fwlive/log.js`, run `./scripts/gen-all.sh` (regenerates shell; gates LuCI full-spec drift), keep preserve-region presentation in parity
+- **Parser sync** — edit `CLASSIFY_SPEC` in `core/fwlive-log.js`, mirror the same object in `htdocs/.../fwlive/log.js`, then run `./scripts/gen-all.sh`. Commit the regenerated shell and ucode assets and both package fingerprints. Keep preserve-region presentation in parity.
 - **Output encoding** — untrusted values must reach the DOM as text nodes, never through an HTML sink; applies to every renderer, including values that look constrained — see [Security model § Invariants](security-model.md#invariants)
 - **No scope creep** — MVP is done; backlog items are in [`../ROADMAP.md`](../ROADMAP.md)
 
@@ -62,7 +62,7 @@ user or maintainer workflow.
 | `gen-shell-classifier.js` | **Codegen** — emits `fwlive-is-firewall-event.sh` from `CLASSIFY_SPEC` |
 | `gen-luci-wrapper.js` | **Gate** — deep-equals full LuCI `CLASSIFY_SPEC` to core, checks preserve markers / bans `Array.includes` and `Object.values` in shipped `log.js`; re-emits committed `log.js` bytes (does not transform shared logic) |
 
-After editing classification: update **both** `core/fwlive-log.js` and the LuCI `CLASSIFY_SPEC` mirror, run `./scripts/gen-all.sh`, and commit the regenerated shell classifier. A drifted LuCI wrapper fails the gate — it is not auto-fixed by `gen-all.sh`. SDK package builds do not run Node.
+Update both `core/fwlive-log.js` and the LuCI `CLASSIFY_SPEC` mirror before running `./scripts/gen-all.sh`. The generator updates the shell and ucode classifiers and the app and runtime fingerprints. Fix any LuCI drift the generator reports and commit the updated assets. SDK package builds use the checked-in files.
 
 Shipped LuCI JavaScript (view and `luci-static/resources/fwlive/**`) is linted
 with ESLint **`ecmaVersion: 2020`** — treat that as the enforced syntax ceiling
