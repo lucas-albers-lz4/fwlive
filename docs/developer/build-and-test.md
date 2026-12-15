@@ -89,12 +89,15 @@ session ACL enforcement, and device behavior require the QEMU checks.
 On Linux x86_64, run `bash tests/native-host-required.test.sh` and
 `./scripts/test-native-host.sh` from the repository root. The
 [CI job](../../.github/workflows/fwlive-native-host.yml) lists the Ubuntu
-packages. Use the Ubuntu 24.04 toolchain, Node.js 22, Python 3, Git and curl.
-Choose a host with no ambient UCI firewall changes. The runner downloads
-and verifies the libubox, UCI and ucode archives using mirror hashes from the
-[25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf), then builds
-host tools in a temporary directory. Existing helpers supply 25.12 jshn and
-BusyBox 1.37 awk.
+packages. Use the Ubuntu 26.04 toolchain, Node.js 22, Python 3, Git and curl.
+Choose a host with no ambient UCI firewall changes. The runner verifies and
+builds the host dependencies in a temporary directory. The source archives
+come from the [25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf).
+For ucode, the runner verifies and applies [OpenWrt's stable backport of the
+const-pointer fix](https://github.com/openwrt/openwrt/commit/d966bd2e2e324d5d58cefc82edf801838bfd10a5)
+to that archive before compiling with the upstream warning policy. The
+January source preserves the regexp behavior used by the 25.12 contract
+fixtures. Existing helpers supply 25.12 jshn and BusyBox 1.37 awk.
 
 The general runner keeps the following local opt-ins. The dedicated job sets
 all of them and calls the [shared tests](../../scripts/lib/native-contracts.sh)
