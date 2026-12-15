@@ -21,6 +21,7 @@ private predicate forwardsCommand(UCODE::FunctionDeclaration helper, NamedFsPope
     arg = call.getArgument(0) and
     read.getAstNode() = TIdentifier(arg) and
     read.getVariable().getAstNode() = TIdentifier(formal) and
+    not exists(VariableWriteAccess write | write.getVariable() = read.getVariable()) and
     plainString(call.getArgument(1).(UCODE::String), "r") and
     not exists(call.getArgument(2))
   )
@@ -44,7 +45,7 @@ private predicate fixedCaller(NamedCall call, string shape) {
 from NamedCall call, string path, string shape
 where
   path = call.getLocation().getFile().getRelativePath() and
-  path = "usr/libexec/fwlive-poll-runtime/rules.uc" and
+  path = ["usr/libexec/fwlive-poll-runtime/rules.uc", "controls/reassigned-rules.uc"] and
   (
     call.getName() = "readLines" and
     (if exists(string supported | fixedCaller(call, supported)) then fixedCaller(call, shape) else shape = "other-read-lines")

@@ -156,15 +156,20 @@ def check_wan_reload_commands(query, fixture_db, shipped_db):
 
 def check_rule_commands(query, fixture_db, shipped_db):
     path = "usr/libexec/fwlive-poll-runtime/rules.uc"
+    reassigned = "controls/reassigned-rules.uc"
     fixture_rows = query("rules-fixtures", fixture_db, "RulesReadCommands.ql")
     check_rows("Rules command fixtures", Counter((file, line, shape) for file, shape, line, _ in fixture_rows),
                Counter({
                    (path, 6, "forwarded-read"): 1,
                    (path, 7, "other-popen"): 1,
-                   (path, 11, "fixed-uci-read"): 1,
-                   (path, 12, "fixed-nft-read"): 1,
-                   (path, 13, "other-read-lines"): 1,
+                   (path, 8, "other-popen"): 1,
+                   (path, 9, "other-popen"): 1,
+                   (path, 13, "fixed-uci-read"): 1,
+                   (path, 14, "fixed-nft-read"): 1,
                    (path, 15, "other-read-lines"): 1,
+                   (path, 17, "other-read-lines"): 1,
+                   (reassigned, 7, "other-popen"): 1,
+                   (reassigned, 10, "other-read-lines"): 1,
                }))
     shipped = query("rules-shipped", shipped_db, "RulesReadCommands.ql")
     check_rows("Rules command shipped source", Counter((file, shape) for file, shape, _, _ in shipped),
