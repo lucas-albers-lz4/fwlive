@@ -187,6 +187,22 @@ This check cannot establish package-wide reload exclusivity or prove which
 callback runs. Other modules, aliases, non-identifier callees, data flow,
 shell and C dispatch, UCI policy and live firewall state are outside its scope.
 
+### Rules read command contract
+
+The workflow checks the two direct, same-file `readLines()` calls in the
+shipped Rules worker. Their command argument must be the expected literal
+firewall UCI listing or nft ruleset listing. The query also checks the
+helper's direct call to the imported `popen()`, with its first formal
+parameter as the command, literal read mode, and exactly two arguments.
+The query rejects modeled writes to that parameter. Extracted controls
+cover a different or indirect command, a changed sink argument, a wrong
+mode, an extra argument, and a reassigned helper parameter.
+
+The check covers those direct calls and their apparent local bindings.
+The installed smoke establishes worker invocation and observed replies.
+Indirect callees and request flow through the launcher and guard are
+outside this contract.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
