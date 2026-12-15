@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fwlive-poll-runtime
 PKG_VERSION:=1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=Apache-2.0
 
 include $(INCLUDE_DIR)/package.mk
@@ -12,7 +12,7 @@ define Package/fwlive-poll-runtime
   SECTION:=luci
   CATEGORY:=LuCI
   TITLE:=Firewall Live View bounded read runtime
-  DEPENDS:=+ucode +ucode-mod-fs
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-resolv
 endef
 
 define Build/Compile

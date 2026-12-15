@@ -245,6 +245,10 @@ assert_optional_runtime() {
 	got="$(feed_index_guest_apk_query_pkgver "$tmp/runtime-query.json" fwlive-poll-runtime "$arch")" || return 1
 	feed_index_versions_match "$got" "$want" || return 1
 	ssh_run 'test -x /usr/libexec/fwlive-poll-runtime/guard && test -f /usr/libexec/fwlive-poll-runtime/abi-1' || return 1
+	if ! ssh_run 'apk info -e ucode-mod-resolv && ucode -S -e "require(\"resolv\");"'; then
+		echo "Optional APK runtime requires a loadable ucode resolver module" >&2
+		return 1
+	fi
 	printf 'Optional APK runtime %s installed for %s\n' "$got" "$arch" >&2
 }
 
