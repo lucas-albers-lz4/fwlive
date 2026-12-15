@@ -114,6 +114,32 @@ FWLIVE_UCODE="$ucode_host/build/ucode" FWLIVE_UCODE_LIB="$ucode_host/build" \
 Reuse the build directory for subsequent runs. Set `FWLIVE_JSHN_PREFIX` if
 the matched jshn installations use a custom prefix.
 
+## Ucode CodeQL checks
+
+The [fwlive ucode CodeQL workflow](../../.github/workflows/fwlive-ucode-codeql.yml)
+uses the released [codeql-ucode bundle](https://github.com/lucas-albers-lz4/codeql-ucode/releases/tag/v0.1.0-rc.2)
+with [codeql-openwrt](https://github.com/lucas-albers-lz4/codeql-openwrt/tree/eca71bc73ba155e3dde5ebc141014cb09f7a2335)
+to verify extraction and validate the analysis output. It projects the committed
+`.uc` files shipped by the app and optional runtime onto their installed paths.
+The projection includes the legacy 23.05 and 24.10 helpers. Ucode snippets in
+shell scripts, experimental fixtures and actual installed package contents
+are outside this source scan.
+
+The job fails if a shipped module lacks a reviewed staging path, the extractor
+misses a staged module, or the analysis receipt fails verification. CI reports
+valid rule results for triage and retains the coverage and provenance files. Reproduce the scan locally to inspect the SARIF and handle any confirmed
+security findings through [the private advisory process](../../SECURITY.md).
+
+Run on Linux x86/64 with Git, GitHub CLI authentication, Python, curl and GNU
+time. Use a fresh output directory on each run.
+
+```sh
+git clone https://github.com/lucas-albers-lz4/codeql-openwrt.git /tmp/codeql-openwrt
+git -C /tmp/codeql-openwrt checkout --detach eca71bc73ba155e3dde5ebc141014cb09f7a2335
+GH_TOKEN="$(gh auth token)" python3 -B scripts/check-ucode-codeql.py \
+  --consumer /tmp/codeql-openwrt --output "$(mktemp -d)/scan" --run-id local
+```
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file

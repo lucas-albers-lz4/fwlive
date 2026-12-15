@@ -1,0 +1,58 @@
+name: fwlive ucode CodeQL
+
+on:
+  pull_request:
+    paths:
+      - 'openwrt-feed/**/*.uc'
+      - 'openwrt-feed/**/Makefile'
+      - 'openwrt-feed/luci-app-fwlive/*/prepare.*'
+      - 'scripts/check-ucode-codeql.py'
+      - '.github/workflows/fwlive-ucode-codeql.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'openwrt-feed/**/*.uc'
+      - 'openwrt-feed/**/Makefile'
+      - 'openwrt-feed/luci-app-fwlive/*/prepare.*'
+      - 'scripts/check-ucode-codeql.py'
+      - '.github/workflows/fwlive-ucode-codeql.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ucode:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: lucas-albers-lz4/codeql-openwrt
+          ref: eca71bc73ba155e3dde5ebc141014cb09f7a2335
+          path: .codeql-openwrt
+          persist-credentials: false
+
+      - name: Extract and scan shipped ucode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/check-ucode-codeql.py \
+            --consumer .codeql-openwrt \
+            --output "$RUNNER_TEMP/fwlive-ucode" \
+            --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Retain scan coverage and provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fwlive-ucode-coverage
+          path: |
+            ${{ runner.temp }}/fwlive-ucode/provenance.json
+            ${{ runner.temp }}/fwlive-ucode/out/coverage-packages-openwrt.json
+          if-no-files-found: ignore
+          retention-days: 14
