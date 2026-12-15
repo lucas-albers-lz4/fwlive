@@ -168,6 +168,25 @@ GH_TOKEN="$(gh auth token)" python3 -B scripts/check-ucode-codeql.py \
   --consumer /tmp/codeql-openwrt --output "$(mktemp -d)/scan" --run-id local
 ```
 
+### WAN reload source contract
+
+The workflow checks the literal arguments of direct calls named `system`
+in `installed-entry.uc` and `preflight-entry.uc`. Both sites currently
+appear in reload callbacks. A separate fixture query verifies extraction
+of all six calls, including the one in an unrelated module. The inventory
+query must then exclude that module and classify each remaining fixture by
+file and line. Controls include the nested callback, a top-level match,
+a different literal, an escaped string and an indirect command.
+
+The job stages the locked query pack in the run directory and uses the
+consumer’s warning gate. The verified producer bundle supplies `ucode-all`
+through `--additional-packs`. The lock file pins the remaining dependencies.
+The released suite and its coverage event retain their existing scope.
+
+This check cannot establish package-wide reload exclusivity or prove which
+callback runs. Other modules, aliases, non-identifier callees, data flow,
+shell and C dispatch, UCI policy and live firewall state are outside its scope.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file

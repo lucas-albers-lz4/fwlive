@@ -1,0 +1,5 @@
+name: lucas-albers-lz4/fwlive-ucode-contracts
+version: 0.0.1
+extractor: ucode
+dependencies:
+  lucas-albers-lz4/ucode-all: 0.1.0
