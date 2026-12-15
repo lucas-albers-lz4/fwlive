@@ -5,6 +5,8 @@ import { popen } from 'fs';
 function readLines(command, accept) {
 	const pipe = popen(command, 'r');
 	popen('exec /bin/true', 'r');
+	popen(command, 'w');
+	popen(command, 'r', 1);
 	return pipe;
 }
 
