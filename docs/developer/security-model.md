@@ -76,25 +76,27 @@ rendering regression harness above.
 
 ### 2. Log data is never interpolated into a shell command string
 
-`fwlive-log-filter.sh` passes messages as data through `jsonfilter`/`awk`
-stdin. Keep it that way — no `eval`, no unquoted expansion into a command.
+The shell classifier passes log messages through `jsonfilter` and AWK
+stdin. The 25.12 native filter reads a bounded JSON spool. Workers treat
+message contents as data.
 
-### 3. Addresses are shape-validated before reaching a subprocess
+### 3. Addresses are validated before lookup
 
-`is_resolvable_address` accepts only IPv4/IPv6-shaped tokens and rejects shell
-metacharacters before `nslookup` runs. Its selftest asserts rejection of a literal
-`$(reboot)` token.
+The shell path validates addresses before invoking `nslookup`. The 25.12
+native resolver validates the request and derives reverse DNS names from
+parsed addresses before calling the resolver module.
 
 ### 4. Caller-supplied numbers are validated and clamped
 
-`poll_lines_from_input` rejects non-numeric input and clamps to
-`POLL_LINES_MAX`. Never interpolate a caller value into the JSON passed to
-`ubus -t 5 call log read` without both steps. The legacy file worker
-also validates the limit before reading.
+The shell `poll_lines_from_input` and native `poll-window.uc` normalize the
+requested window and enforce the line cap. The native owner and guard
+check their inputs before collecting logs. The legacy file worker also
+validates the limit before reading.
 
-### 5. All JSON string content passes through `json_escape`
+### 5. JSON string values are escaped before serialization
 
-Escapes `\`, `"`, tab, CR, LF, and remaining C0 controls per RFC 8259.
+The shell uses `json_escape` or its JSON tooling. Ucode workers use the
+ucode JSON encoder for dynamic JSON string values.
 
 ### 6. The fwlive ACL never grants `ubus log.read`
 

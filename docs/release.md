@@ -93,7 +93,7 @@ procedure, not an automatically enforced tag-push check.
    ```
 
    Pushing the tag triggers [`.github/workflows/publish-packages.yml`](../.github/workflows/publish-packages.yml), which:
-   - Builds packages for **23.05**, **24.10**, **25.12**
+   - Builds packages for **23.05**, **24.10**, and **25.12**, including the 25.12 runtime for x86-64 and ARM64 when the recipe selects that profile
    - Checks reproducible builds ([`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh))
    - Stages the signed feed and uploads release assets (one `.ipk` per opkg line, `.apk` for 25.12 — filenames include the OpenWrt line, e.g. `luci-app-fwlive_0.1.34_23.05_all.ipk`)
    - Verifies the published release package names and SHA-256 digests against the staged packages before deploying the feed to **`lucas-albers-lz4/fwlive-packages`** (GitHub Pages)
@@ -110,14 +110,16 @@ Make sure that the GitHub Actions secrets are configured — see [binary-feed.md
 
 ## Manual build (local / fallback)
 
-`luci-app-fwlive` is **`_all`** — one package per OpenWrt **version** is enough (any SDK target produces the same `_all` artifact).
+The app is architecture-independent. Build the two 25.12 target cells to reproduce the full feed and both architecture-specific runtime APKs.
 
 ```sh
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 ./scripts/docker-sdk.sh build --target x86-64 --version 23.05
 ./scripts/docker-sdk.sh build --target x86-64 --version 24.10
 ./scripts/docker-sdk.sh build --target x86-64 --version 25.12
+./scripts/docker-sdk.sh build --target armsr-armv8 --version 25.12
 ./scripts/verify-reproducible-build.sh
+./scripts/verify-reproducible-build.sh --target armsr-armv8 --version 25.12
 ```
 
 Artifacts:
@@ -126,6 +128,8 @@ Artifacts:
 out/x86_64/23.05.5/fwlive/luci-app-fwlive_*_all.ipk
 out/x86_64/24.10.8/fwlive/luci-app-fwlive_*_all.ipk
 out/x86_64/25.12.5/fwlive/luci-app-fwlive-*.apk
+out/x86_64/25.12.5/fwlive/fwlive-poll-runtime-*-x86_64.apk
+out/aarch64_generic/25.12.5/fwlive/fwlive-poll-runtime-*-aarch64_generic.apk
 ```
 
 GitHub Release attachments are renamed with the OpenWrt line suffix (e.g. `_23.05_all.ipk`) so multiple `_all.ipk` builds do not collide on upload.

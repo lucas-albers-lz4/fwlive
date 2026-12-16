@@ -102,7 +102,7 @@ Checklist:
 
 ## Package conventions (checked)
 
-- `LUCI_PKGARCH:=all` — pure JS + shell rpcd, no target binaries
+- `LUCI_PKGARCH:=all` keeps the app architecture-independent. The optional 25.12 runtime carries the target executables.
 - `htdocs/` + `root/` layout per LuCI.mk
 - `menu.d` JSON + `rpcd` ACL + `usr/libexec/rpcd/fwlive` (`list` / `call`)
 - `LUCI_DEPENDS` on `luci-base`, `logd`, `jsonfilter` (`rpcd` comes via `luci-base`; no hard `firewall4` dependency)

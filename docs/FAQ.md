@@ -92,7 +92,7 @@ your OpenWrt release:
 opkg update && opkg install kmod-nf-log kmod-nf-log6
 ```
 
-**OpenWrt 25.12 and newer (`apk`):**
+**OpenWrt 25.12 (`apk`):**
 
 ```sh
 apk update && apk add kmod-nf-log kmod-nf-log6
