@@ -146,4 +146,4 @@ where
     memberName(call.getFunction()) = "query" and
     (if ptrQuery(call) then shape = "ptr-query" else shape = "other-query")
   )
-select path, shape, call.getLocation().getStartLine()
+select path, shape, call.getLocation().getStartLine(), call.getLocation().getStartColumn()

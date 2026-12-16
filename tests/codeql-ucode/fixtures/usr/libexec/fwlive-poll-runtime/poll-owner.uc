@@ -3,7 +3,7 @@
 import { captureReply, publishReply } from './reply-budget.uc';
 
 const guard = '/usr/libexec/fwlive-poll-runtime/guard';
-const raw = captureReply([guard, 'source', pid, plan.lines], 5500, false);
+const raw = captureReply([guard, 'source', pid, plan.lines], 5500, false); captureReply([guard, 'source', pid, plan.lines], 5500, false);
 const filtered = captureReply([guard, 'filter', pid, plan.lines, adaptive ? 1 : 0], 2000, false, raw.file);
 publishReply(filtered, [guard, 'publish', pid]);
 

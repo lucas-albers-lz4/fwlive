@@ -247,19 +247,20 @@ def check_wan_uci_arguments(query, fixture_db, shipped_db):
 def check_native_rpc_contract(query, fixture_db, shipped_db, label, query_name, fixtures, shipped):
     fixture_rows = query(f"{label}-fixtures", fixture_db, query_name)
     check_rows(f"{label} fixtures",
-               Counter((path, line, shape) for path, shape, line in fixture_rows),
+               Counter((path, line, shape) for path, shape, line, _ in fixture_rows),
                Counter(fixtures))
     shipped_rows = query(f"{label}-shipped", shipped_db, query_name)
     check_rows(f"{label} shipped source",
-               Counter((path, shape) for path, shape, _ in shipped_rows),
+               Counter((path, shape) for path, shape, _, _ in shipped_rows),
                Counter(shipped))
 
 
 def check_native_rpc_boundaries(query, fixture_db, shipped_db):
+    # Duplicate positive calls on the same fixture line must survive QL projection.
     poll = "usr/libexec/fwlive-poll-runtime/poll-owner.uc"
     check_native_rpc_contract(
         query, fixture_db, shipped_db, "poll-stages", "PollStages.ql",
-        [(poll, 6, "source"), (poll, 7, "filter"), (poll, 8, "publish")]
+        [(poll, 6, "source"), (poll, 6, "source"), (poll, 7, "filter"), (poll, 8, "publish")]
         + [(poll, line, "other") for line in (*range(10, 20), 21)],
         [(poll, "source"), (poll, "filter"), (poll, "publish")],
     )
@@ -267,7 +268,7 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
     resolve = "usr/libexec/fwlive-poll-runtime/resolve-stdin.uc"
     check_native_rpc_contract(
         query, fixture_db, shipped_db, "resolve-boundaries", "ResolveBoundaries.ql",
-        [(resolve, 6, "resolv-load"), (resolve, 7, "other-load"), (resolve, 12, "ptr-query"),
+        [(resolve, 6, "resolv-load"), (resolve, 6, "resolv-load"), (resolve, 7, "other-load"), (resolve, 12, "ptr-query"),
          (resolve, 28, "bounded-parse")]
         + [(resolve, line, "other-query") for line in (14, 16, 17, 18, 19, 22)]
         + [(resolve, line, "other-parse") for line in (33, 38, 43, 49, 55, 60, 65)],
@@ -278,7 +279,7 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
     status = "usr/libexec/fwlive-logging-status.uc"
     check_native_rpc_contract(
         query, fixture_db, shipped_db, "logging-status-uci", "LoggingStatusUci.ql",
-        [(worker, 5, "uci-cursor"), (worker, 6, "firewall-load"),
+        [(worker, 5, "uci-cursor"), (worker, 5, "uci-cursor"), (worker, 6, "firewall-load"),
          (worker, 11, "other-cursor"), (worker, 13, "other-cursor"),
          (status, 4, "firewall-foreach"), (status, 8, "other-set"), (status, 9, "other-commit")]
         + [(worker, line, "other-load") for line in (7, 8, 9, 10)]

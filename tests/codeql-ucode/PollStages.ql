@@ -60,4 +60,4 @@ where
   else if filterStage(call) then shape = "filter"
   else if publishStage(call) then shape = "publish"
   else shape = "other"
-select path, shape, call.getLocation().getStartLine()
+select path, shape, call.getLocation().getStartLine(), call.getLocation().getStartColumn()

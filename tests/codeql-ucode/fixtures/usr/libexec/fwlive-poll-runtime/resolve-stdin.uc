@@ -3,7 +3,7 @@
 import { stdin } from 'fs';
 import { REQUEST_BYTES } from './resolve.uc';
 
-let dns = require('resolv');
+let dns = require('resolv'); require('resolv');
 require('other');
 function reverse_owner(address) { return address; }
 function ptr(address, timeout) {

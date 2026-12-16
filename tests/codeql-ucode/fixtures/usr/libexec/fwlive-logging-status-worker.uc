@@ -2,7 +2,7 @@
 // Extractor fixtures only.
 import { cursor } from 'uci';
 
-const config = ready ? cursor() : null;
+const config = ready ? cursor() : null; cursor();
 config?.load('firewall');
 config?.load('network');
 config?.load('firewall', extra);

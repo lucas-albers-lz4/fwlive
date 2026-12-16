@@ -61,4 +61,4 @@ where
       then firewallRead(call, path, shape) else shape = "other-" + method)
     )
   )
-select path, shape, call.getLocation().getStartLine()
+select path, shape, call.getLocation().getStartLine(), call.getLocation().getStartColumn()
