@@ -21,6 +21,8 @@ Use **`libncurses-dev`** instead of **`libncurses5-dev`** on newer distros if th
 
 ## 2. Check out OpenWrt and feeds
 
+The build examples use a single app package. To select and build the optional 25.12 runtime alongside it, follow the [source install instructions](user/installation.md#3-feed-via-src-link-builders).
+
 ```sh
 git clone https://git.openwrt.org/openwrt/openwrt.git
 cd openwrt

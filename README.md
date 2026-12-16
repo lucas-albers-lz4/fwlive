@@ -95,9 +95,10 @@ The 25.12 app APK installs on its own. For native Poll, Rules, and PTR, install 
 ```sh
 git clone https://github.com/lucas-albers-lz4/fwlive.git
 # In feeds.conf inside your OpenWrt/SDK checkout:
+test -f feeds.conf || cp feeds.conf.default feeds.conf
 echo "src-link fwlive /absolute/path/to/fwlive/openwrt-feed" >> feeds.conf
-./scripts/feeds update fwlive
-./scripts/feeds install luci-app-fwlive
+./scripts/feeds update luci packages fwlive
+./scripts/feeds install luci-base luci-app-fwlive
 ```
 
 See [Installation → Feed via src-link](docs/user/installation.md#3-feed-via-src-link-builders).

@@ -1,6 +1,6 @@
 # Minimal build: SDK only (no full image)
 
-For **proving `luci-app-fwlive` and deploying an `.ipk`**, use the **OpenWrt SDK** for the **same OpenWrt release and target** as your **router or VM image**. You do **not** need to compile a full firmware image.
+Use the **OpenWrt SDK** matching your router or VM's release and target to build a package without rebuilding the firmware. The deployment examples below use IPKs. For the native 25.12 APK pair, see the [SDK matrix](sdk-build-matrix.md) and the [APK install instructions](user/installation.md#2-github-release-manual-download).
 
 **Canonical loop:** [Developer guide → Environment](developer/environment.md).
 

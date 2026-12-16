@@ -43,12 +43,12 @@ Artifacts land under `out/<package-arch>/<version>/fwlive/`. **23.05** / **24.10
 ```text
 out/aarch64_generic/snapshot/fwlive/luci-app-fwlive-*.apk
 out/aarch64_generic/25.12.5/fwlive/luci-app-fwlive-*.apk
-out/aarch64_generic/25.12.5/fwlive/fwlive-poll-runtime-*-aarch64_generic.apk
+out/aarch64_generic/25.12.5/fwlive/fwlive-poll-runtime-*.apk
 out/aarch64_generic/24.10.8/fwlive/luci-app-fwlive_*_all.ipk
 out/x86_64/23.05.5/fwlive/luci-app-fwlive_*_all.ipk
 ```
 
-Legacy flat path `out/aarch64_generic/fwlive/` is no longer written by default; use the versioned subdirs above.
+Local SDK output gets its architecture from the parent directory. Feed staging adds the architecture suffix to each runtime APK so both can share one index. Use the versioned directories shown above.
 
 ## Build everything
 

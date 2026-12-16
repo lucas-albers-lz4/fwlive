@@ -127,9 +127,10 @@ Use when you compile firmware or run the official OpenWrt SDK and want `luci-app
 2. Register the feed with an **absolute path** to `openwrt-feed/`:
 
    ```sh
+   test -f feeds.conf || cp feeds.conf.default feeds.conf
    echo "src-link fwlive /absolute/path/to/fwlive/openwrt-feed" >> feeds.conf
-   ./scripts/feeds update fwlive
-   ./scripts/feeds install luci-app-fwlive
+   ./scripts/feeds update luci packages fwlive
+   ./scripts/feeds install luci-base luci-app-fwlive
    ```
 
    Template: [`feeds.conf.example`](../../feeds.conf.example)
