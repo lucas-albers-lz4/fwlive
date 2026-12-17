@@ -3,25 +3,33 @@
 [![Tests](https://github.com/lucas-albers-lz4/fwlive/actions/workflows/fwlive-test.yml/badge.svg)](https://github.com/lucas-albers-lz4/fwlive/actions/workflows/fwlive-test.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-LuCI **Firewall Live View**: a live, filterable table of firewall **LOG** events on OpenWrt (firewall4/nft on **23.05+**) — inspired by OPNsense Live View, implemented as a small, portable LuCI app.
+**Firewall Live View** is a LuCI app that shows firewall log events on OpenWrt.
+You can filter the table as new events arrive.
+The app uses firewall4 (fw4) and nftables on supported releases from **23.05**.
+OPNsense Live View was the design reference.
 
 ![Firewall Live View — Simple view](docs/user/assets/fwlive-simple-view.png)
 
 ## What it does
 
-- Polls firewall log lines on **adaptive cadence** (fast path ~1s; [1/2/5s polling](docs/developer/architecture.md#design-choices)) — no page reload
-- Shows **pass** / **drop** (and related actions) with clear styling
-- **Simple view** (default) — compact table; click a row to expand the raw log message
-- **Simple / Detail** — segmented View control; Detail shows the full 14-column table
-- **Filter** by action, interface, protocol, addresses, ports; quick search across fields
-- **Click-to-filter** and **URL hash** state for shareable troubleshooting views
-- Resolves **rule names** from fw4/nft rule metadata and UCI firewall rule names where possible; iptables-tagged logs still classify
+- The app polls the log at [intervals of 1, 2, or 5 seconds](docs/developer/architecture.md#design-choices) without a page reload.
+- Colors identify **pass**, **drop**, and other actions.
+- The default **Simple** view shows a compact table. Click a row to see the full log message.
+- Select **Detail** under **View** to see all 14 columns.
+- Filter by action, interface, protocol, address, or port. Use **Quick search** to search across fields.
+- Click a value to filter the table. The URL fragment stores the filters so that you can share the view.
+- The app uses fw4, nftables, and UCI data to find rule names when possible.
+  It also recognizes log lines with the `iptables` tag.
 
-**Menu:** Status → Firewall Live View (`/cgi-bin/luci/admin/status/fwlive`)
+In LuCI, open **Status → Firewall Live View** (`/cgi-bin/luci/admin/status/fwlive`).
 
-Traffic appears only when firewall rules include **`log`**. After install, run the [quick-start commands](docs/user/enabling-firewall-logs.md#quick-start-after-install) (WAN zone logging or ping test) — stock configs log nothing by default.
+The table shows traffic only if the firewall rules include `log`.
+The default OpenWrt configuration logs very little traffic.
+After installation, use the [quick start](docs/user/enabling-firewall-logs.md#quick-start-after-install) for WAN zone logging or a ping test.
 
-Host unit tests (Linux **x86_64** only): `npm test` (runs `./scripts/fwlive-test.sh`). macOS is not a supported development host — see [Environment](docs/developer/environment.md). Legacy macOS/docs/scripts previously under `archive/` were removed; see git history if needed.
+For host tests, run `npm test` on **Linux x86_64**. This command runs `./scripts/fwlive-test.sh`.
+The project does not support macOS as a development host. See [Environment](docs/developer/environment.md).
+The Git history contains the former macOS files, documentation, and scripts from `archive/`.
 
 ---
 
@@ -33,17 +41,21 @@ Host unit tests (Linux **x86_64** only): `npm test` (runs `./scripts/fwlive-test
 | **24.10.x** | **24.10.8** | firewall4 / nft | `.ipk` (`opkg`) |
 | **25.12.x** | **25.12.5** | firewall4 / nft | `.apk` (`apk`) |
 
-**Not supported:** OpenWrt **21.02** / **22.03** and earlier. Historical lab notes remain in [supported releases](docs/supported-releases.md). Prefer **24.10+** for new deployments. `snapshot` is an internal SDK option only and is not a published feed.
+For new installations, use **24.10 or later**.
+The project does not support OpenWrt **21.02**, **22.03**, or earlier releases.
+For historical lab results, see [Supported releases](docs/supported-releases.md).
+The SDK uses `snapshot` for internal builds only. The project does not publish a snapshot feed.
 
-The package is **`_all`** (LuCI JS + shell) — one artifact per OpenWrt release line works on any router architecture.
-
-Details: [Supported releases](docs/supported-releases.md) · [Requirements](docs/user/requirements.md)
+For each supported release series, the same app package (`_all`) works on all router architectures.
+See [Supported releases](docs/supported-releases.md) and [Requirements](docs/user/requirements.md).
 
 ---
 
 ## Install
 
-**Recommended — [binary feed](docs/binary-feed.md).** Run this on the router. It picks the signed feed for OpenWrt **23.05**, **24.10** (`opkg`), or **25.12** (`apk`):
+Use the signed [binary feed](docs/binary-feed.md) for automatic package selection and signature checks.
+Run these commands on the router.
+The script selects `opkg` for OpenWrt **23.05** or **24.10** and `apk` for **25.12**.
 
 ```sh
 BASE='https://lucas-albers-lz4.github.io/fwlive-packages'
@@ -74,23 +86,35 @@ case "$feed" in
 esac
 ```
 
-On OpenWrt 25.12, the signed feed automatically selects the matching runtime on `x86_64` and `aarch64_generic`. All six RPC methods can then use ucode. [Installation guide](docs/user/installation.md)
+On OpenWrt 25.12, the signed feed automatically selects the runtime for `x86_64` or `aarch64_generic`.
+With this runtime, all six RPC methods use ucode by default.
+See the [installation guide](docs/user/installation.md).
 
-**After install:** [enable logging](docs/user/enabling-firewall-logs.md#quick-start-after-install) — the table stays empty until you enable logging.
+After installation, [enable logging](docs/user/enabling-firewall-logs.md#quick-start-after-install).
+The table stays empty until the firewall logs an event.
 
 <details>
-<summary>Other install methods</summary>
+<summary>Other installation methods</summary>
 
-**GitHub Releases** — download the package for your OpenWrt version and install manually:
+**GitHub Releases**
 
-| OpenWrt | Package | Install |
-|---------|---------|---------|
-| **23.05.x** / **24.10.x** | `luci-app-fwlive_*_all.ipk` | `opkg install /tmp/luci-app-fwlive_*.ipk` |
+1. Download the package for your OpenWrt series from [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases).
+2. Copy the package to `/tmp/` on the router.
+3. On the router, run the installation command for your release.
+
+| OpenWrt | Package | Installation command |
+|---------|---------|----------------------|
+| **23.05.x** or **24.10.x** | `luci-app-fwlive_*_all.ipk` | `opkg install /tmp/luci-app-fwlive_*.ipk` |
 | **25.12.x** | `luci-app-fwlive-*.apk` | `apk add --allow-untrusted /tmp/luci-app-fwlive-*.apk` |
 
-The 25.12 app APK installs on its own. For native Poll, Rules, and PTR, install the runtime for your architecture from the same release. [Manual APK instructions](docs/user/installation.md#2-github-release-manual-download)
+On OpenWrt 25.12, you can install the app APK alone.
+To use ucode for Poll, Rules, and reverse DNS (PTR), also install the runtime for your architecture.
+Use both APKs from the same release. See the [manual installation instructions](docs/user/installation.md#2-github-release-manual-download).
 
-**Build from feed** (from your OpenWrt checkout or SDK tree — not the fwlive monorepo alone):
+**Build from the feed**
+
+Run these commands in your OpenWrt source tree or SDK.
+Replace `/absolute/path/to/fwlive/openwrt-feed` with the absolute path to the feed directory in your local copy of fwlive.
 
 ```sh
 git clone https://github.com/lucas-albers-lz4/fwlive.git
@@ -105,51 +129,55 @@ See [Installation → Feed via src-link](docs/user/installation.md#3-feed-via-sr
 
 </details>
 
-Full paths: [Installation guide](docs/user/installation.md) · [Binary feed](docs/binary-feed.md) · [Release workflow](docs/release.md) (maintainers)
+For more information, see the [installation guide](docs/user/installation.md) and [binary feed](docs/binary-feed.md).
+For maintainers, see the [release workflow](docs/release.md).
 
 ---
 
 ## Documentation
 
-| I want to… | Start here |
-|------------|------------|
-| **Install and use** on my router | **[User guide](docs/user/README.md)** |
-| **Build, test, or contribute** | **[Developer guide](docs/developer/README.md)** |
-| Browse all docs | [docs/README.md](docs/README.md) |
-| Release history | [CHANGELOG.md](CHANGELOG.md) |
-| FAQ | [docs/FAQ.md](docs/FAQ.md) |
+| Task | Reference |
+|------|-----------|
+| Install and use the app on a router | [User guide](docs/user/README.md) |
+| Build, test, or contribute | [Developer guide](docs/developer/README.md) |
+| Find all documentation | [docs/README.md](docs/README.md) |
+| Read the release history | [CHANGELOG.md](CHANGELOG.md) |
+| Find answers to common questions | [docs/FAQ.md](docs/FAQ.md) |
 
 ### User guide (highlights)
 
-| Guide | Summary |
-|-------|---------|
-| [Overview](docs/user/overview.md) | Problem, data flow, when to use it |
-| [Requirements](docs/user/requirements.md) | Supported releases, firewall4/nft, dependencies |
-| [Installation](docs/user/installation.md) | opkg, apk, or feed |
-| [Using the UI](docs/user/using-the-ui.md) | Controls, filters, screenshots |
-| [Enabling logs](docs/user/enabling-firewall-logs.md) | nft/fw4 `log` rules |
+| Guide | Topics |
+|-------|--------|
+| [Overview](docs/user/overview.md) | Purpose, data flow, and uses |
+| [Requirements](docs/user/requirements.md) | Supported releases, firewall4, nftables, and dependencies |
+| [Installation](docs/user/installation.md) | Binary feed, `opkg`, and `apk` |
+| [Using the UI](docs/user/using-the-ui.md) | Controls, filters, and screenshots |
+| [Enabling logs](docs/user/enabling-firewall-logs.md) | Rules with `log` in nftables and fw4 |
 
 ### Developer guide (highlights)
 
-| Guide | Summary |
-|-------|---------|
-| [Environment](docs/developer/environment.md) | Linux x86_64, Docker SDK, QEMU |
-| [Architecture](docs/developer/architecture.md) | LuCI JS + ubus + parser sync |
-| [Build & test](docs/developer/build-and-test.md) | SDK matrix, validation, smoke |
-| [Contributing](docs/developer/contributing.md) | Workflow and acceptance |
+| Guide | Topics |
+|-------|--------|
+| [Environment](docs/developer/environment.md) | Linux x86_64, Docker SDK, and QEMU |
+| [Architecture](docs/developer/architecture.md) | LuCI JavaScript, `ubus`, and parser synchronization |
+| [Build & test](docs/developer/build-and-test.md) | SDK matrix, validation, and smoke tests |
+| [Contributing](docs/developer/contributing.md) | Workflow and acceptance criteria |
 
 ---
 
 ## Status
 
-**Basic functionality complete** — current support floor is **23.05.5+**, with published packages for **23.05.5**, **24.10.8**, and **25.12.5**. Details: [acceptance criteria](docs/fwlive-acceptance.md).
+The basic features are complete.
+The project publishes packages for **23.05.x**, **24.10.x**, and **25.12.x**.
+The lab validated **23.05.5**, **24.10.8**, and **25.12.5**.
+See the [acceptance criteria](docs/fwlive-acceptance.md).
 
-| Phase | State |
-|-------|-------|
-| Live table + filters + rule names | Done |
-| Multi-version x86 smoke | Done |
-| Show hostnames, server-side read | Done — [ROADMAP](docs/ROADMAP.md) |
-| Rule overlay, digest/SSE | Backlog |
+| Feature or test | Status |
+|-----------------|--------|
+| Live table, filters, and rule names | Complete |
+| Smoke tests on multiple OpenWrt releases for x86 | Complete |
+| Hostname display and log access on the server | Complete. See the [roadmap](docs/ROADMAP.md). |
+| Rule overlay, digest, and server-sent events (SSE) | Backlog |
 
 ---
 
@@ -157,12 +185,12 @@ Full paths: [Installation guide](docs/user/installation.md) · [Binary feed](doc
 
 | Path | Purpose |
 |------|---------|
-| [`openwrt-feed/luci-app-fwlive/`](openwrt-feed/luci-app-fwlive/) | **Shipped package** |
-| [`core/fwlive-log.js`](core/fwlive-log.js) | Parser source of truth |
-| [`docs/user/`](docs/user/) | End-user documentation |
-| [`docs/developer/`](docs/developer/) | Build & development documentation |
-| [`scripts/`](scripts/) | SDK, QEMU lab, tests |
-| [`feeds.conf.example`](feeds.conf.example) | Feed wiring template |
+| [`openwrt-feed/luci-app-fwlive/`](openwrt-feed/luci-app-fwlive/) | OpenWrt app package |
+| [`core/fwlive-log.js`](core/fwlive-log.js) | Primary parser source |
+| [`docs/user/`](docs/user/) | User documentation |
+| [`docs/developer/`](docs/developer/) | Build and development documentation |
+| [`scripts/`](scripts/) | SDK, QEMU lab, and test scripts |
+| [`feeds.conf.example`](feeds.conf.example) | Template for the feed configuration |
 
 ---
 
@@ -176,12 +204,13 @@ OWRT_RELEASE=24.10.8 ./scripts/run-openwrt-x86-qemu.sh
 ./scripts/qemu-install-fwlive.sh
 ```
 
-LuCI: http://localhost:8080/cgi-bin/luci/admin/status/fwlive
+Open [Firewall Live View in LuCI](http://localhost:8080/cgi-bin/luci/admin/status/fwlive).
 
-Full paths: [Developer environment](docs/developer/environment.md) · [QEMU lab](docs/developer/qemu-lab.md)
+See [Developer environment](docs/developer/environment.md) and [QEMU lab](docs/developer/qemu-lab.md).
 
 ---
 
 ## License
 
-**Apache-2.0** — see **[LICENSE](LICENSE)**. **OPNsense Live View** (BSD 2-Clause) UX reference — see **[ATTRIBUTION.md](ATTRIBUTION.md)**.
+The app uses the **Apache-2.0** license. See [LICENSE](LICENSE).
+For the OPNsense Live View design reference (BSD 2-Clause), see [ATTRIBUTION.md](ATTRIBUTION.md).

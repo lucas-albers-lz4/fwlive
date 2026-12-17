@@ -1,25 +1,22 @@
 # Security model
 
-What fwlive trusts, what it must never trust, and the invariants that keep the
-two apart. Read this before changing renderers, the rpcd plugin, or the release
-pipeline.
+This document shows which data fwlive can trust. It also gives the security
+requirements for the renderer, rpcd object, and release workflow.
 
-Reporting a vulnerability: [`SECURITY.md`](../../SECURITY.md) — private
-disclosure, never a public issue.
-
-Whether a control below is actually *proven*, and what is currently open against
-it: [security-review.md](security-review.md). This document says what must be
-true; that one says what has been checked and how hard.
+For vulnerability reports, use the private procedure in
+[SECURITY.md](../../SECURITY.md). The [security review](security-review.md)
+records the available evidence for each requirement.
 
 ## Threat model in one line
 
-fwlive renders attacker-influenced text inside a **root-equivalent** browser
-session. A LuCI admin session can invoke arbitrary ubus methods, so script
-execution on the fwlive page is equivalent to root on the router.
+fwlive shows untrusted text in a LuCI administrator session. The session can
+call any ubus method. A script that runs on the fwlive page can get root
+access to the router.
 
 ## Untrusted input inventory
 
-Every value below reaches the browser. None of it is trustworthy.
+The browser receives all the values in this table. Treat each value as
+untrusted data.
 
 | Input | Who controls it | Notes |
 |-------|-----------------|-------|
@@ -29,17 +26,18 @@ Every value below reaches the browser. None of it is trustworthy.
 | URL hash filter values | Anyone who can get an admin to open a link | `applyHash()` copies `#src=…` into the filter inputs, which feed the chip renderer |
 | UCI values (`log_limit`, rule names, nft log prefixes) | Router admin, or any package writing UCI | Lower privilege distance, still not literals |
 
-The log **prefix** is admin-configured, but the rest of a log line is not — do
-not treat "the admin wrote the rule" as making a log line trustworthy.
+An administrator sets the log prefix. Other processes can influence the
+remaining text of a log entry. Treat the complete entry as untrusted data.
 
 ## Invariants
 
-Each one is testable. Breaking one is a security regression, not a style nit.
+Each requirement has a test. A failure to meet a requirement is a security
+regression.
 
 ### 1. Every `E()` string child is wrapped in an array
 
-Upstream LuCI `dom.append` branches on child type — array children become text
-nodes, bare string children are assigned to `innerHTML`:
+LuCI `dom.append` uses the type of the child value. It makes text nodes
+from array children. It puts a string child in `innerHTML`.
 
 ```js
 if (Array.isArray(children)) {
@@ -51,28 +49,29 @@ else if (children !== null && children !== undefined) {
 }
 ```
 
-So `E('td', attrs, value)` renders HTML and `E('td', attrs, [ value ])` renders
-text. **Always use the array form**, including for values that look constrained
-today — the uniform rule survives future parser changes, per-field reasoning
-does not.
+`E('td', attrs, value)` produces HTML. `E('td', attrs, [ value ])` produces
+text. Always use the array form for a string child. This rule also applies
+to values with restricted formats.
 
-Source: `modules/luci-base/htdocs/luci-static/resources/luci.js` in
-[openwrt/luci](https://github.com/openwrt/luci) (`dom.append` / `dom.create`).
+The source is `modules/luci-base/htdocs/luci-static/resources/luci.js` in
+[openwrt/luci](https://github.com/openwrt/luci). Refer to `dom.append` and
+`dom.create`.
 
-The shipped renderers are in full compliance. Every `E()` string child is
-the array form. The sweep found 60 array-form calls and no bare-string
-sinks. The rendering regression harness
-([#138](https://github.com/lucas-albers-lz4/fwlive/issues/138), merged as
-`tests/` coverage) keeps it that way. The compliance sweep landed with
-[#137](https://github.com/lucas-albers-lz4/fwlive/issues/137).
+The shipped renderers use the array form. The
+[review](https://github.com/lucas-albers-lz4/fwlive/issues/137) found 60 array-form
+calls and zero bare-string calls. The [renderer test](https://github.com/lucas-albers-lz4/fwlive/issues/138)
+uses a model of LuCI `E()` that records `innerHTML` writes in selected
+renderer paths.
 
-Statically gated for provable string shapes by
-`scripts/ast-grep-rules/fwlive-e-children-array.yml`: a string literal,
-template literal, concatenation, or `_()` call as an `E()` child (2-arg or
-3-arg) fails `./scripts/fwlive-ast-grep.sh` in CI and is reported on the PR by
-CodeRabbit, which reads the same rule directory. Identifier, call, and other
-dynamic children are not decidable from AST patterns and stay with the
-rendering regression harness above.
+The ast-grep rule in `scripts/ast-grep-rules/fwlive-e-children-array.yml`
+checks the two-argument and three-argument forms of `E()`. The CI job and
+CodeRabbit use this rule. It detects a string literal, template literal,
+concatenation, or `_()` call as a string child. Identifier children and
+other function calls fall outside this rule.
+
+The general renderer tests use `fakeE`. This substitute returns objects
+without rendering HTML. Refer to
+[Renderer tests](build-and-test.md#renderer-tests-do-not-render) for the test limits.
 
 ### 2. Log data is never interpolated into a shell command string
 
@@ -100,34 +99,40 @@ ucode JSON encoder for dynamic JSON string values.
 
 ### 6. The fwlive ACL never grants `ubus log.read`
 
-The app ACL grants `fwlive.*` only. Before polling, rpcd requires the same
-authenticated session to have `fwlive.poll` and a separate authorization for
-the log source. The normal path, including OpenWrt 25.12 and the LuCI cut,
-requires `ubus log.read`. The filter classifies messages heuristically.
+The app ACL grants only `fwlive.*` methods. To poll, the same session needs
+`fwlive.poll` and permission to read the selected log source. The normal
+path in OpenWrt 25.12 and in the LuCI cut needs `ubus log.read`. The filter
+uses patterns to classify the messages.
 
-Only the fwlive 23.05 and 24.10 feed artifacts add stock System Log command
-authorization after a confirmed denial of the raw log grant. An unavailable
-authorization service ends the poll. The legacy path checks the same session's
-CGI exec and exact command permissions. The 23.05 check includes the view's
-stat-based selection. The 24.10 check binds the approved stock wrapper to the
-active source and recognizes the packaged ubox logread provider. A custom
-wrapper or unrecognized provider leaves delegated polling denied. Failed
-verification commands cause a retryable error. The legacy check verifies
-package ownership, the known ubox release, and the selected executable.
-Where the same package version is present in the firmware's immutable
-`/rom` tree, it also compares the two executables. On a writable installation
-without that reference, the system executable and package records are trusted
-as root-managed inputs. The package records establish ownership. Verifying
-the executable bytes requires an immutable or signed reference.
+The 23.05 and 24.10 feed packages can use stock System Log command
+authorization when the raw log grant returns a denial. If the authorization
+service is unavailable, Poll ends. The legacy path checks that the same
+session has CGI exec permission and permission for the exact command.
 
-For a configured 24.10 log file, the reader uses UCI and verifies the selected
-regular file's identity again on the opened descriptor. It reads a bounded
-suffix and parses only the requested complete records. A supervised child
-bounds an open or read that stalls. Source changes and read failures discard
-the sample. File offsets distinguish identical rows during append and
-rename-based rotation. The text source has the precision of the recorded
-timestamps, and indistinguishable in-place truncation and regrowth can reuse
-an identity.
+On 23.05, the path uses the selection from the view's `stat` check. On
+24.10, it checks the stock wrapper for the active source. It also checks
+that the package supplies a recognized ubox logread executable. The path
+refuses delegated Poll for a custom wrapper or unrecognized executable.
+If a check command fails, the caller gets a retryable error.
+
+The legacy path checks package ownership, the ubox release, and the selected
+executable. If the same package version is in the firmware's `/rom` tree,
+it compares the two executables. If a writable installation has no such
+reference, the path trusts the root-managed executable and package records.
+The package records show ownership. A check of the executable bytes needs a
+reference that is immutable or signed.
+
+If OpenWrt 24.10 uses a log file, the reader gets its path from UCI. It checks the
+identity of the regular file again on the open file descriptor. It reads a
+limited section at the end of the file and parses only complete records
+within the requested limit. A supervised child sets a time limit for opening
+and reading the file. If the source changes or the read fails, the worker
+discards the sample.
+
+File offsets distinguish identical rows after append and rename-based
+rotation. The text source keeps the precision of the recorded timestamps.
+A truncation and regrowth that the reader cannot identify can reuse the
+same identity.
 
 ### 7. Read and write methods stay in separate ACL scopes
 
@@ -153,32 +158,41 @@ The rpcd plugin runs as **root**. Its entire input surface is:
 reply is `backend: "unknown"` with `error: "no_backend"`. There is no
 `iptables-save` fallback.
 
-The `uci set` touches only bit 0 of the WAN zone `log` value. After a failed
-firewall reload, the helper rolls UCI back only when it can revalidate the
-selected zone identity, committed mask, and fwlive generation; otherwise it
-preserves any existing recovery marker and reports the failure. Before writing
-UCI, the toggle refuses when `uci changes firewall` is non-empty
-(`firewall_changes_pending`) so a package-wide commit cannot publish unrelated
-staged deltas
-([#168](https://github.com/lucas-albers-lz4/fwlive/issues/168)).
-`uci commit firewall` remains package-wide. Two privileged writers can still
-publish each other's already-staged changes in a race ([#191](https://github.com/lucas-albers-lz4/fwlive/issues/191)
-residual — accepted). Zone lookup accepts both anonymous `@zone[N]` and named
-sections.
+The `uci set` command changes only bit zero of the WAN zone `log` value.
+Before a write, the toggle uses `uci changes firewall` to look for staged
+changes. If it finds changes, it returns `firewall_changes_pending`.
+This prevents the toggle from committing those changes. Refer to
+[issue #168](https://github.com/lucas-albers-lz4/fwlive/issues/168).
 
-Serialization of the toggle uses a lock file created/tightened to `0600` so
-unprivileged UIDs cannot take `LOCK_EX` ([#167](https://github.com/lucas-albers-lz4/fwlive/issues/167)).
-BusyBox still has no `flock -w`; the helper polls with `flock -n` across five
-one-second intervals, then returns `lock_failed` (plus scheduling overhead).
-Firewall reload stays outside the lock. Reload-failure rollback also checks a
-root-only volatile generation advanced by fwlive writers under the lock, so a
-later off→on toggle cannot be mistaken for an unchanged value. This revision
-marker coordinates fwlive writers; direct privileged UCI edits do not advance it.
+`uci commit firewall` applies to the full package. Two privileged writers
+can still commit each other's staged changes if they operate at the same
+time. Refer to the accepted risk in
+[issue #191](https://github.com/lucas-albers-lz4/fwlive/issues/191).
+Zone selection accepts `@zone[N]` and named sections.
+
+The toggle uses a lock file with mode `0600`. This mode prevents users
+without root permission from getting `LOCK_EX`. Refer to
+[issue #167](https://github.com/lucas-albers-lz4/fwlive/issues/167).
+
+The hook uses BusyBox `flock -n` for up to five 1-second intervals. If it
+cannot get the lock, it returns `lock_failed`. Scheduling can add time.
+The helper releases the lock before it reloads the firewall.
+
+If the reload fails, the helper can restore the prior UCI configuration.
+Before a rollback, it checks the selected zone identity, the committed
+mask, and the fwlive generation. If a check fails, the helper keeps any
+recovery marker and reports the error.
+
+fwlive writers increase the root-only generation under the lock. This
+lets the rollback detect later fwlive changes, even if the value is the
+same again. Direct UCI edits by a privileged process do not increase
+this generation.
 
 ## Supply-chain surface
 
-Release artifacts are signed and served from a binary feed, so build inputs are
-part of the security boundary.
+CI signs the indexes for the binary feed. The indexes authenticate the
+release artifacts in the feed. The build inputs are part of the security
+boundary.
 
 | Surface | Control |
 |---------|---------|
@@ -200,6 +214,5 @@ Signing-secret mode (previously #165) is restored: normalize/decode use
 `mktemp` under `umask 077`, and `chmod 600` runs again after those rewrites.
 ## Running an audit
 
-Repeatable procedure, verified upstream facts, and the rendering-harness recipe:
-`.cursor/skills/security-audit/SKILL.md`. Start there rather than re-deriving
-the trust boundaries.
+Use the procedure in `.cursor/skills/security-audit/SKILL.md`. It gives
+the upstream evidence and the steps to run the rendering test.

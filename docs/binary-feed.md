@@ -1,10 +1,10 @@
 # Binary package feed (GitHub Pages)
 
-Signed **opkg** / **apk** feed for installing `luci-app-fwlive` with `opkg install` or `apk add` — hosted on GitHub Pages at:
+Use `opkg install` or `apk add` to install `luci-app-fwlive` from the signed feed.
+GitHub Pages hosts the feed at **https://lucas-albers-lz4.github.io/fwlive-packages/**.
 
-**https://lucas-albers-lz4.github.io/fwlive-packages/**
-
-Manual `.ipk` / `.apk` downloads remain on [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases). See [Installation](user/installation.md).
+For manual installation, download the `.ipk` or `.apk` files from [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases).
+See the [installation instructions](user/installation.md).
 
 ---
 
@@ -30,81 +30,87 @@ fwlive-packages/          (gh-pages branch)
       packages.adb
 ```
 
-Each OpenWrt series has one feed URL. The app is architecture-independent, and the 25.12 index lists both compiled runtime builds.
+Each OpenWrt series has one feed URL.
+The app is architecture-independent.
+The 25.12 index also lists both compiled runtime packages.
 
 ## OpenWrt 25.12 runtime
 
-The published `25.12/all/packages.adb` index includes one noarch app and the optional runtime for `x86_64` and `aarch64_generic`. The SDK index names archives using
-`${name}-${version}-${arch}.apk`. This lets the x86/64 and ARM64
-runtimes share a package name and version while retaining distinct
-archives. The runtime is installed automatically when the exact app
-version and `libc` are installed. The runtime pulls in `ucode-mod-resolv`
-from the matching OpenWrt base feed for native PTR lookups. Other
-architectures can install the noarch app from the same index without the
-runtime. The matching runtime enables the ucode defaults for Poll, Rules, and PTR. The app supplies native Logging Status and supported WAN logging changes in either profile. [RPC routing and fallbacks](developer/ucode-rpc-validation.md#shipped-routes)
+The `25.12/all/packages.adb` index lists one `noarch` app and the optional runtime for `x86_64` and `aarch64_generic`.
+The SDK index uses the filename format `${name}-${version}-${arch}.apk`.
+The two runtime packages have the same package name and version.
+The architecture suffix identifies each archive.
+
+On these two architectures, `apk` automatically installs the runtime when the exact app revision and `libc` are present.
+The runtime requires `ucode-mod-resolv` from the applicable OpenWrt base feed for native PTR queries.
+The app does not require the runtime.
+Other architectures can install the `noarch` app from the same index.
+
+With the matching runtime, Poll, Rules, and PTR use ucode by default.
+With or without the runtime, the app uses ucode for Logging Status and supported changes to WAN logging.
+See [RPC routing and fallbacks](developer/ucode-rpc-validation.md#shipped-routes).
 
 ### Local staging
 
-Use a separate build root containing the optional candidate artifacts
-in `<arch>/25.12.5/fwlive/`. Place byte-identical copies of the noarch app
-and translations in both architecture cells, with each runtime in its
-matching cell. Use a new local output directory and a disposable
-RSA key pair for staging.
+1. In a separate build root, prepare `<arch>/25.12.5/fwlive/` for each architecture.
+2. Put identical copies of the `noarch` app and all three translations in both directories.
+3. Put each runtime in the directory for its architecture.
+4. Select a new local output path.
+5. Generate a temporary RSA key pair for this test.
+6. Run the staging script.
 
 ```sh
 ./scripts/stage-optional-apk-feed.sh "$build_root" "$new_output" \
   "$test_private_key" "$test_public_key"
 ```
 
-The stager verifies the signed index and requires one noarch app,
-all three translations, and matching runtime revisions for
-`x86_64` and `aarch64_generic`. It reads the app and runtime
-`PKG_VERSION` and `PKG_RELEASE` from the checked-out recipes and
-requires both full APK revisions in the index. It checks the exact conditional
-dependency against the indexed app version, rejects a hard app dependency
-on the companion, and verifies each archive's name, version, architecture,
-and digest against its index entry. The standalone command writes a local signed stage for verification.
+The script prepares a signed local feed and verifies the index.
+It reads `PKG_VERSION` and `PKG_RELEASE` from the app and runtime recipes in the checkout.
+It then checks these conditions.
 
-An isolated trial can set the two release numbers explicitly.
+- The index contains one `noarch` app, three translations, and matching runtime revisions for `x86_64` and `aarch64_generic`.
+- The complete app and runtime revisions match the recipes.
+- The runtime `install-if` condition specifies the exact app revision and `libc`.
+- The app has no mandatory dependency on the runtime.
+- Each archive matches its index entry for name, version, architecture, and digest.
+
+For an isolated test, you can specify the two release numbers.
 
 ```sh
 ./scripts/stage-optional-apk-feed.sh --trial-revisions 1603 1 \
   "$trial_build_root" "$new_output" "$test_private_key" "$test_public_key"
 ```
 
-The trial option still uses the checked-out base versions and checks
-the exact runtime conditions against the trial app revision.
+This option keeps the base versions from the recipes.
+The script checks the runtime conditions against the test revision of the app.
 
-Run `bash tests/feed-apk-signed-matrix.test.sh` with the pinned SDK
-image cached locally to replay upgrade and rollback with test-signed
-synthetic payloads on `x86_64`, `aarch64_generic`, and `mips_24kc`.
-Building the optional runtime metadata and verifying the real split
-package payloads are separate release gates.
+To repeat the upgrade and rollback tests, use the pinned SDK image in the local cache.
+Run `bash tests/feed-apk-signed-matrix.test.sh`.
+The tests use synthetic packages with test signatures on `x86_64`, `aarch64_generic`, and `mips_24kc`.
+The release process also requires a build of the runtime metadata.
+A separate check verifies the contents of the actual app and runtime packages.
 
 ---
 
-The local publish entry point selects the optional stager only when the
-checked-out recipe has the optional profile marker. It uses the exact recipe
-revisions and the SDK pin receipts for both targets. On earlier checkouts
-without the marker, the workflow uses the stock signing path. Marked releases
-build and check both x86/64 and ARM64 SDK outputs for 25.12. Reproducibility
-checks reuse each build's pinned SDK digest and compare the app, runtime
-and all three translations within each target. The signed staging step verifies that the noarch archives also
-match between targets.
+The local publish script selects the optional staging procedure only if the recipe contains the optional profile marker.
+It uses the exact recipe revisions and the SDK digest records for both targets.
+For older checkouts without the marker, the workflow uses the original signing procedure.
 
-The default post-deploy smoke remains 24.10 for unmarked tags and is 25.12
-for marked tags. On 25.12 the smoke installs only the app, then checks the
-installed app and runtime revisions, the runtime architecture and the
-packaged guard. A workflow dispatch can choose a legacy reference cell to
-verify that legacy feed cell on its own.
+For releases with the marker, CI builds and checks the 25.12 packages for x86/64 and ARM64.
+The reproducibility tests use the same SDK digest for both builds of each target.
+They compare the app, runtime, and three translations for that target.
+The staging script also checks that the `noarch` archives are identical across targets.
+
+After deployment, the smoke test uses 25.12 for tags with the marker and 24.10 for older tags by default.
+On 25.12, the test requests only the app.
+It checks the installed app and runtime revisions, the runtime architecture, and the guard executable.
+For a manual workflow run, you can select an earlier OpenWrt series to test that feed separately.
 
 ## Release manifest
 
-`manifest.json` records release metadata plus one entry per published cell
-(**target × OpenWrt line**). The SDK images referenced by the build are
-**mutable tags** (`ghcr.io/openwrt/sdk:x86-64-23.05.5`), so each cell also
-records the **immutable digest** of the image it was actually built from —
-making a release attributable to the exact image despite the moving tag.
+The `manifest.json` file contains release metadata and one entry per published OpenWrt series.
+An SDK image tag such as `ghcr.io/openwrt/sdk:x86-64-23.05.5` can refer to different images over time.
+The manifest also records the immutable digest that identifies the exact SDK image for the build.
 
 ```json
 {
@@ -128,30 +134,30 @@ making a release attributable to the exact image despite the moving tag.
 }
 ```
 
-The `file` and `sha256` fields name the primary `luci-app-fwlive` artifact.
-Each cell also lists every published package in `artifacts` (app plus
-`luci-i18n-fwlive-{de,ru,zh-cn}`). Feed basenames match gh-pages; GitHub
-Release download names may add a line suffix such as `_23.05` to disambiguate
-assets.
+The `file` and `sha256` fields identify the primary `luci-app-fwlive` package and its digest.
+The `artifacts` list includes each published package, including the app and translations (`luci-i18n-fwlive-{de,ru,zh-cn}`).
+The filenames match the feed on `gh-pages`.
+GitHub Releases adds a suffix such as `_23.05` to distinguish IPKs for different series.
 
-Releases with the runtime profile list both runtime APKs in the 25.12 entry. Each runtime artifact records its architecture and pinned SDK image
-digest. The manifest hashes the exact signed-feed archives, whose names
-include their architectures. GitHub assets retain the previous noarch
-download names and include both architecture-qualified runtime names.
-The optional asset step consumes the validated signed feed directory.
+For releases with the optional runtime, the 25.12 entry includes both runtime APKs.
+Each runtime record includes the architecture and SDK image digest.
+The manifest gives the hashes of the exact archives in the signed feed.
+The workflow takes the release APKs from the verified feed directory.
+It removes `-noarch` from the GitHub download names and keeps the architecture suffixes for the runtime APKs.
 
-Each cell records the package hash, the SDK image and digest, the feeds lock
-hash, and the `base` / `packages` / `luci` commits from that lock. Those SHAs
-are the pins `feeds_lock_assert_heads` checks when the SDK volume is set up
-or reused; manifest generation copies the lock pins rather than re-running
-`rev-parse` at publish time. A host-signed opkg cell (`feeds_ready` exit 1)
-therefore records **declared** pins, not HEADs observed in that job.
-`feeds_lock_assert_heads` treats untracked files as a dirty tree — an extra
-Makefile under a feed checkout is visible to `feeds install`.
+Each entry also contains the lock file hash and the `base`, `packages`, and `luci` commit SHAs.
+When the SDK prepares or reuses a volume, `feeds_lock_assert_heads` checks the feed commits against these SHAs.
+The check treats untracked files as changes because `feeds install` can read an extra Makefile in the feed checkout.
+
+The manifest script copies the commit SHAs from the lock file.
+It does not run `rev-parse` again at publication.
+If the host signs the opkg index (`feeds_ready` exit 1), the SHAs identify the declared commits.
+The job does not observe the actual feed HEADs in that case.
 
 ### Digest source
 
-After the SDK image is pulled, the digest is resolved per cell with:
+After Docker downloads an SDK image, the script gets the digest for each target and version.
+This example uses the x86-64 SDK for 23.05.5.
 
 ```sh
 docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
@@ -160,28 +166,26 @@ docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
 # → ghcr.io/openwrt/sdk@sha256:…
 ```
 
-The selected entry is the `RepoDigest` whose repository prefix matches the image
-that was actually pulled and built against; list position is not trusted. This
-is implemented in `scripts/lib/sdk-matrix.sh` → `sdk_matrix_image_digest`.
+The `sdk_matrix_image_digest` function in `scripts/lib/sdk-matrix.sh` selects the `RepoDigest` with the same repository prefix as the downloaded image.
+The position in the list does not determine the selection.
 
 ### Fallback
 
-If no matching `RepoDigest` is available (for example, a locally built or
-registry-less image), the image ID is recorded as `@sha256:<image ID>` and a
-**warning** is emitted to stderr — an empty digest is **never** recorded
-silently. If neither the matching `RepoDigest` nor the image ID can be read,
-manifest generation **fails** (no silent empty value).
+If no `RepoDigest` matches, the script records the image ID as `@sha256:<image ID>`.
+It writes a **warning** to stderr.
+This can occur for a local build or an image without a registry.
+If the script cannot read either value, manifest generation fails.
 
 ### Out of scope
 
-`ghcr.io/openwrt/rootfs:x86-64` is **not** recorded: it is
-docker-compose-experimental only and is never pulled by the release workflow.
+Only the experimental Docker Compose setup uses `ghcr.io/openwrt/rootfs:x86-64`.
+The release workflow does not download this image or record it in the manifest.
 
 ---
 
 ## User install
 
-For install commands, see the [Installation guide](user/installation.md). This file is the feed and CI reference.
+For the installation commands, see the [installation guide](user/installation.md).
 
 ---
 
@@ -198,21 +202,26 @@ FWLIVE_FEED_BASE_URL=https://lucas-albers-lz4.github.io/fwlive-packages \
 
 ## 1. Create `fwlive-packages`
 
-1. Create empty GitHub repo **`lucas-albers-lz4/fwlive-packages`** (public).
-2. **Settings → Pages → Build and deployment:** source = **`gh-pages`** branch (CI writes this branch; no manual Pages source needed after first deploy).
+1. Create a public GitHub repository named **`lucas-albers-lz4/fwlive-packages`**.
+2. Add an initial commit on the **`gh-pages`** branch.
+3. In **Settings → Pages → Build and deployment**, select the **`gh-pages`** branch as the source.
+   CI publishes the feed to this branch.
 
 ## 2. Deploy key
 
-On **`fwlive-packages`**: Settings → Deploy keys → Add deploy key (read/write), note the private key.
+1. In **`fwlive-packages`**, open **Settings → Deploy keys → Add deploy key**.
+2. Add a deploy key with read and write access.
+3. In **`fwlive`**, open **Settings → Secrets → Actions**.
+4. Save the private deploy key as `FEED_DEPLOY_KEY`.
 
-On **`fwlive`**: Settings → Secrets → Actions:
+After you generate and test the signing keys in section 3, add the other four secrets.
 
 | Secret | Value |
 |--------|-------|
 | `FEED_DEPLOY_KEY` | Private deploy key for `fwlive-packages` |
-| `OPKG_FEED_SECRET_KEY` | Full contents of usign secret key file |
+| `OPKG_FEED_SECRET_KEY` | Full contents of the usign secret key file |
 | `OPKG_FEED_PUBLIC_KEY` | Full contents of `public.key` |
-| `APK_FEED_SECRET_KEY` | Full contents of RSA private key (`apk-secret.rsa`) |
+| `APK_FEED_SECRET_KEY` | Full contents of the RSA private key (`apk-secret.rsa`) |
 | `APK_FEED_PUBLIC_KEY` | Full contents of `fwlive-feed.rsa.pub` |
 
 ## 3. Generate signing keys (once, offline)
@@ -226,14 +235,23 @@ openssl genrsa -out apk-secret.rsa 4096
 openssl rsa -in apk-secret.rsa -pubout -out fwlive-feed.rsa.pub
 ```
 
-Store **private** keys only in GitHub Actions secrets. Never commit them to either repo.
+**Caution** — Keep private keys only in GitHub Actions secrets.
+Never commit them to either repository.
+Anyone with a private signing key can sign a false index.
 
 ### Common mistakes
 
-- `OPKG_FEED_SECRET_KEY` must be the **usign** secret from `usign -G` (two lines: `untrusted comment:` + `RW…` base64). The **openssl RSA** key is only for `APK_FEED_SECRET_KEY`.
-- Pasting the secret into GitHub as **one line** (no newline between comment and key) makes usign fail with **`Premature end of file`**. Either paste the file verbatim with its line break, or store **`base64 -w0 opkg-secret.key`** in the secret (CI auto-decodes).
+Use the **usign** secret from `usign -G` for `OPKG_FEED_SECRET_KEY`.
+The first line starts with `untrusted comment:`.
+The second line contains the base64 key (`RW…`).
+Use the **OpenSSL RSA** private key only for `APK_FEED_SECRET_KEY`.
 
-Make sure that the signing keys work locally before you update the GitHub secrets:
+If you remove the line break between the comment and the key, usign reports **`Premature end of file`**.
+Copy both lines exactly as they appear in the file.
+Alternatively, store the output of `base64 -w0 opkg-secret.key` in the secret.
+CI decodes it automatically.
+
+Before you update the GitHub secrets, test the signing keys locally.
 
 ```sh
 OPKG_FEED_SECRET_KEY=./opkg-secret.key OPKG_FEED_PUBLIC_KEY=./public.key \
@@ -241,54 +259,58 @@ APK_FEED_SECRET_KEY=./apk-secret.rsa APK_FEED_PUBLIC_KEY=./fwlive-feed.rsa.pub \
   ./scripts/validate-feed-keys.sh
 ```
 
-Expected usign secret shape:
+A usign secret has this format.
 
 ```text
 untrusted comment: fwlive opkg feed
 RWRCSwAAAAD…base64…=
 ```
 
-Expected apk secret shape: PEM `-----BEGIN PRIVATE KEY-----` (openssl genrsa output).
+The apk secret uses PEM format.
+The output of `openssl genrsa` starts with `-----BEGIN PRIVATE KEY-----`.
 
 ---
 
 ## Automated publish (CI)
 
-On **tag push** (`v*`) or **workflow_dispatch**, [`.github/workflows/publish-packages.yml`](../.github/workflows/publish-packages.yml):
+A `v*` tag push or `workflow_dispatch` starts [`publish-packages.yml`](../.github/workflows/publish-packages.yml).
+The workflow runs in this order.
 
-1. Checks the signing keys via [`validate-feed-keys.sh`](../scripts/validate-feed-keys.sh) (before build).
-2. Builds `luci-app-fwlive` for **23.05**, **24.10**, **25.12** with pinned SDK feeds. Marked releases also build the ARM64 25.12 cell.
-3. Runs [`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh) to compare consecutive builds for the required cells.
-4. Stages signed feed via [`publish-packages.sh`](../scripts/publish-packages.sh).
-5. Guards against a live-feed downgrade ([`guard-feed-deploy.sh`](../scripts/guard-feed-deploy.sh); HTTP 404 still checks the staged `git_tag`).
-6. Uploads and verifies the `.ipk` and `.apk` assets in the GitHub Release.
-7. Deploys to **`fwlive-packages`** `gh-pages`.
-8. Boots one QEMU x86 reference guest and installs from the **live Pages URL**. Marked releases default to **25.12** and older tags default to **24.10**. [Feed smoke script](../scripts/validate-feed-smoke.sh)
+1. CI checks the signing keys with [`validate-feed-keys.sh`](../scripts/validate-feed-keys.sh) before the build.
+2. CI builds `luci-app-fwlive` for **23.05**, **24.10**, and **25.12** with fixed SDK feed revisions.
+   For releases with the optional runtime, CI also builds the ARM64 packages for 25.12.
+3. [`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh) compares consecutive builds for each required target and version.
+4. [`publish-packages.sh`](../scripts/publish-packages.sh) prepares the signed feed.
+5. [`guard-feed-deploy.sh`](../scripts/guard-feed-deploy.sh) checks for a downgrade.
+6. CI uploads the `.ipk` and `.apk` assets to GitHub Releases.
+7. CI verifies the published assets against the staged packages.
+8. CI deploys the feed to the `gh-pages` branch of **`fwlive-packages`**.
+9. The [feed smoke test](../scripts/validate-feed-smoke.sh) starts one QEMU x86 guest and installs the app from the live Pages URL.
+   The default version is **25.12** for releases with the optional runtime and **24.10** for older tags.
 
 ### Downgrade guard (#590)
 
-Before Pages deploy, `build-publish` fetches the live `manifest.json`
-(cache-bust `?cb=${GITHUB_RUN_ID}`, `Cache-Control: no-cache`) and runs
-`guard-feed-deploy.sh`. A newer or equal `git_tag` proceeds; an older tag
-is rejected unless workflow_dispatch `allow_rollback=true`.
+Before deployment, `build-publish` requests the live `manifest.json` with `?cb=${GITHUB_RUN_ID}` and `Cache-Control: no-cache`.
+It then runs `guard-feed-deploy.sh`.
+The staged `git_tag` must match the release tag.
 
-HTTP 404 (no live `manifest.json` yet — first publish or wiped `gh-pages`)
-prints a warning and **skips only the live-version comparison**. The
-staged manifest is still parsed and its `git_tag` must match the release
-tag. Any other non-200 or curl failure fails the job.
+| Response | Result |
+|----------|--------|
+| HTTP 200 | The guard accepts an equal or newer tag. An older tag requires `allow_rollback=true` in `workflow_dispatch`. |
+| HTTP 404 | The guard issues a warning and skips only the comparison with the live version. |
+| Other HTTP status or curl failure | The job fails. |
 
-Guard, Deploy, and Upload GitHub Release assets are **sequential steps in
-the same `build-publish` job** (not split jobs). A rejected or failed
-downgrade guard aborts that job, so GitHub Release assets are **not**
-uploaded for that run. Bootstrap 404 does not skip staged-manifest
-validation or the rest of the job.
+HTTP 404 can occur on the first publication or after removal of the `gh-pages` contents.
+The guard still checks the staged manifest.
+The same `build-publish` job runs the guard, uploads release assets, and deploys the feed in sequence.
+If the guard fails, the job stops before the upload.
 
 ---
 
 ## Manual publish (fallback)
 
-The current 25.12 feed stage needs SDK output for both runtime architectures.
-Build both cells from the same checkout and source timestamp.
+The 25.12 feed requires SDK output for both runtime architectures.
+Use the same checkout and source timestamp for both builds.
 
 ```sh
 # Build
@@ -312,29 +334,33 @@ APK_FEED_SECRET_KEY=./apk-secret.rsa APK_FEED_PUBLIC_KEY=./fwlive-feed.rsa.pub \
 
 ## Reproducible builds
 
-Pinned inputs (regenerate when bumping OpenWrt point releases):
+When the OpenWrt patch changes, update the applicable inputs.
 
 | Input | Location |
 |-------|----------|
-| Feed commits | [`scripts/feeds.lock/`](../scripts/feeds.lock/) per SDK version (GitHub mirrors of git.openwrt.org; every `src-git` line is a peeled `^<40-hex>` commit, including 23.05 `base`) |
+| Feed commits | [`scripts/feeds.lock/`](../scripts/feeds.lock/) for each SDK version |
 | SDK image tag | [`scripts/lib/sdk-matrix.sh`](../scripts/lib/sdk-matrix.sh) |
-| SDK image digest | Recorded per cell in `manifest.json` ([release manifest](#release-manifest)) |
-| Feed revisions | Same manifest: lock pins for `feeds.base` / `feeds.packages` / `feeds.luci` plus `feeds_lock_sha256` |
-| Package version | `PKG_VERSION` / `PKG_RELEASE` in package Makefile |
-| Timestamps | `SOURCE_DATE_EPOCH` (git commit epoch; set in CI on release tag) |
+| SDK image digest | `manifest.json` for each series and runtime architecture (see the [release manifest](#release-manifest)) |
+| Feed revisions | `feeds.base`, `feeds.packages`, `feeds.luci`, and `feeds_lock_sha256` in the manifest |
+| Package version | `PKG_VERSION` and `PKG_RELEASE` in the package Makefile |
+| Timestamps | `SOURCE_DATE_EPOCH` from the Git commit timestamp. CI uses the release tag. |
 
-`verify-reproducible-build.sh` is unchanged — it still proves input
-determinism; the recorded `sdk_digest` makes each release attributable to the
-exact SDK image it was built from.
+The feed lock files use GitHub mirrors of git.openwrt.org.
+Each `src-git` line specifies the commit itself (`^<40-hex>`), including the 23.05 `base` feed.
+The `verify-reproducible-build.sh` script compares builds from the same inputs.
+The `sdk_digest` field identifies the exact SDK image for each build.
 
-Publish CI (`publish-packages`) retries `feeds update` (3× + wipe partial clones +
-HTTP/1.1) and bind-mounts host `.ci-sdk-cache/{dl,feeds/<version>}` into `/builder`.
-Actions caches those dirs with an exact `feeds.lock` hash key (no `restore-keys`) so
-a lock change never restores a stale tree. Note: GHA caches are **ref-scoped** — tag
-publishes do not warm-hit across tags; the bind mounts still speed local rebuilds and
-same-ref re-runs. A lock stamp under feeds forces refresh when pins change.
+The `publish-packages` workflow makes up to three attempts to run `feeds update` with HTTP/1.1.
+It removes incomplete clones after a failure.
+It mounts `.ci-sdk-cache/{dl,feeds/<version>}` from the host under `/builder`.
+GitHub Actions requires an exact match for the `feeds.lock` hash in the cache key.
+The workflow uses no `restore-keys`. A lock stamp in the feeds directory forces an update when the commits change.
 
-Make sure that the build is reproducible:
+GitHub Actions limits caches to a Git ref.
+A new release tag cannot reuse the cache from another tag.
+The mounts still reduce build time for local builds and repeated runs on the same ref.
+
+Check that the build is reproducible.
 
 ```sh
 ./scripts/verify-reproducible-build.sh
@@ -342,7 +368,8 @@ Make sure that the build is reproducible:
 
 ### Refresh feed lock files
 
-When OpenWrt bumps a point release (e.g. 24.10.8 → 24.10.9):
+For a new OpenWrt patch, follow this procedure.
+The example changes 24.10.8 to 24.10.9.
 
 ```sh
 docker run --rm ghcr.io/openwrt/sdk:x86-64-24.10.9 cat feeds.conf.default
@@ -367,7 +394,8 @@ docker run --rm ghcr.io/openwrt/sdk:x86-64-24.10.9 cat feeds.conf.default
 #   lab/README.md                            default image symlink notes
 ```
 
-Feed staging directories stay on the major.minor line (`feed-staging/24.10/`) for any patch on that line. Do not add a `/24.10.9/` publish path.
+For every patch in the series, keep the staging directory at the major.minor level (`feed-staging/24.10/`).
+Do not add a `/24.10.9/` publication path.
 
 ---
 

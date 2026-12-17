@@ -4,19 +4,26 @@
 
 ### The table is empty after install — what is wrong?
 
-**Nothing.** Stock images log almost nothing until you turn logging on. See [Using the UI → First visit](user/using-the-ui.md#first-visit) and [Enabling firewall logs → Quick start](user/enabling-firewall-logs.md#quick-start-after-install).
+An empty table is normal if the firewall does not log traffic.
+The default OpenWrt configuration logs very little traffic.
+See [First visit](user/using-the-ui.md#first-visit) and the [quick start for firewall logging](user/enabling-firewall-logs.md#quick-start-after-install).
 
 ### Can I install without the binary feed?
 
-Yes. Download the `.ipk` / `.apk` from [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases) and install manually. See the [Installation guide](user/installation.md#2-github-release-manual-download).
+Yes. Download the `.ipk` or `.apk` file for your OpenWrt release from [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases).
+Follow the [manual installation instructions](user/installation.md#2-github-release-manual-download).
 
 ### Which OpenWrt version should I use?
 
-**23.05+** for firewall4/nft on older images; prefer **24.10+** for new deployments (23.05 is EOL). OpenWrt 21.02 and 22.03 are unsupported. See [Requirements](user/requirements.md).
+For a new installation, use OpenWrt **24.10** or later.
+The app also works with firewall4 and nftables on **23.05**, but that release has reached its end of life.
+The project does not support OpenWrt 21.02 or 22.03. See [Requirements](user/requirements.md).
 
 ### Does this work on any router?
 
-The app package is architecture-independent on the supported OpenWrt releases. The 25.12 feed also ships optional runtime APKs for `x86_64` and `aarch64_generic`. With the matching runtime, all six RPC methods default to ucode. [Supported releases](supported-releases.md)
+The app package works on all router architectures for the [supported OpenWrt releases](supported-releases.md).
+The 25.12 feed also supplies optional runtime APKs for `x86_64` and `aarch64_generic`.
+With the correct runtime, all six RPC methods use ucode by default.
 
 ---
 
@@ -24,27 +31,46 @@ The app package is architecture-independent on the supported OpenWrt releases. T
 
 ### Why do I not see my LAN browsing traffic?
 
-Zone logging only logs **rejected and dropped** traffic on that zone. Normal LAN→WAN accepted traffic does not appear unless you add explicit **`log`** rules. See [Beyond WAN drops](user/enabling-firewall-logs.md#beyond-wan-drops).
+Zone logging shows only packets that the firewall rejects or drops in that zone.
+To see traffic that the firewall accepts from LAN to WAN, add `log` to the applicable rules.
+See [Beyond WAN drops](user/enabling-firewall-logs.md#beyond-wan-drops).
 
 ### How do I see only dropped packets?
 
-Click a **drop** cell in the table, or use the **Action** filter → **drop**. You can also click the **pass** cell then click **≠** on the chip to exclude passes.
+Select **drop** in the **Action** filter or click a **drop** cell in the table.
+
+To exclude passes but keep other actions, click a **pass** cell.
+Then click **≠** on the filter chip for **pass**.
 
 ### How do I share my current view with someone?
 
-The URL hash stores all active filters, limit, view mode, and — in Manual fetch mode — `poll=manual` and `maxraw=` (raw-line budget). Just copy the URL from your browser address bar.
+Copy the URL from the address bar of the browser.
+The URL fragment stores the active filters, row limit, and view.
+In **Manual** mode, it also stores `poll=manual` and `maxraw=` for the maximum number of raw log lines.
 
 ### Why do some rows have no Rule column data?
 
-A **Rule** label appears whenever the log line carries a prefix or tag. It shows the UCI/fw4 name when `fwlive rules` can resolve it, otherwise a cosmetic form of the prefix. Rules without `log prefix` do not carry enough metadata.
+The app uses a prefix or tag in the log line to identify the rule.
+If `fwlive rules` finds the UCI or fw4 rule name, the column shows that name.
+Otherwise, it shows a label from the prefix. A rule without `log prefix` can supply too little information for a label.
 
 ### Why can a logged reject or drop rule show Action unknown?
 
-fw4 rule logging prefixes the **rule name only**. Action, the Action filter, and summary **Top drops** use the log line, so named `option log '1'` / `nft log` prefixes with no verdict word stay **unknown** and are not counted as drops. The Rule column may show the UCI `target` as a display-only suffix when `fwlive rules` can resolve it. Zone logging (`drop wan in:`) still shows drop.
+For a named rule, fw4 can put only the rule name in the log prefix.
+If a prefix from `option log '1'` or `nft log` has no verdict word, **Action** stays **unknown**.
+The **Action** filter and **Top drops** use the log line. They do not count these rows as drops.
+
+If `fwlive rules` finds the UCI `target`, the **Rule** column can show it after the name for information only.
+A zone prefix such as `drop wan in:` still gives the action **drop**.
 
 ### What does "Enable logging" on the page actually do?
 
-It sets the zone's filter-log bit (bit 0 of `log`) and keeps other mask bits on your WAN firewall zone via ubus and reloads the firewall. That enables logging of **rejected and dropped** packets on WAN. It does **not** add allow/deny rules and does **not** log normal LAN browsing. Click **WAN logging on** on the watch strip to turn it off again.
+The app uses `ubus` to set bit 0 (the filter-log bit) of the WAN zone `log` option.
+It keeps the other bits and reloads the firewall.
+The firewall then logs packets that it rejects or drops on the WAN.
+The app does not add rules to accept or block traffic. It does not enable logging for normal LAN traffic.
+
+To disable logging, click **WAN logging on** on the watch strip.
 
 ---
 
@@ -52,23 +78,34 @@ It sets the zone's filter-log bit (bit 0 of `log`) and keeps other mask bits on 
 
 ### Why does the page warn about a legacy iptables table?
 
-The warning is diagnostic. It does not block **Enable logging**. It means `/proc/net/ip_tables_names` or `ip6_tables_names` in the rpcd network namespace listed a table name, so the live view may be incomplete. Loading `kmod-ipt-*` can write an empty built-in table name into those files, and a read-only `iptables-legacy -L` can register a name that then stays, so the warning can outlive the condition you think you cleared. firewall4/nft is the supported rules-map path; `iptables-nft` is compatible.
+The warning means that the live view can be incomplete. You can still use **Enable logging**.
+In the `rpcd` network namespace, `/proc/net/ip_tables_names` or `/proc/net/ip6_tables_names` listed a table name.
+
+A `kmod-ipt-*` module can register the name of an empty built-in table.
+Even the read-only command `iptables-legacy -L` can register a name.
+The name can stay in the file, so the warning can continue after the original condition ends.
+
+The app uses firewall4 and nftables to find rule names. It also works with `iptables-nft`.
 
 ### The UI stays empty but I see firewall lines in `logread`
 
-Check that:
-1. `luci-app-fwlive` and `luci-base` are installed
-2. Your LuCI session has both Firewall Live View read access and system-log read permission
-3. The menu appears at **Status → Firewall Live View**
-4. `logread | grep SRC=` shows lines — if not, fix firewall logging first
+1. Make sure that the router has the `luci-app-fwlive` and `luci-base` packages.
+2. Make sure that your LuCI session has read access to Firewall Live View.
+3. Make sure that the same session has separate permission to read the system log.
+4. Look for **Status → Firewall Live View** in the menu.
+5. In an SSH session on the router, look for firewall messages in the log.
 
-Run from SSH:
 ```sh
 logread | grep -E 'SRC=|DST=|PROTO=' | tail
 ```
 
-To check polling from a fwlive source checkout, use the router's address and
-SSH port. The helper runs the poll with a temporary authorized session.
+If the output has no firewall messages, correct the firewall logging configuration first.
+
+To test polling from a local copy of the fwlive repository, use the helper below.
+It uses a temporary session with the necessary permissions.
+
+1. Replace the example address and SSH port with the values for your router.
+2. Run the command from the root of the repository.
 
 ```sh
 OPENWRT_HOST=192.168.1.1 OPENWRT_SSH_PORT=22 ./scripts/fwlive-ubus-read.sh --lines 20
@@ -76,53 +113,66 @@ OPENWRT_HOST=192.168.1.1 OPENWRT_SSH_PORT=22 ./scripts/fwlive-ubus-read.sh --lin
 
 ### My `nft log` rule matches (counter increases) but `logread` stays empty
 
-Most common cause on Docker or minimal images: kernel logging modules are missing. Check:
+Docker and minimal images often lack kernel logging modules.
+Examine the IPv4 logging backend.
 
 ```sh
 cat /proc/sys/net/netfilter/nf_log/2    # should be nf_log_ipv4, not NONE/none
 ```
 
-An empty value or `NONE` (case-insensitive) means that family has no kernel
-logging backend. Install the published modules using the package manager for
-your OpenWrt release:
+An empty value or `NONE` in any letter case means that IPv4 has no kernel logging backend.
+Install the modules with the package manager for your OpenWrt release.
 
-**OpenWrt 23.05 and 24.10 (`opkg`):**
+**OpenWrt 23.05 and 24.10 (`opkg`)**
 
 ```sh
 opkg update && opkg install kmod-nf-log kmod-nf-log6
 ```
 
-**OpenWrt 25.12 (`apk`):**
+**OpenWrt 25.12 (`apk`)**
 
 ```sh
 apk update && apk add kmod-nf-log kmod-nf-log6
 ```
 
-IPv6 is checked independently through `/proc/net/if_inet6`. A missing or
-empty file means the IPv6 stack is absent (compiled out or `ipv6.disable=1`)
-and does not block WAN logging. Any content, including loopback `::1`, means
-the IPv6 stack is present and `kmod-nf-log6` is required. A typical
-IPv4-only WAN on stock OpenWrt still has `lo ::1` when `CONFIG_IPV6` is on.
+fwlive checks IPv6 separately in `/proc/net/if_inet6`.
+
+- If the file is missing or empty, the IPv6 stack is absent. The kernel can omit IPv6 or use `ipv6.disable=1`.
+  This condition does not prevent WAN logging.
+- If the file contains any data, even the loopback address `::1`, install `kmod-nf-log6`.
+  With `CONFIG_IPV6` on, a standard OpenWrt router usually has `lo ::1` even if the WAN uses only IPv4.
+
 See [Rule matches but `logread` stays empty](fwlive-nft-logging.md#rule-matches-but-logread-stays-empty).
 
 ### Docker rootfs experiment: `nft log` does not work
 
-Docker containers use the **host kernel**, not the OpenWrt kernel. `nft` counters and accept/drop work, but **`nft log` often never reaches `logread`** because kernel modules do not match.
+Docker containers use the **host kernel**.
+Counters and rules that accept or drop packets can work even if the kernel modules do not match.
+In that case, `logread` often receives no messages from `nft log`.
 
-Workaround: inject a fake firewall line manually:
+To test the display, write a test message to the log.
+
 ```sh
 logger -t kernel -p kern.info "fwlive-test IN=br-lan SRC=172.17.0.1 DST=172.17.0.2 PROTO=ICMP ACCEPT"
 ```
 
-For real `nft log` testing, use QEMU armsr or hardware.
+To test `nft log` itself, use QEMU with the armsr target or a router.
 
 ### "Premature end of file" when adding the opkg feed key
 
-The `OPKG_FEED_SECRET_KEY` GitHub secret must contain the full usign secret with its line break. If it was pasted as one line, usign fails. Store `base64 -w0 opkg-secret.key` in the secret and decode in CI. See [binary-feed.md](binary-feed.md#common-mistakes).
+The GitHub secret `OPKG_FEED_SECRET_KEY` must contain the full usign secret key, including the line break.
+If the comment and key are on one line, usign fails.
+
+To keep the line break, store the output of `base64 -w0 opkg-secret.key` in the secret.
+CI decodes the value automatically. See [Common mistakes](binary-feed.md#common-mistakes).
 
 ### The flood banner appears but traffic is quiet
 
-The token bucket charges new events per poll. A sudden burst of logs (e.g. port scan) can briefly trigger it. If it persists, check for a noisy firewall rule and add a rate limit (`log_limit` on zones, `limit rate` on nft rules).
+The browser counts new events in each poll against a display limit.
+After a short increase in traffic, for example a port scan, you can see the banner briefly.
+
+1. If the banner stays on the page, find the firewall rule that generates the messages.
+2. Set a rate limit with `log_limit` on supported zones or `limit rate` on nftables rules.
 
 ---
 
@@ -130,21 +180,36 @@ The token bucket charges new events per poll. A sudden burst of logs (e.g. port 
 
 ### Can I build this on macOS or Windows?
 
-**No.** OpenWrt SDKs are `Linux-x86_64` only, and **Linux x86_64** is the only supported host for `./scripts/fwlive-test.sh`, SDK builds, and QEMU labs (GNU utilities, Bash ≥4). You may edit JS/docs on macOS or Windows; run host tests on Linux (VM, CI, or remote). See [Environment](developer/environment.md).
+**No.** The OpenWrt SDKs run only on `Linux-x86_64`.
+Use **Linux x86_64** with GNU utilities and Bash 4 or later for `./scripts/fwlive-test.sh`, SDK builds, and QEMU labs.
+
+You can edit JavaScript and documentation on macOS or Windows.
+Run the host tests on Linux in a virtual machine, in CI, or on a remote host.
+See [Environment](developer/environment.md).
 
 ### Do I need a full OpenWrt buildroot?
 
-No. The [Docker SDK](developer/build-and-test.md#sdk-builds) or a [minimal SDK tarball](minimal-build-sdk.md) is enough to build the package. A full buildroot is only needed for custom firmware images.
+No. You can build the package with the [Docker SDK](developer/build-and-test.md#sdk-builds) or a [minimal SDK archive](minimal-build-sdk.md).
+A full buildroot is necessary only for custom firmware images.
 
 ### I changed the parser — why is LuCI not showing my changes?
 
-Edit `CLASSIFY_SPEC` in `core/fwlive-log.js` **and** the same object in `htdocs/.../fwlive/log.js`, then run `./scripts/gen-all.sh` (regenerates the shell classifier; gates LuCI full-spec drift — it does not rewrite LuCI shared logic). Run `./scripts/fwlive-test.sh`, then `./scripts/qemu-install-fwlive.sh` to copy to the running guest. Package builds do **not** run Node — committed artifacts are authoritative.
+Package builds use the generated files in the repository. They do not run Node.js.
+The generator checks the LuCI copy of the classifier specification. It does not update that copy.
+
+1. Edit `CLASSIFY_SPEC` in `core/fwlive-log.js`.
+2. Make the same changes in `openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js`.
+3. Run `./scripts/gen-all.sh` to regenerate the shell classifier and validate the LuCI copy.
+4. Run `./scripts/fwlive-test.sh`.
+5. Run `./scripts/qemu-install-fwlive.sh` to copy the files to the active QEMU guest.
 
 ### How do I run tests without a router or QEMU?
+
+Run these commands on the Linux host.
 
 ```sh
 ./scripts/fwlive-test.sh
 ./scripts/validate-baseline.sh
 ```
 
-These run parser, schema, and filter tests against fixtures — no hardware needed.
+The parser, schema, and filter tests use test data from the repository.

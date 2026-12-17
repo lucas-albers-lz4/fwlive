@@ -1,29 +1,33 @@
 # Minimal build: SDK only (no full image)
 
-Use the **OpenWrt SDK** matching your router or VM's release and target to build a package without rebuilding the firmware. The deployment examples below use IPKs. For the native 25.12 APK pair, see the [SDK matrix](sdk-build-matrix.md) and the [APK install instructions](user/installation.md#2-github-release-manual-download).
+Use the **OpenWrt SDK** for the release and target of your router or VM.
+You can build the package without a firmware build.
 
-**Canonical loop:** [Developer guide → Environment](developer/environment.md).
+The deployment examples use `.ipk` files.
+For the native 25.12 APK pair, see the [SDK matrix](sdk-build-matrix.md) and [APK installation instructions](user/installation.md#2-github-release-manual-download).
 
-**Optional full tree:** [`openwrt-full-source-build.md`](openwrt-full-source-build.md) — slow; not the default.
+The [development environment guide](developer/environment.md) gives the standard procedure.
+A [full source build](openwrt-full-source-build.md) is optional and takes longer.
 
 ---
 
 ## Build host: Linux x86_64 only
 
-| | |
-|-|-|
-| **Compile host** | **Linux x86_64** (Intel/AMD). SDK tarballs are **`…Linux-x86_64.tar.zst`**. |
-| **Not supported** | Linux **aarch64**, **macOS**, Windows as compile hosts |
-| **Targets** | **`armsr` / `armv8`** (`aarch64_generic`) and **`x86/64`** (`x86_64`); QEMU ARM guest is emulated on x86_64 |
-| **Versions** | **23.05**, **24.10**, **25.12**, **snapshot** (internal SDK option) — [`sdk-build-matrix.md`](sdk-build-matrix.md) |
+| Item | Requirements |
+|------|--------------|
+| Compile host | **Linux x86_64** (Intel/AMD). SDK archives have the suffix **`…Linux-x86_64.tar.zst`**. |
+| Unsupported compile hosts | Linux **aarch64**, **macOS**, Windows |
+| Targets | **`armsr` / `armv8`** (`aarch64_generic`) and **`x86/64`** (`x86_64`). QEMU emulates the ARM guest on x86_64. |
+| [Versions](sdk-build-matrix.md) | **23.05**, **24.10**, **25.12**, **snapshot** (internal SDK option) |
 
-**Host packages:** `sudo apt install build-essential libncurses-dev gawk` (optional: `jsmin`, `csstidy`).
+Install the host packages with `sudo apt install build-essential libncurses-dev gawk`.
+The `jsmin` and `csstidy` packages are optional.
 
 ---
 
 ## Recommended: official OpenWrt SDK Docker image
 
-On **Linux x86_64**, prefer **[`ghcr.io/openwrt/sdk`](https://github.com/openwrt/docker)** via the build matrix (see [`sdk-build-matrix.md`](sdk-build-matrix.md)):
+On **Linux x86_64**, use **[`ghcr.io/openwrt/sdk`](https://github.com/openwrt/docker)** with the [build matrix](sdk-build-matrix.md).
 
 ```sh
 ./scripts/docker-sdk.sh list
@@ -32,7 +36,7 @@ On **Linux x86_64**, prefer **[`ghcr.io/openwrt/sdk`](https://github.com/openwrt
 ./scripts/docker-sdk.sh build-all                                # 23.05–snapshot × both targets
 ```
 
-Legacy wrappers (same default cell):
+The legacy scripts use the same default target and version.
 
 ```sh
 ./scripts/docker-sdk-official-setup-feeds.sh
@@ -40,9 +44,15 @@ Legacy wrappers (same default cell):
 ./scripts/docker-sdk-official-copy-out.sh
 ```
 
-The container runs **`./setup.sh`** on first use to download the matching SDK (no manual `.tar.zst` import).
+On first use, the container runs **`./setup.sh`** to download the applicable SDK.
+You do not need to import a `.tar.zst` archive manually.
 
-`docker-sdk-official-setup-feeds.sh` also enables the **`base`** feed and installs **`liblua`**, **`libucode`**, and related packages. The official SDK image is minimal: LuCI pulls **`lucihttp`**, which needs Lua 5.1 and ucode headers from **`feeds/base`**, not only from **`luci`** / **`packages`**. If you see `lua.h: No such file or directory` or `ucode/module.h: No such file or directory`, re-run setup.
+The `docker-sdk-official-setup-feeds.sh` script enables the **`base`** feed.
+It installs **`liblua`**, **`libucode`**, and related packages.
+LuCI requires **`lucihttp`**, which needs the Lua 5.1 and ucode headers from **`feeds/base`**.
+The **`luci`** and **`packages`** feeds alone do not supply these headers.
+
+If the build reports a missing `lua.h` or `ucode/module.h` file, run the setup script again.
 
 ---
 
@@ -50,9 +60,9 @@ The container runs **`./setup.sh`** on first use to download the matching SDK (n
 
 ### 1. Get the SDK
 
-- From [OpenWrt downloads](https://downloads.openwrt.org/releases/), open **24.10.x** → **targets** → **armsr** → **armv8** (for QEMU ARM64 testing).
-- Download the **OpenWrt SDK** `.tar.zst` (same release as your VM image).
-- Extract somewhere short (e.g. `~/openwrt-sdk`).
+1. For QEMU ARM64 tests, open **24.10.x → targets → armsr → armv8** in [OpenWrt downloads](https://downloads.openwrt.org/releases/).
+2. Download the **OpenWrt SDK** `.tar.zst` archive for the release of your VM image.
+3. Extract the archive to a directory with a short path.
 
 ```sh
 mkdir -p .sdk && tar -C .sdk -xf ~/Downloads/openwrt-sdk-24.10.*-armsr-armv8_*_musl.Linux-x86_64.tar.zst
@@ -60,6 +70,9 @@ mkdir -p .sdk && tar -C .sdk -xf ~/Downloads/openwrt-sdk-24.10.*-armsr-armv8_*_m
 ```
 
 ### 2. Prepare feeds inside the SDK
+
+In steps 2 through 4, use the extracted SDK directory.
+If you used the example above, replace `~/openwrt-sdk` with the actual path under `.sdk/`.
 
 ```sh
 cd ~/openwrt-sdk
@@ -70,7 +83,7 @@ test -f feeds.conf || cp feeds.conf.default feeds.conf
 
 ### 3. Add this project as a feed
 
-Use an **absolute path** to your checkout's `openwrt-feed` directory:
+Use the **absolute path** to the `openwrt-feed` directory in your checkout.
 
 ```sh
 echo "src-link fwlive /path/to/fwlive/openwrt-feed" >> feeds.conf
@@ -87,19 +100,27 @@ make defconfig
 make package/luci-app-fwlive/compile V=s
 ```
 
-The `.ipk` appears under `bin/packages/<arch>/fwlive/luci-app-fwlive_*.ipk` (exact arch segment varies). Package output follows the registered feed name (`fwlive`), not the `luci` feed directory.
+The build writes `bin/packages/<arch>/fwlive/luci-app-fwlive_*.ipk`.
+The target determines `<arch>`. The registered feed name (`fwlive`) determines the package directory.
 
 ### 4a. Compile with Docker (optional; same result as §4)
 
-Use the repository's supported Docker SDK driver. It pins the official SDK image and keeps the SDK in a Docker named volume, so the SDK does not need to be bind-mounted from the host:
+For a Docker build, use the SDK driver from the project repository.
+It selects the specified official SDK image and keeps the SDK in a named Docker volume.
+You do not need a bind mount from the host.
 
 ```sh
 ./scripts/docker-sdk.sh build --target armsr-armv8 --version 24.10
 ```
 
-The command sets up the feeds, compiles `luci-app-fwlive`, and copies the packages to `out/`. Use `--target x86-64` or another supported `--version` as needed; see `./scripts/docker-sdk.sh --help` for the matrix.
+The command prepares the feeds, compiles `luci-app-fwlive`, and copies the packages to `out/`.
+For a different target or release, specify `--target x86-64` or another supported `--version`.
+To see the available combinations, run `./scripts/docker-sdk.sh --help`.
 
 ### 5. Deploy on the router or QEMU guest
+
+The examples use the package path from step 4.
+For a Docker build, use the applicable package path under `out/`.
 
 #### Typical LAN router
 
@@ -114,18 +135,19 @@ ssh root@192.168.1.1 'opkg install /tmp/luci-app-fwlive_*.ipk'
 ./scripts/agent-build-and-deploy.sh --legacy-hostfwd --ipk bin/packages/*/fwlive/luci-app-fwlive_*.ipk
 ```
 
-LuCI: **`http://127.0.0.1:8080`**, SSH: **`ssh -p 2222 root@127.0.0.1`**.
+For LuCI, open **`http://127.0.0.1:8080`**.
+For SSH, run **`ssh -p 2222 root@127.0.0.1`**.
 
 #### macOS QEMU with vmnet (no host port forwarding)
 
-Use the guest's real IP and port 22 for SSH/SCP:
+For SSH and SCP, use the IP address of the guest and port 22.
 
 ```sh
 scp -o StrictHostKeyChecking=no bin/packages/*/fwlive/luci-app-fwlive_*.ipk root@<guest-ip>:/tmp/luci-app-fwlive.ipk
 ssh -o StrictHostKeyChecking=no root@<guest-ip> 'opkg install /tmp/luci-app-fwlive.ipk'
 ```
 
-Or use the helper:
+Alternatively, use the deployment script.
 
 ```sh
 export QEMU_MAC_LAN=52:54:00:44:55:66
@@ -134,13 +156,15 @@ export QEMU_MAC_LAN=52:54:00:44:55:66
 
 ## 6. Post-deploy: run the checks
 
-Open **Status → Firewall Live View**. If empty, add **`log`** to fw4/nft rules — see [enabling firewall logs](user/enabling-firewall-logs.md).
+1. Open **Status → Firewall Live View**.
+2. If the table is empty, [add **`log`** to the fw4/nft rules](user/enabling-firewall-logs.md).
 
 ---
 
 ## When you would use a full buildroot instead
 
-Custom kernel, non-default feeds baked into the image, or reproducible OEM-style images. Not required for this LuCI package alone.
+Use a full buildroot for a custom kernel, extra feeds in the firmware image, or reproducible OEM images.
+The SDK is sufficient for the LuCI package alone.
 
 ---
 
@@ -148,40 +172,56 @@ Custom kernel, non-default feeds baked into the image, or reproducible OEM-style
 
 ## Expected noise during feed setup
 
-OpenWrt's SDK often prints many lines like **`has a dependency on 'libubox', which does not exist`** while **`scripts/feeds`** scans Makefiles. This is **usually harmless** for **`make package/luci-app-fwlive/compile`**.
+When **`scripts/feeds`** reads Makefiles, the SDK can report **`has a dependency on 'libubox', which does not exist`** many times.
+This message usually does not affect **`make package/luci-app-fwlive/compile`**.
 
-Similarly, **`tmp/.config-package.in` … redefinition** and **`Config-build.in` … defaults for choice** are common **kconfig** merge warnings.
+The **kconfig** merge can also produce these common warnings.
 
-If you see **`tmp/.packagedeps: … unterminated variable reference`**, run **`rm -rf tmp`** in the SDK tree and **`make defconfig`** again.
+- **`tmp/.config-package.in` … redefinition**
+- **`Config-build.in` … defaults for choice**
+
+If the SDK reports **`tmp/.packagedeps: … unterminated variable reference`**, do these steps.
+
+1. In the SDK root directory, run **`rm -rf tmp`**.
+2. Run **`make defconfig`** again.
 
 ## `lua.h: No such file or directory` or `ucode/module.h: No such file or directory`
 
-Re-run `docker-sdk-official-setup-feeds.sh` — do not skip the base-feed step. The official SDK image is minimal; LuCI needs headers from **`feeds/base`**.
+Run `docker-sdk-official-setup-feeds.sh` again.
+Do not skip the **`base`** feed.
+LuCI requires headers from **`feeds/base`**.
 
 ## Apple Silicon Mac: Docker `linux/amd64` and GCC segfaults
 
-Official OpenWrt SDKs are **Linux x86_64** host binaries. On **Apple Silicon**, the Docker `linux/amd64` container runs under CPU emulation. The cross-compiler (GCC) often **segfaults** under emulation when CMake runs a compile test (as in `lucihttp`).
+Official OpenWrt SDKs contain binaries for **Linux x86_64** hosts.
+On **Apple Silicon**, Docker uses CPU emulation for `linux/amd64` containers.
+Under emulation, GCC can report a segmentation fault when CMake tests the compiler (for example, for `lucihttp`).
 
-**Practical options:**
+Select one of these options.
 
-1. **Preferred:** build on **Linux x86_64** (Ubuntu desktop) — matches the published SDK host.
-2. Keep macOS for editing but use **`docker context`** / **SSH** to a remote **x86_64** Docker host.
-3. Try another engine (Docker Desktop "Use Rosetta for x86/amd64", OrbStack, Colima); success varies.
+- For the recommended configuration, build on **Linux x86_64** (for example, Ubuntu desktop).
+- To edit files on macOS, connect to a remote **x86_64** Docker host with **`docker context`** or **SSH**.
+- Try the Docker Desktop option “Use Rosetta for x86/amd64”, OrbStack, or Colima. Results vary.
 
 ## Case-insensitive filesystem errors
 
-Bind-mounting an SDK from **macOS** (APFS is case-insensitive) causes:
+An SDK bind mount from a case-insensitive macOS volume can cause this error.
 
 ```text
 OpenWrt can only be built on a case-sensitive filesystem
 ```
 
-Use the supported Docker SDK driver (`./scripts/docker-sdk.sh build --target armsr-armv8 --version 24.10`) so the SDK lives in a Docker named volume on a case-sensitive filesystem, not in a macOS bind mount.
+Run `./scripts/docker-sdk.sh build --target armsr-armv8 --version 24.10`.
+The driver keeps the SDK in a named Docker volume on a case-sensitive filesystem.
 
 ## `No rule to make target 'package/luci-app-fwlive/compile'`
 
-Feeds not installed or **`make defconfig`** not run — run `./scripts/docker-sdk.sh setup --target armsr-armv8 --version 24.10` with the Docker driver, or complete steps 2–4 above with a host SDK.
+This error can occur if the feeds are absent or the SDK configuration is incomplete.
+
+- For Docker, run `./scripts/docker-sdk.sh setup --target armsr-armv8 --version 24.10`.
+- For a host SDK, complete steps 2 through 4 above.
 
 ## macOS deployment: finding the guest IP
 
-Match your QEMU **`mac=`** for the LAN NIC to **`hw_address`** in **`/var/db/dhcpd_leases`** (no `sudo` required).
+Find the **`hw_address`** entry in **`/var/db/dhcpd_leases`** that matches the QEMU **`mac=`** value for the LAN interface.
+You do not need `sudo`.

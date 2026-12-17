@@ -1,45 +1,45 @@
 # Release workflow
 
-How maintainers publish **GitHub Releases** and the **signed binary feed** on GitHub Pages. End users install from [Releases](https://github.com/lucas-albers-lz4/fwlive/releases) or the [opkg/apk feed](binary-feed.md); builders use **`src-link`** — see [Installation](user/installation.md).
+Maintainers publish packages on [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases) and in the [signed binary feed](binary-feed.md) on GitHub Pages.
+For installation on a router or a build with **`src-link`**, see [Installation](user/installation.md).
 
 ## Distribution model
 
 | Path | Audience |
 |------|----------|
-| **GitHub Releases** — `.ipk` / `.apk` attachments | Router owners (manual download) |
-| **GitHub Pages feed** — [fwlive-packages](binary-feed.md) | Router owners (`opkg install` / `apk add`) |
-| **`src-link`** to `openwrt-feed/` | Firmware / SDK builders |
+| **GitHub Releases** with `.ipk` and `.apk` attachments | Router owners who download files manually |
+| **GitHub Pages feed** at [fwlive-packages](binary-feed.md) | Router owners who use `opkg install` or `apk add` |
+| **`src-link`** to `openwrt-feed/` | Firmware and SDK builders |
 
 ## Pre-flight
 
-Run from the repo root on **Linux x86_64**:
+Use a **Linux x86_64** host.
+For upstream or release sign-off, configure the OpenWrt scanner before the tests.
+
+1. Export `FWLIVE_I18N_REQUIRE_SCAN=1` to require a new scan of the source files.
+2. If the scanner is absent from `PATH`, export `FWLIVE_I18N_SCAN=/path/to/luci/build/i18n-scan.pl`.
+3. Run these commands from the repository root.
 
 ```sh
 ./scripts/fwlive-test.sh
 ./scripts/validate-baseline.sh
 ```
 
-For upstream/release sign-off, require fresh source extraction by setting
-`FWLIVE_I18N_REQUIRE_SCAN=1` and provide the OpenWrt scanner with
-`FWLIVE_I18N_SCAN=/path/to/luci/build/i18n-scan.pl` when it is not on `PATH`.
-Missing scanner prerequisites then fail the sign-off run instead of being
-treated as a passing skip.
+With the required scan, missing prerequisites cause the sign-off run to fail.
+For an optional QEMU test, run `./scripts/validate-openwrt.sh --version 24.10`.
+See the [validation matrix](validation-matrix.md).
 
-Before tagging, complete the [formal sign-off](#formal-sign-off-before-tagging)
-on the exact release commit.
-
-Optional QEMU confidence: `./scripts/validate-openwrt.sh --version 24.10` — see [validation matrix](validation-matrix.md).
-
-Full publish checklist: [github-publish-checklist.md](github-publish-checklist.md).
-Before cutting a `v*` tag, make sure that the `peaceiris/actions-gh-pages` SHA in
-`publish-packages.yml` still matches the upstream tag (checklist pre-release item).
+Use the [publish checklist](github-publish-checklist.md) for the complete procedure.
+Before you create a `v*` tag, check the `peaceiris/actions-gh-pages` SHA in `publish-packages.yml`.
+It must match the upstream tag.
 
 ## Formal sign-off before tagging
 
-After committing the version bump and changelog, use a clean checkout of that
-exact release commit on Linux x86_64. With the
-[formal-tool prerequisites](developer/build-and-test.md#formal-models-tlatlc)
-available, install the locked host dependencies and run **all four checks**:
+1. After you commit the version and changelog changes, use a clean checkout of that commit on Linux x86_64.
+2. Make sure that the [formal tools](developer/build-and-test.md#formal-models-tlatlc) are available.
+3. Get the commit SHA with `git rev-parse HEAD`.
+4. Install the locked host dependencies with `npm ci --ignore-scripts`.
+5. Run **all four checks** in the sequence below.
 
 ```sh
 git rev-parse HEAD
@@ -50,67 +50,94 @@ npm ci --ignore-scripts
 npm run test:formal-quint
 ```
 
-Record the commit SHA and successful outcomes in the release sign-off before
-creating or pushing the tag. Every command must succeed; a relevant-change CI
-skip or a pass on an earlier commit is insufficient. If the release commit
-changes, repeat the checks on the new commit. Tag only the verified SHA.
+Every command must succeed.
+A CI run that skips a check does not qualify.
+Results from an earlier commit do not qualify.
 
-These checks cover the tag that starts release creation and feed publishing;
-they do not need to be duplicated in the publishing workflow. A manual publish
-or rerun must use that same verified release tag. This is a maintainer tagging
-procedure, not an automatically enforced tag-push check.
+Record the commit SHA and the results in the release sign-off before you create or push the tag.
+If the release commit changes, repeat the checks on the new commit.
+Tag only the verified SHA.
+
+Maintainers must do these checks before the tag push.
+The publish workflow does not enforce or repeat them.
+For a manual publication or a repeat run, use the same verified release tag.
 
 ## Release steps (automated CI)
 
-1. **Bump the third octet** of `PKG_VERSION` (keep `PKG_RELEASE:=1`) in
-   [`openwrt-feed/luci-app-fwlive/Makefile`](../openwrt-feed/luci-app-fwlive/Makefile):
-   from the current released third octet to the next unused number
-   (e.g. `0.1.33` → `0.1.34`; after a skipped number, `0.1.19` → `0.1.21`).
-2. **Mirror `APP_VERSION`** in
-   [`openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/constants.js`](../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/constants.js)
-   — it MUST equal `PKG_VERSION` (AGENTS.md lock).
-3. **Audit and fold the changelog**: before moving the `## [Unreleased]` entries
-   into a new version section, audit the exact range since the previous released
-   tag with `git log --oneline <previous-released-tag>..HEAD` and inspect the
-   changes in each merged PR and direct commit. Match every notable user-visible
-   change in that range to an entry, following [the per-PR changelog rule](developer/contributing.md#changelog-entries);
-   the PR-only release-note generator can miss direct commits. Test-only,
-   tooling, and internal refactors may be omitted unless they change a user or
-   maintainer workflow. Group related changes by outcome and append issue/PR
-   references. Create a new `## [v0.1.N] — YYYY-MM-DD` section at the top of
-   [`CHANGELOG.md`](../CHANGELOG.md), grouped under `### Security` / `### Changed`
-   / `### Added` / `### Fixed`, and add the compare link at the bottom to the
-   previous **released** tag (not `N-1` if that number was skipped):
-   `[v0.1.N]: https://github.com/lucas-albers-lz4/fwlive/compare/<previous-released-tag>...v0.1.N`.
-   Example: `v0.1.21` compares to `v0.1.19` because **v0.1.20 was never tagged**.
-4. Update [`scripts/feeds.lock/`](../scripts/feeds.lock/) if the OpenWrt point release changed — see [binary-feed.md](binary-feed.md).
-5. Commit as a **direct `chore: release v0.1.N` commit on `master`** (release commits are not PRs) and push.
-6. Complete [formal sign-off on the release commit](#formal-sign-off-before-tagging), then create an annotated tag and push it — **do not** create or publish a GitHub Release first; CI creates it with assets attached:
+**Prepare the release commit**
+
+1. In the [app Makefile](../openwrt-feed/luci-app-fwlive/Makefile), set the third part of `PKG_VERSION` to the next unused number.
+   The release number stays at `PKG_RELEASE:=1`. Examples include `0.1.33` → `0.1.34` and `0.1.19` → `0.1.21` after a skipped number.
+2. In [`constants.js`](../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/constants.js), set `APP_VERSION` to the same value as `PKG_VERSION`.
+   `AGENTS.md` requires this match.
+3. Run `git log --oneline <previous-released-tag>..HEAD`.
+4. Review the changes in each merged PR and direct commit since the previous release.
+   GitHub can omit direct commits from its automatic release notes.
+5. Check each notable user-visible change against the [changelog rule](developer/contributing.md#changelog-entries).
+   Each such change needs an entry.
+   You can omit tests, tools, and internal changes unless they affect a user or maintainer workflow.
+6. Add a `## [v0.1.N] — YYYY-MM-DD` section below `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md).
+7. Move the release entries from `## [Unreleased]` into the new section.
+8. Group related outcomes under `### Security`, `### Changed`, `### Added`, or `### Fixed`.
+9. Add the issue and PR references.
+10. At the end of the file, add the comparison link to the previous **released** tag.
+    Use `[v0.1.N]: https://github.com/lucas-albers-lz4/fwlive/compare/<previous-released-tag>...v0.1.N`.
+    For example, `v0.1.21` compares to `v0.1.19` because `v0.1.20` had no tag.
+11. If the OpenWrt patch changed, update [`scripts/feeds.lock/`](../scripts/feeds.lock/) as specified in the [feed instructions](binary-feed.md).
+12. Commit directly to `master` with the message `chore: release v0.1.N`.
+    Do not open a PR for the release commit.
+13. Push the commit.
+
+**Create the release tag**
+
+1. Check the [GitHub Actions secrets](binary-feed.md).
+2. Complete [formal sign-off on the release commit](#formal-sign-off-before-tagging).
+3. Create an annotated tag on the verified commit.
+4. Push the tag.
 
    ```sh
    git tag -a v0.1.N -m "fwlive v0.1.N"
    git push origin v0.1.N
    ```
 
-   Pushing the tag triggers [`.github/workflows/publish-packages.yml`](../.github/workflows/publish-packages.yml), which:
-   - Builds packages for **23.05**, **24.10**, and **25.12**, including the 25.12 runtime for x86-64 and ARM64 when the recipe selects that profile
-   - Checks reproducible builds ([`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh))
-   - Stages the signed feed and uploads release assets (one `.ipk` per opkg line, `.apk` for 25.12 — filenames include the OpenWrt line, e.g. `luci-app-fwlive_0.1.34_23.05_all.ipk`)
-   - Verifies the published release package names and SHA-256 digests against the staged packages before deploying the feed to **`lucas-albers-lz4/fwlive-packages`** (GitHub Pages)
-   - Runs the `smoke-from-feed` QEMU installation from the live feed. The default cell is **25.12** for releases with the optional runtime and **24.10** for older tags. A manual dispatch can select a cell with `smoke_version`.
+Do not create or publish a GitHub Release before the workflow runs.
+CI creates the release with the packages attached.
 
-   On a same-tag rerun, existing published packages must match exactly before
-   the feed can deploy. If Pages deployment fails after GitHub Release publication,
-   the release can be available while the feed still serves the previous version.
-   Rerunning the same tag can deploy the feed once the package check passes.
+**Automatic publication**
 
-   GitHub **immutable releases** cannot receive assets after publish. If you already published an empty release, delete it on GitHub (keep the tag) and re-run the workflow from Actions → **Run workflow**, entering the tag name.
+The tag push starts [`publish-packages.yml`](../.github/workflows/publish-packages.yml).
+The workflow builds packages for **23.05**, **24.10**, and **25.12**.
+If the recipe selects the optional runtime, CI builds it for x86-64 and ARM64 on 25.12.
 
-Make sure that the GitHub Actions secrets are configured — see [binary-feed.md](binary-feed.md).
+CI checks reproducibility with [`verify-reproducible-build.sh`](../scripts/verify-reproducible-build.sh) and prepares the signed feed.
+It uploads the release assets, including an app IPK for each opkg series and APKs for 25.12.
+The IPK filenames identify the OpenWrt series (for example, `luci-app-fwlive_0.1.34_23.05_all.ipk`).
+
+CI compares the published filenames and SHA-256 digests with the staged packages.
+If the packages match, CI deploys the feed to **`lucas-albers-lz4/fwlive-packages`** on GitHub Pages.
+
+The `smoke-from-feed` job tests installation from the live feed in QEMU.
+The default is **25.12** for releases with the optional runtime and **24.10** for older tags.
+For a manual run, you can select a different version with `smoke_version`.
+
+**Recovery**
+
+If deployment fails after publication, GitHub Releases can show the new packages while Pages still serves the previous version.
+Run the workflow again with the same tag.
+The published packages must match the staged packages exactly before CI can deploy the feed.
+
+GitHub does not accept new assets for a published immutable release.
+If you published an empty release, keep the tag.
+
+1. Delete only the empty release on GitHub.
+2. In **Actions → Run workflow**, enter the same tag name.
+3. Start the workflow.
 
 ## Manual build (local / fallback)
 
-The app is architecture-independent. Build the two 25.12 target cells to reproduce the full feed and both architecture-specific runtime APKs.
+The app is architecture-independent.
+To reproduce the full feed, build both 25.12 targets.
+Each target supplies a separate runtime APK.
 
 ```sh
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
@@ -122,7 +149,7 @@ export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 ./scripts/verify-reproducible-build.sh --target armsr-armv8 --version 25.12
 ```
 
-Artifacts:
+The build produces these files.
 
 ```text
 out/x86_64/23.05.5/fwlive/luci-app-fwlive_*_all.ipk
@@ -132,41 +159,38 @@ out/x86_64/25.12.5/fwlive/fwlive-poll-runtime-*.apk
 out/aarch64_generic/25.12.5/fwlive/fwlive-poll-runtime-*.apk
 ```
 
-GitHub Release attachments are renamed with the OpenWrt line suffix (e.g. `_23.05_all.ipk`) so multiple `_all.ipk` builds do not collide on upload.
+The workflow adds the OpenWrt series to the filenames of GitHub Release attachments (for example, `_23.05_all.ipk`).
+This gives each `_all.ipk` a different name.
 
-Make sure that the filenames match `PKG_VERSION` in the Makefile.
+Check each filename against `PKG_VERSION` in the applicable Makefile.
 
 ## Release notes template
 
-The publish workflow generates the GitHub Release **body from the matching
-`## [vX.Y.Z]` section of CHANGELOG.md** (`feed_publish_release_notes_file`) —
-not from GitHub's `--generate-notes`, which enumerates only merged PRs in the
-tag range and ships a near-empty body when the range holds direct commits
-(v0.1.40 shipped with just the compare link). Consequences for the cut:
+The workflow uses `feed_publish_release_notes_file` to copy the matching `## [vX.Y.Z]` section of `CHANGELOG.md` into the GitHub Release.
+It adds the feed installation instructions and the comparison link to the previous tag.
 
-- **The CHANGELOG fold for the version is required before tagging** — if the
-  section is missing, the workflow falls back to `--generate-notes` with a
-  warning, which is exactly the empty-body behavior we removed.
-- Keep each folded section readable standalone on the release page: it is
-  copied verbatim; the workflow appends the feed-install footer and the
-  previous-tag compare link.
-- Describe behavior as it existed at the tagged release; record later changes
-  in the release where they landed. For example, v0.1.47 shipped the GNU
-  timeout-helper contract, while v0.1.48 removed that dependency and wrapper
-  (#1053 / PR #1054). Keep both version histories accurate.
+If the section is absent, the workflow issues a warning and uses GitHub’s `--generate-notes` option.
+This option lists only merged PRs in the tag range.
+For a release with only direct commits, the notes can contain only the comparison link, as in v0.1.40.
 
-Include in each release (CHANGELOG section content):
+Complete the changelog section before you create the tag.
+Write the section so that readers can understand it on the release page.
+Describe the behavior at that release.
+Record later changes in the release that introduced them.
+For example, v0.1.47 required the GNU timeout helper.
+Version v0.1.48 removed the dependency and wrapper (#1053 / PR #1054).
 
-- Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
-- Feed install: [binary-feed.md](binary-feed.md)
-- Menu: **Status → Firewall Live View**
-- Requires firewall rules with **`log`** — [enabling firewall logs](user/enabling-firewall-logs.md)
-- Manual install: [installation.md](user/installation.md)
+Include these details in each release section.
+
+- Supported OpenWrt versions (**23.05** and **24.10** for opkg, **25.12** for apk)
+- [Installation from the feed](binary-feed.md)
+- Menu location (**Status → Firewall Live View**)
+- [Firewall rules with **`log`**](user/enabling-firewall-logs.md)
+- [Manual installation](user/installation.md)
 
 ## After publish
 
-- Make sure that the README [Install](../README.md#install) links work.
-- Feed URL reachability: CI already runs `./scripts/wait-feed-pages.sh` in
-  `smoke-from-feed`. Run it locally only for a `workflow_dispatch` with
-  `feed_smoke=false`, or when debugging Pages outside CI.
-- Optional: announce on OpenWrt forums / third-party feed indexes.
+- Check the [Install links in the README](../README.md#install).
+- CI runs `./scripts/wait-feed-pages.sh` in `smoke-from-feed` to check the feed URL.
+  Run it locally only for a `workflow_dispatch` with `feed_smoke=false` or to investigate Pages outside CI.
+- Optionally, announce the release on OpenWrt forums or third-party feed indexes.

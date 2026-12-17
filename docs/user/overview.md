@@ -1,29 +1,34 @@
 # What is Firewall Live View?
 
-**Firewall Live View** is a LuCI page for OpenWrt that shows **live firewall log events** in a filterable table, shown newest-first — similar in spirit to OPNsense’s Live View. On **23.05+** images it targets **nftables / firewall4**. Log lines tagged `iptables` still classify. OpenWrt **21.02** / **22.03** are unsupported.
+**Firewall Live View** is a LuCI page for OpenWrt.
+It shows firewall log events in a table with the newest event first.
+You can filter the table while it receives events.
+OPNsense Live View was the design reference.
+
+The app uses firewall4 (fw4) and nftables on supported OpenWrt releases from 23.05.
+It also recognizes log lines with the `iptables` tag.
+The project does not support OpenWrt **21.02** or **22.03**.
 
 ## The problem it solves
 
-On OpenWrt, firewall hits are written to the system log (`logread`). That stream mixes dnsmasq, procd, kernel noise, and firewall lines. Troubleshooting “why was this packet dropped?” usually means:
+The OpenWrt system log contains messages from the firewall, the kernel, `dnsmasq`, and `procd`.
+In an SSH session, you can use `logread | grep …` to find packets that the firewall dropped.
+Older messages can scroll out of view. After each change to the filter, you must repeat the search.
 
-- SSH in and run `logread | grep …`
-- Lose context when the terminal scrolls
-- Repeat the same grep with different filters
+Firewall Live View keeps firewall messages in one table.
 
-Firewall Live View gives operators a **dedicated, always-on table** that:
-
-- Refreshes on **adaptive cadence** (fast path ~1s; see [Architecture](../developer/architecture.md#design-choices) for 1/2/5s polling)
-- Shows **only firewall-shaped lines**
-- Highlights **pass** vs **drop** (and related actions)
-- Supports **field filters**, quick search, and **click-to-filter**
-- Resolves **rule names** where fw4/nft metadata allows
-- Keeps filter state in the **URL hash** so you can bookmark or share a view
+- The page polls at [intervals of 1, 2, or 5 seconds](../developer/architecture.md#design-choices).
+- Colors identify **pass**, **drop**, and other actions.
+- You can search all fields, set individual filters, or click a value to filter by it.
+- The **Rule** column shows rule names when fw4 or nftables supplies sufficient information.
+- The URL fragment stores the filters so that you can bookmark or share a view.
 
 ## What it is not
 
-- Not a packet capture tool (use `tcpdump` for full payloads)
-- Not a replacement for `nft list ruleset` — it shows **what already logged**
-- Not tied to one router model — the package is architecture-independent (`_all` / LuCI JS)
+The table shows only events in the log.
+For full packet data, use `tcpdump`. For the active firewall rules, use `nft list ruleset`.
+
+The LuCI app package (`_all`) works on all router architectures for each supported OpenWrt series.
 
 ## How data flows
 
@@ -36,22 +41,27 @@ flowchart LR
   E --> F[Parse, filter, render table]
 ```
 
-`fwlive poll` wraps filtered `log.read` — only firewall-shaped lines are sent to the browser.
+The `fwlive poll` method filters the results of `log.read`.
+It sends only messages that match firewall log patterns to the browser.
 
-Live View shows **whatever OpenWrt is logging**. Stock configurations log almost nothing — use **Enable logging** once for WAN drops/rejects (same as **Network → Firewall**). See [Enabling firewall logs](enabling-firewall-logs.md) and [Using the UI → First visit](using-the-ui.md#first-visit).
+The default OpenWrt configuration logs very little traffic.
+To see packets that the WAN zone drops or rejects, click **Enable logging**.
+This changes the same setting as **Network → Firewall**.
+See [Enabling firewall logs](enabling-firewall-logs.md) and [First visit](using-the-ui.md#first-visit).
 
 ## When to use it
 
-| Scenario | Useful? |
-|----------|---------|
-| Debug a new port-forward or WAN rule | Yes — watch pass/drop in real time |
-| Guest/Wi‑Fi isolation | Yes — filter by interface and source |
-| Audit intermittent drops | Yes — pause the table, adjust filters, resume |
-| Long-term archival / compliance | No — use remote syslog or dedicated logging |
+| Task | Procedure |
+|------|-----------|
+| Test a new port forward or WAN rule | Look for **pass** or **drop** in the **Action** column. |
+| Test guest or Wi-Fi isolation | Filter by interface and source. |
+| Investigate intermittent drops | Click **Pause**. Adjust the filters. Click **Resume**. |
+| Keep logs for long-term storage or compliance | Use remote syslog or a dedicated logging system. |
 
 ## Next steps
 
-1. Check [Requirements](requirements.md)
-2. [Install](installation.md) the package
-3. [Enable logging](enabling-firewall-logs.md#option-a--luci-button-recommended) on **Status → Firewall Live View** (or use the shell quick start)
-4. Open **Status → Firewall Live View** and read [Using the UI](using-the-ui.md)
+1. Read the [requirements](requirements.md).
+2. [Install the package](installation.md).
+3. Open **Status → Firewall Live View**.
+4. [Enable logging](enabling-firewall-logs.md#option-a--luci-button-recommended) in LuCI or use the shell procedure.
+5. Read [Using the UI](using-the-ui.md).

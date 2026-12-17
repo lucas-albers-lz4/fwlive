@@ -1,24 +1,29 @@
 # SDK build matrix (OpenWrt versions × targets)
 
-Cross-build **`luci-app-fwlive`** for multiple OpenWrt releases and CPU targets from a **Linux x86_64** host using official **[`ghcr.io/openwrt/sdk`](https://github.com/openwrt/docker)** images.
+Use the official **[`ghcr.io/openwrt/sdk`](https://github.com/openwrt/docker)** images on a **Linux x86_64** host.
+The images let you cross-compile **`luci-app-fwlive`** for multiple OpenWrt releases and CPU targets.
 
 ## Matrix
 
-| OpenWrt version | Image tag suffix | Artifact | Notes |
-|-----------------|------------------|----------|--------|
-| **snapshot** (latest) | *(none)* | `luci-app-fwlive-*.apk` | Internal SDK/matrix option only — not published to the feed |
-| **25.12** | `-25.12.5` | App and matching runtime APKs | Signed feed SDK pin |
-| **24.10** | `-24.10.8` | `luci-app-fwlive_*_all.ipk` | Pinned to current 24.10 point release |
-| **23.05** | `-23.05.5` | `luci-app-fwlive_*_all.ipk` | Pinned to current 23.05 point release |
+| OpenWrt version | Image tag suffix | Artifact | Use |
+|-----------------|------------------|----------|-----|
+| **snapshot** (latest) | *(none)* | `luci-app-fwlive-*.apk` | Internal SDK builds only |
+| **25.12** | `-25.12.5` | App and matching runtime APKs | Signed feed |
+| **24.10** | `-24.10.8` | `luci-app-fwlive_*_all.ipk` | Signed feed |
+| **23.05** | `-23.05.5` | `luci-app-fwlive_*_all.ipk` | Signed feed |
 
-| Target | SDK image prefix | Package arch dir |
-|--------|------------------|------------------|
+| Target | SDK image prefix | Package architecture directory |
+|--------|------------------|--------------------------------|
 | **armsr-armv8** | `ghcr.io/openwrt/sdk:armsr-armv8` | `aarch64_generic` |
 | **x86-64** | `ghcr.io/openwrt/sdk:x86-64` | `x86_64` |
 
-**Eight listed cells** (4 versions × 2 targets). Three published lines are **23.05** / **24.10** / **25.12**; **snapshot** is an internal SDK option only. Legacy **21.02** / **22.03** lines are no longer in the active build/publish matrix; see [supported releases](supported-releases.md) for historical notes.
+The matrix has **eight cells**, one for each combination of four versions and two targets.
+The project publishes feeds for **23.05**, **24.10**, and **25.12**.
+It no longer builds or publishes packages for **21.02** or **22.03**.
+For historical information, see [supported releases](supported-releases.md).
 
-Each cell uses its **own Docker volume** (separate SDK tree + `.config`). First use runs `./setup.sh` inside the container to download the matching SDK archive.
+Each cell has a separate Docker volume with its own SDK tree and `.config`.
+On first use, the container runs `./setup.sh` to download the applicable SDK archive.
 
 ## Quick start
 
@@ -38,7 +43,9 @@ OWRT_MAKE_JOBS=16 ./scripts/docker-sdk.sh make --target x86-64
 ./scripts/docker-sdk.sh make -j 4
 ```
 
-Artifacts land under `out/<package-arch>/<version>/fwlive/`. **23.05** / **24.10** emit `*_all.ipk`; **25.12** / **snapshot** emit `.apk`:
+The build script copies packages to `out/<package-arch>/<version>/fwlive/`.
+OpenWrt **23.05** and **24.10** use `*_all.ipk` files.
+OpenWrt **25.12** and **snapshot** use `.apk` files.
 
 ```text
 out/aarch64_generic/snapshot/fwlive/luci-app-fwlive-*.apk
@@ -48,7 +55,10 @@ out/aarch64_generic/24.10.8/fwlive/luci-app-fwlive_*_all.ipk
 out/x86_64/23.05.5/fwlive/luci-app-fwlive_*_all.ipk
 ```
 
-Local SDK output gets its architecture from the parent directory. Feed staging adds the architecture suffix to each runtime APK so both can share one index. Use the versioned directories shown above.
+For local SDK builds, use the version directories above.
+The parent directory identifies the package architecture.
+The feed script adds the architecture to each runtime APK filename.
+This lets both runtime APKs use one index.
 
 ## Build everything
 
@@ -61,15 +71,19 @@ Local SDK output gets its architecture from the parent directory. Feed staging a
 ./scripts/docker-sdk.sh build-all --version 23.05
 ```
 
-Expect **long runtime** on first `build-all` (SDK downloads + feed setups per cell). The **x86-64** cells (especially **snapshot**) may compile a large slice of the **`base`** feed on first `make` (kernel modules, nftables stack); subsequent builds are incremental.
+The first `build-all` takes longer because it downloads the SDK and prepares the feeds for each cell.
+The first `make` for **x86-64** can compile much of the **`base`** feed, especially for **snapshot**.
+This includes kernel modules and the nftables stack. Later builds are incremental.
 
-Pinned point releases: **25.12 → 25.12.5**, **24.10 → 24.10.8**, **23.05 → 23.05.5**. Line aliases (`--version 24.10`) resolve to the pin; an explicit off-pin patch is rejected.
+The driver uses the patch versions in the matrix.
+For example, `--version 24.10` selects **24.10.8**.
+The driver rejects other patch versions in that series.
 
-QEMU smoke per version: [`validation-matrix.md`](validation-matrix.md).
+For QEMU tests by version, see the [validation matrix](validation-matrix.md).
 
 ## Legacy wrappers
 
-These still work and default to **armsr-armv8 + snapshot**:
+These scripts use **armsr-armv8** and **snapshot** by default.
 
 ```sh
 ./scripts/docker-sdk-official-setup-feeds.sh
@@ -77,7 +91,7 @@ These still work and default to **armsr-armv8 + snapshot**:
 ./scripts/docker-sdk-official-copy-out.sh
 ```
 
-Pass matrix options through them:
+To change the target or version, specify the matrix options.
 
 ```sh
 ./scripts/docker-sdk-official-make.sh --target x86-64 --version 24.10
@@ -85,7 +99,9 @@ Pass matrix options through them:
 
 ## Deploy hints
 
-`scripts/agent-build-and-deploy.sh` is **ipk-only** (`opkg`, OpenWrt **23.05** / **24.10**). For **25.12** / **snapshot** `.apk`, use `qemu-install-fwlive.sh` or `docker-rootfs-x86-install-fwlive.sh`.
+For **23.05** or **24.10** IPKs (`opkg`), use `scripts/agent-build-and-deploy.sh`.
+This script accepts IPKs only.
+For **25.12** or **snapshot** APKs, use `qemu-install-fwlive.sh` or `docker-rootfs-x86-install-fwlive.sh`.
 
 | Runtime | Package path |
 |---------|----------------|
@@ -107,16 +123,20 @@ Pass matrix options through them:
 |----------|---------|---------|
 | `OWRT_SDK_TARGET` | `armsr-armv8` | Default target for `docker-sdk.sh` |
 | `OWRT_SDK_VERSION` | `snapshot` | Default version |
-| `FWLIVE_MOUNT` | `.` | Repo mount inside SDK container |
+| `FWLIVE_MOUNT` | `.` | Repository mount in the SDK container |
 
-Docker Compose service **`sdk`** reads `OWRT_SDK_IMAGE` and `OWRT_SDK_VOLUME` (set automatically by `scripts/lib/sdk-matrix.sh`). Service **`sdk-official`** remains a fixed alias for the original default volume.
+The `scripts/lib/sdk-matrix.sh` script sets `OWRT_SDK_IMAGE` and `OWRT_SDK_VOLUME` for the **`sdk`** service in Docker Compose.
+The **`sdk-official`** service always uses the original default volume.
 
 ## Feeds note
 
-Setup enables the **`base`** feed and installs **`liblua`**, **`libucode`**, and related packages before **`luci-base`**. The official SDK image is minimal; without this step **`lucihttp`** fails with missing `lua.h` / `ucode/module.h`. See [`minimal-build-sdk.md`](minimal-build-sdk.md).
+The setup script enables the **`base`** feed.
+It installs **`liblua`**, **`libucode`**, and related packages before **`luci-base`**.
+Without these packages, the build for **`lucihttp`** fails because the official SDK image lacks `lua.h` and `ucode/module.h`.
+See the [SDK instructions](minimal-build-sdk.md).
 
 ## Related docs
 
-- [Development environment](developer/environment.md) — host setup, Docker SDK, QEMU
-- [`minimal-build-sdk.md`](minimal-build-sdk.md) — native SDK / fallback image
-- [`openwrt-rootfs-x86-docker.md`](openwrt-rootfs-x86-docker.md) — x86 LuCI smoke test
+- [Development environment](developer/environment.md) for host setup, Docker SDK, and QEMU
+- [Minimal build](minimal-build-sdk.md) for the native SDK and alternative image
+- [OpenWrt in Docker](openwrt-rootfs-x86-docker.md) for the x86 LuCI smoke test

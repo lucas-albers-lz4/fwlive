@@ -1,19 +1,21 @@
 # Installation
 
-Most users install from the **[binary feed](#1-binary-feed-recommended)**. It needs no manual download. When the feed does not work for you, use the other methods.
+Use the **[binary feed](#1-binary-feed-recommended)** for automatic downloads and signature checks.
+For a manual installation or a build from source, see **Other installation methods** below.
 
 ## 1. Binary feed (recommended)
 
-Install directly from the signed GitHub Pages feed — no manual download.
+The package manager installs the app from the signed feed on GitHub Pages.
 
 | OpenWrt | Package manager | Feed path |
 |---------|-----------------|-----------|
-| **23.05** / **24.10** | `opkg` | `…/23.05` or `…/24.10` |
+| **23.05** or **24.10** | `opkg` | `…/23.05` or `…/24.10` |
 | **25.12.x** | `apk` | `…/25.12/all` |
 
-OpenWrt **21.02** / **22.03** are unsupported: those feed directories are no longer published.
+The project no longer supports OpenWrt **21.02** or **22.03**. The feed has no directories for these releases.
 
-Run this on the router. It reads `/etc/openwrt_release` and installs from the matching **23.05** / **24.10** (`opkg`) or **25.12** (`apk`) feed:
+Run these commands on the router.
+The script reads `/etc/openwrt_release` to select the feed for your OpenWrt release.
 
 ```sh
 BASE='https://lucas-albers-lz4.github.io/fwlive-packages'
@@ -44,87 +46,113 @@ case "$feed" in
 esac
 ```
 
-On OpenWrt 25.12, this installs the matching `fwlive-poll-runtime` automatically when the feed has it for your package architecture (`x86_64` or `aarch64_generic`). The runtime pulls in `ucode-mod-resolv` from the OpenWrt base feed. With the matching runtime, all six RPCs default to ucode. [Feed layout and signing keys](../binary-feed.md#openwrt-2512-runtime)
+On OpenWrt 25.12, `apk` also installs `fwlive-poll-runtime` if the feed has a package for your architecture (`x86_64` or `aarch64_generic`).
+The runtime uses `ucode-mod-resolv` from the OpenWrt base feed.
+With the correct runtime, all six RPC methods use ucode by default.
+See [Feed layout and signing keys](../binary-feed.md#openwrt-2512-runtime).
 
 <details>
-<summary>Other install methods</summary>
-
-Use these methods when the binary feed does not work for you. Most users do not need them.
+<summary>Other installation methods</summary>
 
 ## 2. GitHub Release (manual download)
 
-Download the prebuilt package from **[GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases)** for your OpenWrt version.
+The `luci-app-fwlive` package contains the LuCI page and all six RPC methods.
+For each supported OpenWrt series, the same app package works on all router architectures.
 
-`luci-app-fwlive` supplies the view and all six RPC methods. Releases may also publish individual language packages.
-
-| OpenWrt | Artifact | Package manager |
-|---------|----------|-----------------|
-| **23.05** / **24.10** | `luci-app-fwlive_*_all.ipk` | `opkg` |
+| OpenWrt | App package | Package manager |
+|---------|-------------|-----------------|
+| **23.05** or **24.10** | `luci-app-fwlive_*_all.ipk` | `opkg` |
 | **25.12.x** | `luci-app-fwlive-*.apk` | `apk` |
 
-GitHub Release `.ipk` names include the OpenWrt line (`_23.05` or `_24.10`) so both files can attach to one release. Download the file that matches your OpenWrt version.
+A single release can contain two `.ipk` files for the app.
+The file name includes `_23.05` or `_24.10` to identify the OpenWrt series.
 
-Choose the architecture-independent app for your OpenWrt series. If you want the 25.12 companion runtime, run `apk --print-arch` on the router and choose the runtime APK with that suffix, such as `aarch64_generic`.
+1. Download the app package for your OpenWrt series from **[GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases)**.
+2. In the applicable example below, replace `192.168.1.1` with the address of your router.
+   For the optional 25.12 runtime, read the instructions for both APKs before installation.
+3. Use the `scp` command to copy the package to the router.
+4. Use the `ssh` command to install the package.
 
-Copy to the router and install:
-
-**OpenWrt 23.05 / 24.10** (`opkg`):
+**OpenWrt 23.05 or 24.10 (`opkg`)**
 
 ```sh
 scp luci-app-fwlive_*.ipk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 opkg install /tmp/luci-app-fwlive_*.ipk
 ```
 
-**OpenWrt 25.12.x** (`apk`):
+**OpenWrt 25.12.x (`apk`)**
 
 ```sh
 scp luci-app-fwlive-*.apk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 apk add --allow-untrusted /tmp/luci-app-fwlive-*.apk
 ```
 
-Installing the app APK alone uses shell for Poll, Rules, and reverse DNS. Logging Status and supported WAN logging changes use ucode. To enable the full native path manually, download both the app APK and the `fwlive-poll-runtime-*.apk` ending in your APK architecture from the same release, then pass both files to the same `apk add --allow-untrusted` command. Keep the matching OpenWrt base repositories enabled for the runtime dependencies. The signed feed above handles package pairing and signature verification.
+With only the app APK, Poll, Rules, and reverse DNS use the shell.
+Logging Status and supported changes to WAN logging use ucode.
+
+To use ucode for all six methods on OpenWrt 25.12, install both APKs together.
+
+1. Run `apk --print-arch` on the router.
+2. From the same release as the app, download the `fwlive-poll-runtime-*.apk` file with that architecture suffix (for example, `aarch64_generic`).
+3. Copy the runtime APK to the router.
+4. Keep the OpenWrt base repositories for your release active for the runtime dependencies.
+5. Include both APK files in the same `apk add --allow-untrusted` command.
+
+On `x86_64` and `aarch64_generic`, `apk` selects both packages from the signed feed.
+On other 25.12 architectures, the feed supplies only the app.
+`apk` verifies the index signature and checks package integrity against the index.
 
 ### Optional locale packages
 
-On releases that publish locale assets, GitHub Releases also attach:
+Some releases include separate language packages.
 
 | LuCI language | Package |
 |---------------|---------|
 | German | `luci-i18n-fwlive-de` |
 | Russian | `luci-i18n-fwlive-ru` |
-| Simplified Chinese | `luci-i18n-fwlive-zh-cn` (`po/zh_Hans` maps to package language `zh-cn`) |
+| Simplified Chinese | `luci-i18n-fwlive-zh-cn` (`po/zh_Hans` corresponds to `zh-cn`) |
 
-Install only the package that matches the LuCI language you use, with the same OpenWrt line as the app (`.ipk` with `_23.05` or `_24.10`, or `.apk` for 25.12). Example for German:
+1. Select only the package for your LuCI language.
+2. Make sure that the package matches the OpenWrt series of the app.
+   Use `.ipk` with `_23.05` or `_24.10`, or `.apk` for 25.12.
+3. For Russian or Simplified Chinese, replace `de` with `ru` or `zh-cn` in the German example.
+4. Copy the package to the router with `scp`.
+5. Install the package with `ssh`.
 
-**OpenWrt 23.05 / 24.10** (`opkg`):
+**OpenWrt 23.05 or 24.10 (`opkg`)**
 
 ```sh
 scp luci-i18n-fwlive-de_*_all.ipk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 opkg install /tmp/luci-i18n-fwlive-de_*_all.ipk
 ```
 
-**OpenWrt 25.12.x** (`apk`):
+**OpenWrt 25.12.x (`apk`)**
 
 ```sh
 scp luci-i18n-fwlive-de-*.apk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 apk add --allow-untrusted /tmp/luci-i18n-fwlive-de-*.apk
 ```
 
-Replace `de` with `ru` or `zh-cn` for the other languages. Feed names for the same packages: [Binary feed](../binary-feed.md).
+For the package names in the feed, see [Binary feed](../binary-feed.md).
 
-Refresh LuCI in the browser. The menu appears under **Status → Firewall Live View**.
+Refresh LuCI in the browser. The menu shows **Status → Firewall Live View**.
 
 ## 3. Feed via src-link (builders)
 
-Use when you compile firmware or run the official OpenWrt SDK and want `luci-app-fwlive` in your tree.
+Use this procedure to add `luci-app-fwlive` to your OpenWrt source tree or the official OpenWrt SDK.
 
-1. Clone this repository on your build machine:
+1. Clone this repository on your build computer.
 
    ```sh
    git clone https://github.com/lucas-albers-lz4/fwlive.git
    ```
 
-2. Register the feed with an **absolute path** to `openwrt-feed/`:
+2. Go to the root directory of the OpenWrt source tree or SDK.
+3. In the commands below, replace `/absolute/path/to/fwlive/openwrt-feed` with the absolute path to your `openwrt-feed/` directory.
+   See the [`feeds.conf.example`](../../feeds.conf.example) template.
+4. Use `src-link` to register the feed.
+   Do not use `src-git` with the root of the `fwlive` repository.
+   OpenWrt expects packages in the root of the feed. This repository keeps them in `openwrt-feed/`.
 
    ```sh
    test -f feeds.conf || cp feeds.conf.default feeds.conf
@@ -133,21 +161,20 @@ Use when you compile firmware or run the official OpenWrt SDK and want `luci-app
    ./scripts/feeds install luci-base luci-app-fwlive
    ```
 
-   Template: [`feeds.conf.example`](../../feeds.conf.example)
-
-   **Note:** Do **not** use `src-git` pointing at the main `fwlive` repo. OpenWrt expects packages at the feed checkout root; this monorepo keeps the feed under `openwrt-feed/`. Use `src-link` after clone.
-
-3. Enable in `menuconfig`: **LuCI → Applications → luci-app-fwlive**
-
-4. Build:
+5. In `menuconfig`, select **LuCI → Applications → luci-app-fwlive**.
+6. Build the app package.
 
    ```sh
    make package/luci-app-fwlive/compile V=s
    ```
 
-   Install the generated app package from `bin/packages/`. For the
-   native 25.12 profile, also register and select `fwlive-poll-runtime` in
-   menuconfig for the same target and build it with the app.
+7. For the app alone, install the package from `bin/packages/`.
+
+For the native runtime on 25.12, use these additional steps before installation.
+
+1. Use `./scripts/feeds install` to register `fwlive-poll-runtime`.
+2. In `menuconfig`, select `fwlive-poll-runtime` for the same target as the app.
+3. Build both packages with the last command.
 
    ```sh
    ./scripts/feeds install fwlive-poll-runtime
@@ -155,11 +182,11 @@ Use when you compile firmware or run the official OpenWrt SDK and want `luci-app
    make package/luci-app-fwlive/compile package/fwlive-poll-runtime/compile V=s
    ```
 
-   Install both resulting APKs together to activate the native profile.
+4. Install both APKs together.
 
 ## 4. Docker SDK (developers / lab)
 
-On **Linux x86_64**:
+On **Linux x86_64**, run the command for your target.
 
 ```sh
 ./scripts/docker-sdk.sh build --target armsr-armv8 --version 24.10
@@ -167,106 +194,139 @@ On **Linux x86_64**:
 ./scripts/docker-sdk.sh build --target x86-64 --version 24.10
 ```
 
-Packages land under `out/<arch>/<version-label>/fwlive/` (e.g.
-`out/aarch64_generic/24.10.8/fwlive/` or `out/aarch64_generic/snapshot/fwlive/`;
-`--version 24.10` resolves to `24.10.8` via `sdk_matrix_version_label`).
-Deploy with `scp` + `opkg`/`apk` as in [section 2](#2-github-release-manual-download).
+The SDK writes packages to `out/<arch>/<version-label>/fwlive/`.
+For example, `sdk_matrix_version_label` selects `24.10.8` for `--version 24.10`.
+For `aarch64_generic`, the SDK then uses `out/aarch64_generic/24.10.8/fwlive/`.
+For a snapshot of the same target, it uses `out/aarch64_generic/snapshot/fwlive/`.
 
-For a full QEMU lab loop (build → boot → install), see [Developer: QEMU lab](../developer/qemu-lab.md).
+Use the `scp` and `opkg` or `apk` commands in [section 2](#2-github-release-manual-download).
+For build, boot, and installation instructions, see [QEMU lab](../developer/qemu-lab.md).
 
 </details>
 
 ## After install
 
-1. Make sure that the menu shows: **Status → Firewall Live View**
-2. **[Enable logging — quick start](enabling-firewall-logs.md#quick-start-after-install)** — the table is empty on stock configurations until you turn logging on. Run the WAN zone one-liner there to see real drop/reject traffic, or the ping test for a quick firewall row.
-3. Read [Using the UI](using-the-ui.md)
+The default OpenWrt configuration usually gives you an empty table.
+
+1. Open **Status → Firewall Live View** in LuCI.
+2. Follow the [quick start for firewall logging](enabling-firewall-logs.md#quick-start-after-install).
+   WAN zone logging shows packets that the firewall drops or rejects. The ping test supplies a test event.
+3. Read [Using the UI](using-the-ui.md).
 
 ## Upgrading
 
-Re-install the new version over the existing one. No LuCI configuration migration is needed.
+Install the new version over the current version. You can keep your LuCI configuration.
+If you used **Enable logging**, the WAN zone keeps its `log` setting across upgrades.
+You can disable logging in LuCI. If you remove the package, fwlive tries to restore the saved setting.
+For the conditions that can prevent restoration, see [Uninstall](#uninstall).
 
-If you used **Enable logging**, WAN zone `log` stays on across upgrades until you turn it off or uninstall the package (see below).
+**OpenWrt 23.05 or 24.10 (`opkg`)**
 
-**opkg (23.05 / 24.10):**
 ```sh
 opkg update && opkg install luci-app-fwlive
 ```
 
-**apk (25.12.x):**
+**OpenWrt 25.12.x (`apk`)**
+
 ```sh
 apk update && apk upgrade luci-app-fwlive
 ```
 
-If you installed from a **GitHub Release `.apk` file**, that install pins the
-package identity in `world`. When `apk upgrade luci-app-fwlive` does not move you
-to the feed version, reset versioned pins with:
+If you installed an APK from GitHub Releases, `apk` pins the package identity in `world`.
+This pin can prevent `apk upgrade luci-app-fwlive` from selecting the feed version.
+
+**Warning** — Use `apk upgrade --available` only if you must remove a version pin.
+The command resets **all installed packages** to versions from your configured repositories.
+It can replace packages or install earlier versions throughout the system.
 
 ```sh
 apk update && apk upgrade --available
 ```
 
-**Warning:** `apk upgrade --available` resets **all** installed packages to the
-versions available from your configured repositories. It can replace or downgrade
-packages system-wide — not only `luci-app-fwlive`. Use it when you need to clear
-a release-file pin, not as a routine single-package upgrade.
-
-After upgrade, refresh the LuCI page in your browser (may need a cache-busting hard refresh: Ctrl+Shift+R / Cmd+Shift+R).
+After the upgrade, refresh the LuCI page.
+If the browser still shows the old version, press Ctrl+Shift+R or Cmd+Shift+R.
 
 ## Uninstall
+
+**Before you remove the package**, look for a saved WAN logging setting (the baseline).
+If you replaced the WAN zone, an old baseline can change logging on the replacement zone.
+
+**What fwlive saves**
+
+**Enable logging** changes the WAN zone in `/etc/config/firewall`, as in **Network → Firewall**.
+When you remove the package, fwlive tries to restore the baseline for the original zone.
+If you never used **Enable logging**, fwlive has no baseline and leaves the firewall configuration unchanged.
+If fwlive cannot save a baseline, it leaves the `log` option unchanged on removal.
+
+| State on the first use of **Enable logging** without a baseline | Baseline and result on removal |
+|---|---|
+| The filter-log bit (bit 0) is off. | fwlive saves the current `log` value for restoration. |
+| The bit is on with other bits, for example `log=3`. | fwlive clears only bit 0 in the saved value. For `log=3`, it saves and restores `2`. |
+| Only bit 0 is on (`log=1`). | fwlive records an unset value. On removal, it deletes the `log` option. |
+
+If logging was already on, fwlive calculates the baseline from the current mask.
+This value can differ from the original setting. You can enable logging again in **Network → Firewall**.
+The tests in `tests/fwlive-logging.test.sh` cover these cases.
+
+**Zone identity and replacement**
+
+The file `/etc/fwlive/wan-log-baseline-v2` contains the zone name and the network and device bindings.
+For a named zone, the file also contains the UCI section ID.
+An anonymous replacement zone with the same name and bindings can match the saved identity.
+A named replacement zone must also have the same UCI section ID.
+
+1. Before you delete and recreate a WAN zone, examine the saved baseline.
+2. Move the file to a safe location for manual recovery.
+3. After you replace the zone, examine the logging settings in **Network → Firewall**.
+
+If you already replaced the zone, examine the baseline before you remove the package.
+If the baseline belongs to the previous zone, move the file to a safe location.
+After package removal, examine the logging settings of the replacement zone again.
+
+If fwlive detects a different zone before the write, it leaves UCI unchanged.
+If it detects the difference after the commit, it keeps the file for recovery.
+UCI can already contain the restored value.
+
+**When a saved file prevents a change**
+
+The WAN zone can differ from the zone in the saved file.
+If **Enable logging** must change UCI for that zone, LuCI shows `/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
+
+Older versions used `/etc/fwlive/wan-log-baseline` for a single `log` value.
+After a downgrade, the older package ignores the `-v2` file. You can use that file for manual recovery or with a later version.
+If you disable logging or remove the package, fwlive keeps the older file for manual recovery.
+
+The older file prevents automatic restoration, even if the `-v2` file also exists.
+It also prevents **Enable logging** from changing UCI. LuCI shows the path of the older file in this case.
+
+1. Examine the saved value and the zone that it belongs to.
+2. Move the file that LuCI identifies to a safe location for manual recovery.
+3. If logging is still necessary, click **Enable logging** again.
+
+**Package removal**
+
+Run only the command for your OpenWrt release.
 
 ```sh
 opkg remove luci-app-fwlive    # 23.05 / 24.10
 apk del luci-app-fwlive        # 25.12.x
 ```
 
-**Enable logging** changes the WAN firewall zone in `/etc/config/firewall` (same as **Network → Firewall**). On uninstall, the package tries to restore the saved baseline for the original WAN zone. On the first enable, when the filter-log bit was off, that baseline is the current `log` value. If you use **Enable logging** while logging is already enabled and no baseline exists, fwlive reconstructs a baseline by clearing only its filter-log bit from the then-current mask; this is not a historical pre-fwlive snapshot. If you never used **Enable logging**, there is no baseline file and uninstall does not change firewall UCI.
+**If fwlive cannot restore or verify the baseline**
 
-For the already-enabled/missing-baseline case, unrelated `log` bits are preserved: an existing `log=3` produces a baseline of `2` and uninstall restores `2`. If the only bit was the filter-log bit (`log=1`), the baseline records an unset value and uninstall removes the zone's `log` option; you may need to re-enable it under Network → Firewall. The behavior is covered in `tests/fwlive-logging.test.sh`. Baseline saving is best effort; if fwlive cannot save it, uninstall does not change the zone's `log` option.
+fwlive keeps the file and writes a `fwlive` notice to the system log if any of these conditions occur.
 
-A new baseline in `/etc/fwlive/wan-log-baseline-v2` records the zone name,
-configured network and device bindings, and the UCI section ID for a named
-zone. An identity mismatch detected before the write leaves UCI unchanged.
-A mismatch detected after commit keeps the marker for recovery, and UCI may
-already contain the restored log value.
+- The router has no WAN zone.
+- fwlive cannot get the logging lock before the change.
+- The firewall has pending changes.
+- fwlive cannot verify the UCI commit.
+- The firewall reload fails.
+- fwlive cannot get the lock again after the reload.
+- The value after the reload differs from the baseline.
 
-Before deleting and recreating a WAN zone, review its saved baseline and move
-the file to a safe location for manual recovery. A replacement anonymous zone
-can match the saved identity if its name, network and device bindings match.
-A replacement named zone must also reuse the saved UCI section ID. A matching
-stale baseline can make uninstall change the replacement zone's logging.
-Verify the new zone's logging settings under **Network → Firewall** after
-replacing it.
+If the reload fails after the UCI commit, the active firewall can still use its previous value.
+Even after a successful reload, fwlive must get the lock to verify the result.
 
-If you already replaced the zone, review any saved baseline before uninstall.
-If it belongs to the previous zone, move it to a safe location before
-uninstalling. Check the replacement zone's logging settings again after uninstall.
-
-If Enable would change logging and fwlive detects that the selected WAN zone
-does not match the saved identity, LuCI identifies
-`/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
-Review the saved zone and value and move the file to a safe location for manual
-recovery before retrying Enable. Keep the saved file if you may need to restore
-the previous zone's logging settings.
-
-Older versions used `/etc/fwlive/wan-log-baseline` for a single log value.
-An older package ignores the versioned marker after a downgrade, so it remains
-available for manual recovery or for a later version that can read it.
-Uninstall and Disable preserve legacy markers for manual recovery. A legacy
-marker blocks automatic restoration and an Enable that would change UCI, even
-when a versioned record also exists. LuCI identifies the legacy file when it
-blocks Enable. Review the saved value and the zone it belonged to, then move
-the file to a safe location for manual recovery before retrying Enable.
-
-The baseline file stays and a `fwlive` syslog notice is logged if restore cannot
-complete or be confirmed. This can happen when there is no WAN zone, the initial
-logging lock is unavailable, firewall changes are already pending, the UCI
-commit does not verify, the firewall reload fails, the lock cannot be
-reacquired after reload, or the value after reload does not match the baseline.
-
-A firewall reload can fail after fwlive commits the baseline to UCI, so the
-live firewall may keep using its previous value. If the lock cannot be
-reacquired after a successful reload or post-reload verification differs, the
-baseline file stays because fwlive cannot safely confirm completion. Check
-`logread` for `WAN log baseline restore` and turn logging off under **Network
-→ Firewall** (or edit the zone) if the bit is still set.
+1. In the output of `logread`, look for `WAN log baseline restore`.
+2. Examine the WAN zone in **Network → Firewall**.
+3. If the filter-log bit is still on, disable logging with the control or edit the zone.
