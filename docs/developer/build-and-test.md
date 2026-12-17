@@ -234,6 +234,34 @@ source receiver names. It does not resolve a libuci cursor at runtime or
 prove section identity, write ordering, rollback, or commit scope. Native
 host and installed-package tests cover those behaviors.
 
+### Poll, Resolver, and Logging Status source contracts
+
+- **Poll.** The three direct helper calls in `poll-owner.uc` use the
+  imported reply helpers and fixed guard path. The capture calls use the
+  source and filter stages with the expected deadlines, window, and
+  file-limit policy. The filter reads the source spool, and publish uses
+  the filter result. Fixtures vary the guard, arguments, spool, and
+  helper binding. The guarded compatibility collector in `guarded-reply.uc`
+  is covered by runtime tests.
+- **Resolver.** The request read uses the imported byte limit plus one.
+  The JSON parse uses the same local under conjunctive type, size, and NUL
+  checks. The inventory also checks the literal resolver load and the PTR
+  query with one retry, the unchanged `ptr` timeout parameter, and a
+  reverse-owner call. Fixtures cover a disjunction, reassignment, a shadowed
+  input, missing guards, and replaced or shadowed timeout parameters.
+- **Logging Status.** The two status modules contain the named UCI cursor
+  and the expected optional load and iteration of `firewall`. The worker's
+  load uses a cursor initializer with one `cursor()` branch and one `null`
+  branch. The inventory includes named dot and literal bracket calls for the
+  listed UCI operations, including `list_append`, `list_remove`, and `unload`.
+  Fixtures exercise cursor shadowing, a non-null fallback, other packages,
+  argument and receiver changes, and direct mutations.
+
+These contracts compare exact shipped multiplicities and classify fixtures
+by source line. Imported names and lexical relationships are checked at the
+reviewed sites. Installed and host tests cover shell and C dispatch, session
+grants, worker supervision, DNS behavior, and UCI transaction effects.
+
 ## Fresh .pot source scan
 
 `i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
