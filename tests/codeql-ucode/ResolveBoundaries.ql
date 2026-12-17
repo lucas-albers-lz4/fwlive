@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import codeql.files.FileSystem
+import codeql.ucode.DataFlow
 import codeql.ucode.ast.Variables
+import codeql.ucode.ast.internal.AstNodes
 import codeql.ucode.ast.internal.TreeSitter
 import codeql.ucode.m3.Models
 import RpcSourceShapes
@@ -82,6 +84,18 @@ private predicate guardedParse(NamedCall parse) {
   )
 }
 
+/** A modeled local path to argument zero. The imported body and callback are out of scope. */
+private predicate receivesParse(NamedCall call) {
+  exactArguments(call, 4) and
+  namedSourceImport(call.getFunction().(UCODE::Identifier), "./resolve.uc") and
+  exists(NamedCall parse, DataFlow::ExprNode source, DataFlow::ExprNode target |
+    guardedParse(parse) and
+    toTreeSitter(source.asExpr().getAstNode()) = parse and
+    toTreeSitter(target.asExpr().getAstNode()) = call.getArgument(0) and
+    DataFlow::localFlowStep+(source, target)
+  )
+}
+
 private predicate unchangedFormal(Variable variable, UCODE::FunctionDeclaration fn, int index) {
   variable.getAstNode() = TIdentifier(fn.getParameters().getChild(index).(UCODE::Identifier)) and
   not exists(VariableWriteAccess write | write.getVariable() = variable)
@@ -146,6 +160,9 @@ where
   (
     call.(NamedCall).getName() = "json" and
     (if guardedParse(call.(NamedCall)) then shape = "bounded-parse" else shape = "other-parse")
+    or
+    call.(NamedCall).getName() = "resolve" and
+    (if receivesParse(call.(NamedCall)) then shape = "parsed-request" else shape = "other-request")
     or
     call.(NamedCall).getName() = "require" and
     (if resolvLoad(call.(NamedCall)) then shape = "resolv-load" else shape = "other-load")
