@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Extractor fixtures only.
 import { stdin } from 'fs';
-import { REQUEST_BYTES } from './resolve.uc';
+import { REQUEST_BYTES, resolve } from './resolve.uc';
 
 let dns = require('resolv'); require('resolv');
 require('other');
@@ -90,3 +90,26 @@ function shadowedTimeout() {
 		}
 	}
 }
+// Only the first argument of the named import should receive the parse result.
+let raw = stdin.read(REQUEST_BYTES + 1);
+let request = null;
+if (type(raw) == 'string' && length(raw) <= REQUEST_BYTES && index(raw, chr(0)) < 0) {
+	try { request = json(raw); } catch (e) { request = null; }
+}
+resolve(request, !!dns, false, ptr); resolve(request, !!dns, false, ptr);
+const copy = request;
+resolve(copy, !!dns, false, ptr);
+resolve(null, request, false, ptr);
+resolve(request, !!dns, false);
+{
+	const request = null;
+	resolve(request, !!dns, false, ptr);
+}
+{
+	const resolve = other;
+	resolve(request, !!dns, false, ptr);
+}
+request = null;
+resolve(request, !!dns, false, ptr);
+const unchecked = json(raw);
+resolve(unchecked, !!dns, false, ptr);

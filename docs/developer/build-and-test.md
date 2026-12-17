@@ -311,10 +311,19 @@ Runtime tests cover the guarded compatibility collector in
 
 **Resolver.** The request read uses the imported byte limit plus one.
 The JSON parser must use the same local variable after all type, size
-and NUL checks pass. The query examines the literal resolver load, the PTR
+and NUL checks pass. The experimental CodeQL model finds a possible local
+path from the parsed value. The path ends at the first argument of the
+four-argument `resolve()` call imported from `./resolve.uc`.
+
+Fixtures cover a local copy, reassignment, shadowed names and an unguarded
+parse. They also change argument position or count. The model stops at
+the call. It cannot identify the value on every path or follow the
+function body or a runtime callback.
+
+The query also examines the literal resolver load, the PTR
 query with one retry, the unchanged `ptr` timeout parameter and a
-reverse-owner call. Fixtures include a disjunction, reassignment, a
-shadowed input, missing guards and replaced or shadowed timeout parameters.
+reverse-owner call. Other fixtures cover a disjunction, missing guards
+and replaced or shadowed timeout parameters.
 
 **Logging Status.** The two status modules use the named UCI cursor and
 the expected optional load and iteration of `firewall`. The cursor
