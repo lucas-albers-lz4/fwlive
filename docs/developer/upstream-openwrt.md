@@ -112,9 +112,11 @@ The fixture records the source commit in `LOCAL-ONLY`. Copy only
 disposable LuCI feed. The noarch app requires the target runtime through
 `LUCI_DEPENDS`. As in [LuCI's NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15),
 `LUCI_EXTRA_DEPENDS` adds a version floor. The cut derives it from the
-runtime recipe. The runtime owns the compiled guards, readers and resolver
-dependency. Build-time preparation applies the private modes even after a
-Git checkout and runs on SNAPSHOT without inspecting the release number.
+runtime recipe. The runtime owns the compiled guards and readers and
+requires `ucode-mod-resolv` for PTR. The package solver installs both
+required dependencies when the user requests the app. Build-time
+preparation applies the private modes after checkout and also runs on
+SNAPSHOT without inspecting the release number.
 The app owns the single executable RPC entry point, ACL and native WAN
 uninstall restore. The cut checks the feed's classifier fingerprint before
 rewriting the generator comment. Keeping that fingerprint in both packages

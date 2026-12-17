@@ -1,8 +1,13 @@
 # Architecture
 
-`luci-app-fwlive` is a **pure client-side LuCI JavaScript application**. No Lua CBI views. No custom log daemon.
+The LuCI view runs as client-side JavaScript. On the router, a single
+`fwlive` rpcd object serves reads and WAN logging changes.
 
 ## Data path
+
+This diagram shows the shell Poll route. See the
+[native routes](#openwrt-2512-rpc-implementations) for the 25.12 feed with
+the matching runtime.
 
 ```mermaid
 flowchart LR
@@ -33,8 +38,9 @@ mirror. At runtime, rpcd calls the shipped filter/classifier; it does not run th
 
 ## Poll request and adaptive Auto
 
-The two Auto loops use separate measurements: browser round-trip time chooses the next
-poll interval, while router processing time chooses the next poll's line cap.
+The two Auto loops use separate measurements. Browser round-trip time chooses
+the next poll interval, while router processing time chooses the next line cap.
+This sequence shows the shell implementation.
 
 ```mermaid
 sequenceDiagram
@@ -59,13 +65,60 @@ sequenceDiagram
 
 ## OpenWrt 25.12 RPC implementations
 
-The 25.12 feed installs an architecture-independent app and selects the
-matching optional runtime on `x86_64` and `aarch64_generic`. Poll, Rules,
-and PTR use ucode with the matching runtime. Logging Status and ordinary
-WAN logging changes use the app's ucode workers with either profile. The
-executable entry point and shared ACL serve all six methods. The C
-runtime supervises the bounded read workers. [Per-method dispatch and
-fallbacks](ucode-rpc-validation.md#shipped-routes)
+The 25.12 feed provides an architecture-independent app. The runtime's
+`install-if` selects it on `x86_64` and `aarch64_generic` when the matching
+app version is installed and the runtime build is available in the feed.
+The runtime requires `ucode-mod-resolv` for PTR. The diagram shows the native
+routes with the matching runtime and method capabilities.
+
+```mermaid
+flowchart TB
+  UI(["LuCI session"]) --> RPC["rpcd · fwlive<br/>Read and write ACLs"]
+  RPC --> ENTRY["C entry guard<br/>Checks rpcd parent"]
+
+  subgraph RUNTIME["Reads with worker guards"]
+    POLL["Poll gate<br/>Same-session log grant<br/>and Poll slot"]
+    OWNER["Ucode Poll owner<br/>Plans window and reply"]
+    STAGES["C guard stages<br/>Log read → ucode filter<br/>Private reply spool"]
+    PEERS["Peer admission<br/>Shared reader slots"]
+    RULES["C reader → ucode Rules<br/>UCI and nftables"]
+    PTR["C reader → ucode PTR<br/>Reverse DNS"]
+    POLL --> OWNER --> STAGES
+    PEERS --> RULES
+    PEERS --> PTR
+  end
+
+  subgraph APP["App-owned ucode workers"]
+    STATUS["Logging Status<br/>UCI and logger state"]
+    WAN["Enable / Disable WAN<br/>Preflight and logging lock"]
+  end
+
+  ENTRY -->|poll| POLL
+  ENTRY -->|rules / resolve| PEERS
+  ENTRY -->|logging_status| STATUS
+  ENTRY -->|WAN writes| WAN
+```
+
+The ACL controls who can call a method. The C entry guard checks the rpcd
+parent and starts the guarded companion. Poll also checks that the same
+session has the System Log grant. The source and filter processes are tied
+to the Poll owner, which sets deadlines, uses bounded spools, and publishes
+only a complete reply.
+Rules and PTR use C supervisors with deadlines and reply-size limits.
+Each reader starts its worker in a private PID namespace so cancellation
+also ends its descendants. Logging Status reads local state. WAN changes
+use transaction controls for zone selection, locking and failure recovery.
+
+With just the 25.12 app installed, rpcd selects the stock companion. Poll,
+Rules and PTR use shell helpers. Logging Status and ordinary WAN logging
+changes still use the app's ucode workers. The 23.05 and 24.10 packages use
+the legacy shell entry point. See the [per-method dispatch and
+fallbacks](ucode-rpc-validation.md#shipped-routes).
+
+The [private upstream candidate](upstream-openwrt.md#private-native-package-experiment)
+uses a required dependency chain. `luci-app-fwlive` requires
+`fwlive-poll-runtime`, which requires `ucode-mod-resolv` for PTR. The
+proposed upstream package layout still needs maintainer agreement.
 
 ## WAN logging and baseline lifecycle
 
