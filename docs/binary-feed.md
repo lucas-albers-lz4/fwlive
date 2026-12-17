@@ -24,25 +24,26 @@ fwlive-packages/          (gh-pages branch)
     … (same as 23.05)
   25.12/
     all/
-      luci-app-fwlive-*.apk
+      luci-app-fwlive-*-noarch.apk
+      fwlive-poll-runtime-*-{x86_64,aarch64_generic}.apk
       luci-i18n-fwlive-{de,ru,zh-cn}-*.apk
       packages.adb
 ```
 
-The package is **`_all`** — one feed URL per OpenWrt release line, not per CPU architecture.
+Each OpenWrt series has one feed URL. The app is architecture-independent, and the 25.12 index lists both compiled runtime builds.
 
-## Optional 25.12 runtime staging
+## OpenWrt 25.12 runtime
 
-The local candidate stager keeps the same `25.12/all/packages.adb` URL
-and one noarch app. The SDK index names archives using
+The published `25.12/all/packages.adb` index includes one noarch app and the optional runtime for `x86_64` and `aarch64_generic`. The SDK index names archives using
 `${name}-${version}-${arch}.apk`. This lets the x86/64 and ARM64
 runtimes share a package name and version while retaining distinct
 archives. The runtime is installed automatically when the exact app
 version and `libc` are installed. The runtime pulls in `ucode-mod-resolv`
 from the matching OpenWrt base feed for native PTR lookups. Other
 architectures can install the noarch app from the same index without the
-runtime. The 23.05 and
-24.10 IPK feeds use their existing layout.
+runtime. The matching runtime enables the ucode defaults for Poll, Rules, and PTR. The app supplies native Logging Status and supported WAN logging changes in either profile. [RPC routing and fallbacks](developer/ucode-rpc-validation.md#shipped-routes)
+
+### Local staging
 
 Use a separate build root containing the optional candidate artifacts
 in `<arch>/25.12.5/fwlive/`. Place byte-identical copies of the noarch app
@@ -62,9 +63,7 @@ all three translations, and matching runtime revisions for
 requires both full APK revisions in the index. It checks the exact conditional
 dependency against the indexed app version, rejects a hard app dependency
 on the companion, and verifies each archive's name, version, architecture,
-and digest against its index entry. The optional staging command does not
-publish or alter release assets. The default publisher still stages the
-ordinary noarch APK feed.
+and digest against its index entry. The standalone command writes a local signed stage for verification.
 
 An isolated trial can set the two release numbers explicitly.
 
@@ -135,8 +134,7 @@ Each cell also lists every published package in `artifacts` (app plus
 Release download names may add a line suffix such as `_23.05` to disambiguate
 assets.
 
-The optional publishing candidate adds both runtime APKs to the 25.12
-entry. Each runtime artifact records its architecture and pinned SDK image
+Releases with the runtime profile list both runtime APKs in the 25.12 entry. Each runtime artifact records its architecture and pinned SDK image
 digest. The manifest hashes the exact signed-feed archives, whose names
 include their architectures. GitHub assets retain the previous noarch
 download names and include both architecture-qualified runtime names.
@@ -289,13 +287,18 @@ validation or the rest of the job.
 
 ## Manual publish (fallback)
 
+The current 25.12 feed stage needs SDK output for both runtime architectures.
+Build both cells from the same checkout and source timestamp.
+
 ```sh
 # Build
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 ./scripts/docker-sdk.sh build --target x86-64 --version 23.05
 ./scripts/docker-sdk.sh build --target x86-64 --version 24.10
 ./scripts/docker-sdk.sh build --target x86-64 --version 25.12
+./scripts/docker-sdk.sh build --target armsr-armv8 --version 25.12
 ./scripts/verify-reproducible-build.sh
+./scripts/verify-reproducible-build.sh --target armsr-armv8 --version 25.12
 
 # Stage (signing keys via env)
 OPKG_FEED_SECRET_KEY=./opkg-secret.key OPKG_FEED_PUBLIC_KEY=./public.key \

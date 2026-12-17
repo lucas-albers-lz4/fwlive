@@ -5,10 +5,10 @@ End-to-end validation reuses the flow proven on **23.05.5 x86** — generalized 
 ## Principles
 
 1. **Baseline first** — parser tests + script sanity (`validate-baseline.sh`).
-2. **Build all versions** — `_all` ipk; one SDK build per OpenWrt release is enough for QEMU smoke.
+2. **Build all versions**. The published 25.12 split profile builds both SDK targets. Each runtime APK matches its target.
 3. **Smoke on x86 KVM** — fast loop per version (`smoke-x86`).
 4. **Smoke armsr separately** — same scripts, longer TCG boot (~15–30 min).
-5. **No hardware-specific code** — one ipk per release; ARM vs x86 lab is QEMU choice only.
+5. **Check both 25.12 runtime builds**. Use the signed app and runtime pair in the matching guest architecture.
 
 ## Matrix
 
@@ -48,6 +48,10 @@ Legacy **21.02** / **22.03** are out of the active build/publish matrix; see [su
 ```
 
 Back-compat: `./scripts/validate-openwrt-23.05.sh` → `validate-openwrt.sh --version 23.05`.
+
+## Installed 25.12 RPC qualification
+
+The signed-package harness checks all six RPC worker selections over authenticated HTTP on OpenWrt 25.12.5 x86-64 and ARM64. It covers a standalone app install and an app install with the matching runtime. The release feed smoke checks the published install on its configured reference cell. [Signed-package evidence and rerun commands](evidence/issue-1623-installed-rpc.md)
 
 ## What each smoke step checks
 
@@ -92,7 +96,7 @@ Single-guest `run-openwrt-*-qemu.sh` still defaults both architectures to
 |----------|---------|---------|
 | `OWRT_VALIDATE_VERSION` | `24.10` | Version key for `validate-openwrt.sh` |
 | `OWRT_VALIDATE_QEMU_TARGET` | `x86` | `x86` or `armsr` |
-| `OWRT_VALIDATE_SDK_TARGET` | `armsr-armv8` | SDK used to build ipk |
+| `OWRT_VALIDATE_SDK_TARGET` | `armsr-armv8` | SDK used to build the package |
 | `OWRT_VALIDATE_SSH_WAIT_X86` | `300` | SSH wait (seconds) |
 | `OWRT_VALIDATE_SSH_WAIT_ARMSR` | `1800` | SSH wait for TCG |
 

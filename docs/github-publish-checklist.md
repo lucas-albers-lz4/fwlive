@@ -102,10 +102,12 @@ Checklist:
 
 ## Package conventions (checked)
 
-- `LUCI_PKGARCH:=all` — pure JS + shell rpcd, no target binaries
+- `LUCI_PKGARCH:=all` keeps the app architecture-independent. The optional 25.12 runtime carries the target executables.
 - `htdocs/` + `root/` layout per LuCI.mk
 - `menu.d` JSON + `rpcd` ACL + `usr/libexec/rpcd/fwlive` (`list` / `call`)
-- `LUCI_DEPENDS` on `luci-base`, `logd`, `jsonfilter` (`rpcd` comes via `luci-base`; no hard `firewall4` dependency)
+- The app depends on `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`,
+  `ucode-mod-ubus`, and `ucode-mod-uci`. The runtime also pulls in
+  `ucode-mod-resolv`.
 - `po/templates/luci-app-fwlive.pot` — i18n scaffolding (strings marked with `_()` in the view)
 
 ## macOS contributors
@@ -126,7 +128,7 @@ Checklist:
 | Workflow | When |
 |----------|------|
 | `fwlive-test.yml` | Every push/PR — parser tests |
-| `publish-packages.yml` | Tag push `v*` or `workflow_dispatch` — SDK build, reproducibility, Pages deploy, release assets, single-cell QEMU feed smoke (24.10 / TCG) |
+| `publish-packages.yml` | Tag push `v*` or `workflow_dispatch` — SDK build, reproducibility, Pages deploy, release assets, single-cell QEMU feed smoke ([reference selection](release.md#release-steps-automated-ci)) |
 
 For the #1322 polling pilot, the required-check candidate is
 `formal-quint` (workflow: `formal Quint`, GitHub Actions app); see the [polling fidelity map](../formal/poll-coordinator/README.md).

@@ -1,6 +1,6 @@
 # Supported OpenWrt releases
 
-One table of record for which OpenWrt releases `luci-app-fwlive` runs on. Per-release lab notes follow. The package is **`_all`** (LuCI JS + shell) — one artifact per release line works on any router architecture.
+One table of record for which OpenWrt releases `luci-app-fwlive` runs on. Per-release lab notes follow. The app package is architecture-independent. The 25.12 feed also ships the optional compiled runtime for `x86_64` and `aarch64_generic`.
 
 | Release | Validated patch | Firewall stack | Package format |
 |---------|-----------------|----------------|----------------|
@@ -70,6 +70,12 @@ Build and validate:
 # ./scripts/validate-openwrt.sh --version 23.05 --qemu-target armsr
 ```
 
-## 24.10.x, 25.12.x, snapshot
+## 24.10.x
 
-These lines share the firewall4/nft stack of 23.05. They need no dedicated compat page — see [Requirements](user/requirements.md) and the table above for validated patches. **25.12.x** and **snapshot** use the **apk** package format.
+The signed IPK uses the shell RPC entry point and includes the configured-log-file helper.
+
+## 25.12.x
+
+The signed APK feed selects the matching runtime automatically on `x86_64` and `aarch64_generic`. All six RPCs use ucode by default with the matching pair. The standalone app keeps shell Poll, Rules, and PTR plus native Logging Status and supported WAN logging changes. The published SDK and two-architecture installed RPC evidence use OpenWrt 25.12.5. [Installed evidence](evidence/issue-1623-installed-rpc.md)
+
+Snapshot remains an internal APK build target.

@@ -74,7 +74,7 @@ case "$feed" in
 esac
 ```
 
-**Full commands:** [Installation guide](docs/user/installation.md).
+On OpenWrt 25.12, the signed feed automatically selects the matching runtime on `x86_64` and `aarch64_generic`. All six RPC methods can then use ucode. [Installation guide](docs/user/installation.md)
 
 **After install:** [enable logging](docs/user/enabling-firewall-logs.md#quick-start-after-install) — the table stays empty until you enable logging.
 
@@ -86,16 +86,19 @@ esac
 | OpenWrt | Package | Install |
 |---------|---------|---------|
 | **23.05.x** / **24.10.x** | `luci-app-fwlive_*_all.ipk` | `opkg install /tmp/luci-app-fwlive_*.ipk` |
-| **25.12+** | `luci-app-fwlive-*.apk` | `apk add --allow-untrusted /tmp/luci-app-fwlive-*.apk` |
+| **25.12.x** | `luci-app-fwlive-*.apk` | `apk add --allow-untrusted /tmp/luci-app-fwlive-*.apk` |
+
+The 25.12 app APK installs on its own. For native Poll, Rules, and PTR, install the runtime for your architecture from the same release. [Manual APK instructions](docs/user/installation.md#2-github-release-manual-download)
 
 **Build from feed** (from your OpenWrt checkout or SDK tree — not the fwlive monorepo alone):
 
 ```sh
 git clone https://github.com/lucas-albers-lz4/fwlive.git
 # In feeds.conf inside your OpenWrt/SDK checkout:
+test -f feeds.conf || cp feeds.conf.default feeds.conf
 echo "src-link fwlive /absolute/path/to/fwlive/openwrt-feed" >> feeds.conf
-./scripts/feeds update fwlive
-./scripts/feeds install luci-app-fwlive
+./scripts/feeds update luci packages fwlive
+./scripts/feeds install luci-base luci-app-fwlive
 ```
 
 See [Installation → Feed via src-link](docs/user/installation.md#3-feed-via-src-link-builders).

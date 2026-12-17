@@ -37,11 +37,11 @@ case "$feed" in
 esac
 ```
 
-Menu after install: **Status → Firewall Live View**.
+OpenWrt 25.12 automatically selects the matching companion runtime on `x86_64` and `aarch64_generic`. The menu appears under **Status → Firewall Live View**.
 
 ## About this repo
 
-The **`gh-pages`** branch is deployed automatically by CI from the [fwlive](https://github.com/lucas-albers-lz4/fwlive) repository on each release tag. It contains signed package indexes and `_all` `.ipk` / `.apk` artifacts — not application source code.
+The **`gh-pages`** branch is deployed automatically by CI from the [fwlive](https://github.com/lucas-albers-lz4/fwlive) repository on each release tag. It contains signed package indexes, architecture-independent app packages, and target-specific runtime APKs for 25.12.
 
 - **Source + docs:** https://github.com/lucas-albers-lz4/fwlive  
 - **Manual downloads:** https://github.com/lucas-albers-lz4/fwlive/releases  

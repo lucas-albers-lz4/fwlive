@@ -44,7 +44,7 @@ case "$feed" in
 esac
 ```
 
-Feed layout and signing keys: [Binary feed](../binary-feed.md).
+On OpenWrt 25.12, this installs the matching `fwlive-poll-runtime` automatically when the feed has it for your package architecture (`x86_64` or `aarch64_generic`). The runtime pulls in `ucode-mod-resolv` from the OpenWrt base feed. With the matching runtime, all six RPCs default to ucode. [Feed layout and signing keys](../binary-feed.md#openwrt-2512-runtime)
 
 <details>
 <summary>Other install methods</summary>
@@ -55,7 +55,7 @@ Use these methods when the binary feed does not work for you. Most users do not 
 
 Download the prebuilt package from **[GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases)** for your OpenWrt version.
 
-`luci-app-fwlive` is enough to use the app. Locale packages are optional add-ons in separate files; they are not inside `luci-app-fwlive`. Those locale assets exist only on releases that publish them. The current published tag **v0.1.53** has `luci-app-fwlive` only.
+`luci-app-fwlive` supplies the view and all six RPC methods. Releases may also publish individual language packages.
 
 | OpenWrt | Artifact | Package manager |
 |---------|----------|-----------------|
@@ -64,7 +64,7 @@ Download the prebuilt package from **[GitHub Releases](https://github.com/lucas-
 
 GitHub Release `.ipk` names include the OpenWrt line (`_23.05` or `_24.10`) so both files can attach to one release. Download the file that matches your OpenWrt version.
 
-The package is **`_all`** — architecture-independent. One `.ipk` or `.apk` per OpenWrt release works on any router (ARM, x86, etc.).
+Choose the architecture-independent app for your OpenWrt series. If you want the 25.12 companion runtime, run `apk --print-arch` on the router and choose the runtime APK with that suffix, such as `aarch64_generic`.
 
 Copy to the router and install:
 
@@ -81,6 +81,8 @@ ssh root@192.168.1.1 opkg install /tmp/luci-app-fwlive_*.ipk
 scp luci-app-fwlive-*.apk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1 apk add --allow-untrusted /tmp/luci-app-fwlive-*.apk
 ```
+
+Installing the app APK alone uses shell for Poll, Rules, and reverse DNS. Logging Status and supported WAN logging changes use ucode. To enable the full native path manually, download both the app APK and the `fwlive-poll-runtime-*.apk` ending in your APK architecture from the same release, then pass both files to the same `apk add --allow-untrusted` command. Keep the matching OpenWrt base repositories enabled for the runtime dependencies. The signed feed above handles package pairing and signature verification.
 
 ### Optional locale packages
 
@@ -125,9 +127,10 @@ Use when you compile firmware or run the official OpenWrt SDK and want `luci-app
 2. Register the feed with an **absolute path** to `openwrt-feed/`:
 
    ```sh
+   test -f feeds.conf || cp feeds.conf.default feeds.conf
    echo "src-link fwlive /absolute/path/to/fwlive/openwrt-feed" >> feeds.conf
-   ./scripts/feeds update fwlive
-   ./scripts/feeds install luci-app-fwlive
+   ./scripts/feeds update luci packages fwlive
+   ./scripts/feeds install luci-base luci-app-fwlive
    ```
 
    Template: [`feeds.conf.example`](../../feeds.conf.example)
@@ -142,7 +145,17 @@ Use when you compile firmware or run the official OpenWrt SDK and want `luci-app
    make package/luci-app-fwlive/compile V=s
    ```
 
-   Install the resulting file from `bin/packages/.../luci-app-fwlive_*.ipk` (or `.apk` on newer branches).
+   Install the generated app package from `bin/packages/`. For the
+   native 25.12 profile, also register and select `fwlive-poll-runtime` in
+   menuconfig for the same target and build it with the app.
+
+   ```sh
+   ./scripts/feeds install fwlive-poll-runtime
+   make menuconfig
+   make package/luci-app-fwlive/compile package/fwlive-poll-runtime/compile V=s
+   ```
+
+   Install both resulting APKs together to activate the native profile.
 
 ## 4. Docker SDK (developers / lab)
 

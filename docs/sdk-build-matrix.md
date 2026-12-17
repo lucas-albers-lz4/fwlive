@@ -7,7 +7,7 @@ Cross-build **`luci-app-fwlive`** for multiple OpenWrt releases and CPU targets 
 | OpenWrt version | Image tag suffix | Artifact | Notes |
 |-----------------|------------------|----------|--------|
 | **snapshot** (latest) | *(none)* | `luci-app-fwlive-*.apk` | Internal SDK/matrix option only — not published to the feed |
-| **25.12** | `-25.12.5` | `luci-app-fwlive-*.apk` | Current stable release |
+| **25.12** | `-25.12.5` | App and matching runtime APKs | Signed feed SDK pin |
 | **24.10** | `-24.10.8` | `luci-app-fwlive_*_all.ipk` | Pinned to current 24.10 point release |
 | **23.05** | `-23.05.5` | `luci-app-fwlive_*_all.ipk` | Pinned to current 23.05 point release |
 
@@ -43,11 +43,12 @@ Artifacts land under `out/<package-arch>/<version>/fwlive/`. **23.05** / **24.10
 ```text
 out/aarch64_generic/snapshot/fwlive/luci-app-fwlive-*.apk
 out/aarch64_generic/25.12.5/fwlive/luci-app-fwlive-*.apk
+out/aarch64_generic/25.12.5/fwlive/fwlive-poll-runtime-*.apk
 out/aarch64_generic/24.10.8/fwlive/luci-app-fwlive_*_all.ipk
 out/x86_64/23.05.5/fwlive/luci-app-fwlive_*_all.ipk
 ```
 
-Legacy flat path `out/aarch64_generic/fwlive/` is no longer written by default; use the versioned subdirs above.
+Local SDK output gets its architecture from the parent directory. Feed staging adds the architecture suffix to each runtime APK so both can share one index. Use the versioned directories shown above.
 
 ## Build everything
 

@@ -50,7 +50,7 @@ Stage 4 ✓ ──► Stage 5 ✓ ──► Stage 3 ✓ ──► Stage 4b ✓ �
 
 **Next:** publish upstream · Stage 6–7 rest (rule overlay, digest/SSE; optional).
 
-**25.12 status:** shipped and release-approved with no known 25.12-specific bugs (see [acceptance](fwlive-acceptance.md#supported-versions-and-targets)); formal two-architecture compatibility sign-off is a separate manual check and is not current Next work (see [validation matrix](validation-matrix.md)).
+The 25.12 feed defaults all six RPCs to ucode with the matching runtime. Signed packages passed the installed RPC checks on x86-64 and ARM64. The official LuCI cut still needs agreement on the companion package and launcher. [Installed evidence](evidence/issue-1623-installed-rpc.md) · [Upstream packaging tracker](https://github.com/lucas-albers-lz4/fwlive/issues/1615)
 
 **Backport / versions:** support floor **23.05.5** (x86 smoke); production target **armsr 24.10**. **21.02.7** / **22.03.7** were historical lab sign-offs and are unsupported. See [`fwlive-acceptance.md`](fwlive-acceptance.md).
 

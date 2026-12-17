@@ -57,6 +57,16 @@ sequenceDiagram
   Note over CAP: Server processing time selects the next line cap.<br/>It is independent of browser RTT. A change takes effect on the next poll.
 ```
 
+## OpenWrt 25.12 RPC implementations
+
+The 25.12 feed installs an architecture-independent app and selects the
+matching optional runtime on `x86_64` and `aarch64_generic`. Poll, Rules,
+and PTR use ucode with the matching runtime. Logging Status and ordinary
+WAN logging changes use the app's ucode workers with either profile. The
+executable entry point and shared ACL serve all six methods. The C
+runtime supervises the bounded read workers. [Per-method dispatch and
+fallbacks](ucode-rpc-validation.md#shipped-routes)
+
 ## WAN logging and baseline lifecycle
 
 On the 25.12 feed, both Poll companion scripts start the same WAN worker for

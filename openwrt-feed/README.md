@@ -1,6 +1,6 @@
 # OpenWrt feed: `luci-app-fwlive`
 
-Third-party feed containing one package: **LuCI Firewall Live View**.
+Third-party feed containing **LuCI Firewall Live View** and its optional OpenWrt 25.12 companion, `fwlive-poll-runtime`.
 
 ## Documentation
 
@@ -21,18 +21,10 @@ Maintainers: [Release workflow](../docs/release.md)
 
 ## Wire the feed
 
-```sh
-git clone https://github.com/lucas-albers-lz4/fwlive.git
-echo "src-link fwlive /absolute/path/to/fwlive/openwrt-feed" >> feeds.conf
-./scripts/feeds update fwlive
-./scripts/feeds install luci-app-fwlive
-```
-
-Template: [`../feeds.conf.example`](../feeds.conf.example)
-
-Use **`src-link`** with an absolute path after cloning. Do **not** use `src-git` on the main `fwlive` repo — packages live under `openwrt-feed/`, not the repo root.
-
-Enable in `menuconfig`: **LuCI → Applications → luci-app-fwlive**
+Use `src-link` with an absolute path to this directory and the standard
+OpenWrt feeds for your SDK or source tree. Enable **LuCI → Applications →
+luci-app-fwlive** in menuconfig. To build the native 25.12 pair, also register
+and select `fwlive-poll-runtime` for the same target. [Source install commands](../docs/user/installation.md#3-feed-via-src-link-builders)
 
 ## Build paths
 
@@ -45,7 +37,7 @@ Enable in `menuconfig`: **LuCI → Applications → luci-app-fwlive**
 ## Runtime
 
 - Menu visible when the `luci-app-fwlive` ACL is granted (no `nft`/`iptables` binary check)
-- Support floor: OpenWrt **23.05+**. **21.02** / **22.03** are unsupported.
+- Published packages cover OpenWrt **23.05**, **24.10**, and **25.12**. [Supported releases](../docs/supported-releases.md)
 - Runtime backend reporting follows the `nft` ruleset probe, not the image release version. A successful `nft list ruleset` reports `nft`; if that command fails, the backend remains `unknown`. If temporary-file setup fails before the probe, the current implementation reports `nft` with an enrichment error. Log lines tagged **iptables** still classify.
 - Polls **`ubus fwlive poll`** (filtered firewall log lines from logd) — firewall rules must **`log`** matching traffic
 - See [`../docs/user/enabling-firewall-logs.md`](../docs/user/enabling-firewall-logs.md)
