@@ -16,7 +16,7 @@ Yes. Download the `.ipk` / `.apk` from [GitHub Releases](https://github.com/luca
 
 ### Does this work on any router?
 
-Yes. The package is **`_all`** (architecture-independent LuCI JS + shell) — one build works on any OpenWrt-supported CPU architecture (ARM, MIPS, x86, etc.).
+The app package is architecture-independent on the supported OpenWrt releases. The 25.12 feed also ships optional runtime APKs for `x86_64` and `aarch64_generic`. With the matching runtime, all six RPC methods default to ucode. [Supported releases](supported-releases.md)
 
 ---
 

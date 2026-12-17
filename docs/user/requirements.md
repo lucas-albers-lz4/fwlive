@@ -25,7 +25,7 @@ Validated in this project's lab:
 |---------|----------------|-------|
 | **23.05.x** | `.ipk` (`opkg`) | LuCI ucode dispatcher; **EOL** — see [supported releases](../supported-releases.md) |
 | **24.10.x** | `.ipk` (`opkg`) | Primary production target |
-| **25.12.x** | `.apk` (`apk`) | Native RPCs with the matching runtime on `x86_64` and `aarch64_generic` |
+| **25.12.x** | `.apk` (`apk`) | Native Logging Status and supported WAN changes in the app. The matching runtime adds native Poll, Rules, and reverse DNS on `x86_64` and `aarch64_generic`. |
 
 Log lines tagged `iptables` still classify (including `iptables-nft` / `xt_LOG`). Standalone **iptables-legacy** is unsupported and only diagnosed. This is a **log viewer**, not iptables TRACE — see [iptables logging reference](../fwlive-iptables-logging.md).
 

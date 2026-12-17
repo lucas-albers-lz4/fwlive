@@ -287,13 +287,18 @@ validation or the rest of the job.
 
 ## Manual publish (fallback)
 
+The current 25.12 feed stage needs SDK output for both runtime architectures.
+Build both cells from the same checkout and source timestamp.
+
 ```sh
 # Build
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 ./scripts/docker-sdk.sh build --target x86-64 --version 23.05
 ./scripts/docker-sdk.sh build --target x86-64 --version 24.10
 ./scripts/docker-sdk.sh build --target x86-64 --version 25.12
+./scripts/docker-sdk.sh build --target armsr-armv8 --version 25.12
 ./scripts/verify-reproducible-build.sh
+./scripts/verify-reproducible-build.sh --target armsr-armv8 --version 25.12
 
 # Stage (signing keys via env)
 OPKG_FEED_SECRET_KEY=./opkg-secret.key OPKG_FEED_PUBLIC_KEY=./public.key \

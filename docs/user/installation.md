@@ -64,7 +64,7 @@ Download the prebuilt package from **[GitHub Releases](https://github.com/lucas-
 
 GitHub Release `.ipk` names include the OpenWrt line (`_23.05` or `_24.10`) so both files can attach to one release. Download the file that matches your OpenWrt version.
 
-The app is architecture-independent. The 25.12 companion runtime contains architecture-specific binaries. The installer selects the app by OpenWrt series and the runtime by APK architecture.
+Choose the architecture-independent app for your OpenWrt series. If you want the 25.12 companion runtime, run `apk --print-arch` on the router and choose the runtime APK with that suffix, such as `aarch64_generic`.
 
 Copy to the router and install:
 
