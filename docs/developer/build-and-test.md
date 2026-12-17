@@ -9,17 +9,31 @@
 ./scripts/docker-sdk.sh build-all          # all version × target cells
 ```
 
-Artifacts: `out/<arch>/<version-label>/fwlive/luci-app-fwlive*.{ipk,apk}`
-(e.g. `out/x86_64/24.10.8/fwlive/…`; `--version 24.10` → `24.10.8`;
-`snapshot` → `snapshot`). `build-all` writes every version × target cell
-under those paths.
+The SDK writes each app package to
+`out/<arch>/<version-label>/fwlive/luci-app-fwlive*.{ipk,apk}`.
+For example, `--version 24.10` selects `24.10.8` and `snapshot` selects
+`snapshot`. For x86-64 and OpenWrt 24.10, the directory is
+`out/x86_64/24.10.8/fwlive/`. The `build-all` command uses a separate
+directory for each combination of version and target.
 
-Matrix reference: [`../sdk-build-matrix.md`](../sdk-build-matrix.md)  
-Native SDK (no Docker): [`../minimal-build-sdk.md`](../minimal-build-sdk.md)
+- [SDK build matrix](../sdk-build-matrix.md)
+- [Native SDK build without Docker](../minimal-build-sdk.md)
 
 ## Parser tests (fast, no QEMU)
 
-Use Node.js 22.9.0 or newer to install the locked host tools. CI runs Node.js 22.
+Use a Linux x86_64 host. Use macOS only for documentation
+and file edits. Refer to [Environment](environment.md) for the host packages.
+CI uses Node.js 22.
+
+On Debian or Ubuntu, prepare the host before you start the tests.
+
+1. Install BusyBox with `sudo apt install busybox`.
+2. Install Ruff with `pipx install ruff`.
+3. Run `pipx ensurepath`.
+4. Start a new shell or update `PATH`.
+5. Install the locked host tools with `npm ci` and Node.js 22.9.0 or later.
+
+Use these commands for the host suite, the baseline checks and the link checks.
 
 ```sh
 ./scripts/fwlive-test.sh
@@ -28,80 +42,106 @@ Use Node.js 22.9.0 or newer to install the locked host tools. CI runs Node.js 22
 ./scripts/fwlive-linkcheck.sh    # markdown links + heading anchors + external URLs
 ```
 
-`npm test` is the host suite only. CI also runs `tests/install-host-jshn.test.sh`
-before that suite and `npm run test:view` (mocked-LuCI Playwright) as a
-separate job. `npm run test:ci` is the documented combined local path; it
-still needs the jshn installer prerequisites and Playwright browsers.
+The `npm test` command runs only the host suite. CI runs
+`tests/install-host-jshn.test.sh` before the suite. A separate CI job
+runs `npm run test:view` with Playwright and a LuCI mock. To run all three
+locally, use `npm run test:ci`. This command needs the jshn installer
+prerequisites and the Playwright browsers.
 
-Covers parser sync (`core/` vs LuCI `log.js`), schema, filters, CLI pipeline,
-shell codegen + LuCI wrapper gate (`./scripts/gen-all.sh`), and shellcheck on shipped
-`root/usr/libexec` scripts (`./scripts/fwlive-shellcheck.sh`), and the invariant
-rules for shipped JS (`./scripts/fwlive-ast-grep.sh`, ast-grep 0.45.3, rules in
-`scripts/ast-grep-rules/`). The supported test host is Linux x86_64. The host
-suite requires `busybox` and `ruff`; on Debian or Ubuntu install them with
-`sudo apt install busybox` and `pipx install ruff`. Then run `pipx ensurepath`
-and start a new shell (or update `PATH`) before running the suite. macOS is
-documentation-only; see [`environment.md`](environment.md).
+The host suite includes these checks.
 
-The BusyBox awk classifier lane needs outbound HTTPS plus `curl`, `sha256sum`,
-`ar`, `tar`, and `xz` on a cold cache. It fetches the pinned Debian
-`busybox-static` 1.37 package from snapshot.debian.org, verifies its SHA-256,
-and stores the package and extracted files under `.cache/busybox-awk-1.37/`;
-each run rechecks the package and recreates the extracted binary and wrapper.
-CI caches that directory by the pinned artifact SHA-256. `FWLIVE_BUSYBOX_AWK_DIR`,
-`FWLIVE_BUSYBOX_AWK_URL`, and `FWLIVE_BUSYBOX_AWK_SHA256` override the cache
-directory, URL, and checksum. A non-x86_64 local run reports a counted skip
-for this lane. On Linux x86_64, a failed fetch is fatal unless the local run
-sets `FWLIVE_ALLOW_SKIP=1`; CI rejects that opt-out and requires the lane.
-It runs shell-filter parity as `SH='busybox sh'`.
+| Component | Checks |
+| --- | --- |
+| Parser | Agreement between `core/` and LuCI `log.js`, schema, filters and CLI pipeline |
+| Generated files | Shell classifier generation and LuCI wrapper validation with `./scripts/gen-all.sh` |
+| Shell scripts in `root/usr/libexec` | ShellCheck with `./scripts/fwlive-shellcheck.sh` |
+| Shipped JavaScript | `./scripts/fwlive-ast-grep.sh` applies the rules in `scripts/ast-grep-rules/` with ast-grep 0.45.3. |
 
-A missing eslint, prettier, stylelint, ruff, or busybox fails the run.
-`FWLIVE_ALLOW_SKIP=1` is the loud opt-out: the runner prints the skip and
-continues. CI rejects it. Do not use it to treat a skipped check as a pass.
+For documentation changes, make sure that the link checks pass. The link
+checker validates relative paths and uses GitHub rules for heading anchors.
+Refer to [Test approach](test-approach.md) for the selection of tests and
+environments.
 
-Docs changes must pass the link checker — it checks relative paths **and**
-heading anchors against a GitHub-style slugger.
+### BusyBox awk and missing tools
 
-The criteria for deciding what to test and which environment to use are in
-[`test-approach.md`](test-approach.md).
+With an empty cache, the BusyBox awk classifier tests need outbound HTTPS,
+`curl`, `sha256sum`, `ar`, `tar` and `xz`. The runner downloads the pinned
+Debian `busybox-static` 1.37 package from snapshot.debian.org.
+It validates the SHA-256 checksum and stores the package and extracted
+files in `.cache/busybox-awk-1.37/`. CI uses the pinned SHA-256 checksum
+as the cache key.
+
+On each run, the runner validates the package again and creates the
+extracted binary and wrapper again. It compares the shell filters with
+`SH='busybox sh'`. These variables override the defaults.
+
+| Variable | Setting |
+| --- | --- |
+| `FWLIVE_BUSYBOX_AWK_DIR` | Cache directory |
+| `FWLIVE_BUSYBOX_AWK_URL` | Download URL |
+| `FWLIVE_BUSYBOX_AWK_SHA256` | Package checksum |
+
+On a local host with a different architecture, the runner counts the
+BusyBox awk test as skipped. On Linux x86_64, a download failure stops the
+tests. The tests also fail if `eslint`, `prettier`, `stylelint`, `ruff` or
+`busybox` is missing.
+
+For local runs only, `FWLIVE_ALLOW_SKIP=1` lets the runner report these
+skips and continue. CI rejects this setting and requires the BusyBox awk
+test. Do not count a skipped check as a pass.
 
 ### RPC contract tests
 
-`npm run test:rpc-contract` runs the host contract suite against the shipped
-shell plugin. It checks the method signatures, the package ACL, and typed
-`rules` replies using controlled UCI and nft fixtures.
+Use `npm run test:rpc-contract` for the shell plugin in the package.
+The host suite compares method signatures, the package ACL and typed
+`rules` replies with the expected results. It uses controlled UCI and nft
+fixtures.
 
-To run the same cases against another implementation, use
-`npm run test:rpc-contract -- /path/to/adapter [args...]`. The runner appends
-`list` or `call rules` to the command, passes an empty JSON object on stdin,
-and expects exit status zero with one JSON reply on stdout. The `rules` cases
-put `uci -q show firewall` and `nft list ruleset` stubs first on `PATH`.
-Adapters with native dependencies can read fixture files from
-`FWLIVE_RPC_TEST_UCI_SHOW` and `FWLIVE_RPC_TEST_NFT_RULESET`, with
-`FWLIVE_RPC_TEST_NFT_STATUS` giving the dump exit status. A failing dump can
-include partial output.
+For a different implementation, use
+`npm run test:rpc-contract -- /path/to/adapter [args...]`.
+The runner adds `list` or `call rules` to the command. It sends an empty
+JSON object to stdin. The adapter must write one JSON reply to stdout and
+exit with status zero.
 
-The suite checks the source ACL and host replies. Live rpcd registration,
-session ACL enforcement, and device behavior require the QEMU checks.
+For `rules`, the runner puts stubs for `uci -q show firewall` and
+`nft list ruleset` first on `PATH`. Adapters with native dependencies can
+use these variables.
+
+| Variable | Value |
+| --- | --- |
+| `FWLIVE_RPC_TEST_UCI_SHOW` | Path to the UCI fixture |
+| `FWLIVE_RPC_TEST_NFT_RULESET` | Path to the nft ruleset fixture |
+| `FWLIVE_RPC_TEST_NFT_STATUS` | Exit status of the dump command |
+
+A failed dump can contain partial output. The host suite covers the source
+ACL and host replies. Use the QEMU tests for live rpcd registration,
+session ACL enforcement and device behavior.
 
 ## Required native host contracts
 
-On Linux x86_64, run `bash tests/native-host-required.test.sh` and
-`./scripts/test-native-host.sh` from the repository root. The
+Use a Linux x86_64 host without pending UCI firewall changes. The
 [CI job](../../.github/workflows/fwlive-native-host.yml) lists the Ubuntu
 packages. Use the Ubuntu 26.04 toolchain, Node.js 22, Python 3, Git and curl.
-Choose a host with no ambient UCI firewall changes. The runner verifies and
-builds the host dependencies in a temporary directory. The source archives
-come from the [25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf).
-For ucode, the runner verifies and applies [OpenWrt's stable backport of the
-const-pointer fix](https://github.com/openwrt/openwrt/commit/d966bd2e2e324d5d58cefc82edf801838bfd10a5)
-to that archive before compiling with the upstream warning policy. The
-January source preserves the regexp behavior used by the 25.12 contract
-fixtures. Existing helpers supply 25.12 jshn and BusyBox 1.37 awk.
 
-The general runner keeps the following local opt-ins. The dedicated job sets
-all of them and calls the [shared tests](../../scripts/lib/native-contracts.sh)
-unconditionally. Missing modules, failed tests and reported skips fail the job.
+From the repository root, do these steps.
+
+1. Run `bash tests/native-host-required.test.sh`.
+2. Run `./scripts/test-native-host.sh`.
+
+The runner validates the dependencies and builds them in a temporary
+directory. It uses the source versions and checksums from the
+[25.12.5 base feed](../../scripts/feeds.lock/25.12.5/feeds.conf).
+For ucode, the runner validates and applies
+[the OpenWrt backport for const pointers](https://github.com/openwrt/openwrt/commit/d966bd2e2e324d5d58cefc82edf801838bfd10a5).
+It then compiles ucode with the upstream warning policy.
+
+The January source keeps the regular expression behavior that the 25.12
+fixtures need. The existing helpers supply 25.12 jshn and BusyBox 1.37 awk.
+
+The general runner uses these optional local settings. The dedicated CI
+job sets all of them and always runs the
+[shared tests](../../scripts/lib/native-contracts.sh). A missing module,
+a failed test or a reported skip causes the job to fail.
 
 | General runner input | Contracts |
 | --- | --- |
@@ -110,23 +150,30 @@ unconditionally. Missing modules, failed tests and reported skips fail the job.
 | Both above on Linux | Rules comparison using real UCI output |
 | `FWLIVE_NATIVE_UCI` | Logging status and WAN direct, preflight and lifecycle fixtures under both shells |
 
-Both UCI variables point to the same CLI. `UCODE_MODULE_DIR` supplies its
-matching ucode modules. The job exercises source fixtures with isolated
-configurations and stubbed services. Installed package selection, real ubus
-authorization and firewall reloads still require guest tests.
+Both UCI variables specify the same CLI. `UCODE_MODULE_DIR` specifies
+the directory with the matching ucode modules. The job uses source
+fixtures with isolated configurations and service stubs. Use guest tests
+for installed package selection, actual ubus authorization and firewall reloads.
 
 ## Native configured-file integration
 
-The optional host test follows an OpenWrt 24.10 configured file through the
-native ucode worker, the shipped RPC filter and reply, and the LuCI view.
-It covers wider lookback in an intact file and an observed shrink followed by
-a new event at a full row limit. Authorization and source resolution are
-supplied by the fixture, along with a stub for `jsonfilter` extraction.
+This optional host test uses a configured log file from OpenWrt 24.10.
+It sends the data through the native ucode worker, the RPC filter and
+reply, and the LuCI view.
 
-Use the 24.10 SDK source archive `ucode-2025.07.18~3f64c808.tar.zst` from the
-SDK download cache. From the repository root, point `ucode_archive` at that
-file. The build uses CMake, a C compiler, `pkg-config`, and json-c headers.
-The test also uses Node.js, Python 3, BusyBox and matched jshn.
+- In an intact file, the test reads a longer log history.
+- At the row limit, the test detects a decrease in file size and then a new event.
+
+The fixture supplies authorization, source selection and a stub for
+`jsonfilter` extraction.
+
+The build needs CMake, a C compiler, `pkg-config` and the json-c headers.
+The test needs Node.js, Python 3, BusyBox and the matching jshn version.
+
+1. Get `ucode-2025.07.18~3f64c808.tar.zst` from the download cache for the 24.10 SDK.
+2. Go to the repository root.
+3. In the first command below, set `ucode_archive` to the absolute path of that file.
+4. Run the commands in sequence.
 
 ```sh
 ucode_archive=/absolute/path/to/ucode-2025.07.18~3f64c808.tar.zst
@@ -142,27 +189,33 @@ FWLIVE_UCODE="$ucode_host/build/ucode" FWLIVE_UCODE_LIB="$ucode_host/build" \
   node tests/fwlive-native-file-rpc-view.test.js
 ```
 
-Reuse the build directory for subsequent runs. Set `FWLIVE_JSHN_PREFIX` if
-the matched jshn installations use a custom prefix.
+For subsequent runs, use the same build directory. If the jshn installations
+use a custom prefix, set `FWLIVE_JSHN_PREFIX`.
 
 ## Ucode CodeQL checks
 
 The [fwlive ucode CodeQL workflow](../../.github/workflows/fwlive-ucode-codeql.yml)
-uses the released [codeql-ucode bundle](https://github.com/lucas-albers-lz4/codeql-ucode/releases/tag/v0.1.0-rc.2)
-with [codeql-openwrt](https://github.com/lucas-albers-lz4/codeql-openwrt/tree/eca71bc73ba155e3dde5ebc141014cb09f7a2335)
-to verify extraction and validate the analysis output. It projects the committed
-`.uc` files shipped by the app and optional runtime onto their installed paths.
-The projection includes the legacy 23.05 and 24.10 helpers. Ucode snippets in
-shell scripts, experimental fixtures and actual installed package contents
-are outside this source scan.
+validates extraction and analysis results. It uses the released
+[codeql-ucode bundle](https://github.com/lucas-albers-lz4/codeql-ucode/releases/tag/v0.1.0-rc.2)
+with [codeql-openwrt](https://github.com/lucas-albers-lz4/codeql-openwrt/tree/eca71bc73ba155e3dde5ebc141014cb09f7a2335).
 
-The job fails if a shipped module lacks a reviewed staging path, the extractor
-misses a staged module, or the analysis receipt fails verification. CI reports
-valid rule results for triage and retains the coverage and provenance files. Reproduce the scan locally to inspect the SARIF and handle any confirmed
-security findings through [the private advisory process](../../SECURITY.md).
+The workflow stages the committed `.uc` files at the paths that the app
+and optional runtime use after installation. This includes the legacy
+helpers for OpenWrt 23.05 and 24.10. The scan excludes ucode in shell
+scripts, experimental fixtures and files from installed packages.
 
-Run on Linux x86/64 with Git, GitHub CLI authentication, Python, curl and GNU
-time. Use a fresh output directory on each run.
+The job fails if one of these conditions occurs.
+
+- A module in the package has no reviewed staging path.
+- The extractor misses a staged module.
+- The analysis receipt fails validation.
+
+CI reports valid rule results for triage and keeps the coverage and
+provenance files. To examine the SARIF output, repeat the scan locally.
+For confirmed security findings, use [the private advisory process](../../SECURITY.md).
+
+Use a Linux x86_64 host with Git, Python, curl and GNU time.
+Authenticate with the GitHub CLI. Use a new output directory for each scan.
 
 ```sh
 git clone https://github.com/lucas-albers-lz4/codeql-openwrt.git /tmp/codeql-openwrt
@@ -173,101 +226,113 @@ GH_TOKEN="$(gh auth token)" python3 -B scripts/check-ucode-codeql.py \
 
 ### WAN reload source contract
 
-The workflow checks the literal arguments of direct calls named `system`
-in `installed-entry.uc` and `preflight-entry.uc`. Both sites currently
-appear in reload callbacks. A separate fixture query verifies extraction
-of all six calls, including the one in an unrelated module. The inventory
-query must then exclude that module and classify each remaining fixture by
-file and line. Controls include the nested callback, a top-level match,
-a different literal, an escaped string and an indirect command.
+The workflow examines the literal arguments of direct `system` calls in
+`installed-entry.uc` and `preflight-entry.uc`. Both calls occur in reload
+callbacks. A separate fixture query makes sure that the extractor finds
+all six calls, including one in an unrelated module.
 
-The job stages the locked query pack in the run directory and uses the
-consumer’s warning gate. The verified producer bundle supplies `ucode-all`
-through `--additional-packs`. The lock file pins the remaining dependencies.
-The released suite and its coverage event retain their existing scope.
+The inventory query must exclude the unrelated module and classify each
+remaining fixture by file and line. The controls include a nested callback,
+a top-level match, a different literal, an escaped string and an indirect
+command.
 
-This check cannot establish package-wide reload exclusivity or prove which
-callback runs. Other modules, aliases, non-identifier callees, data flow,
-shell and C dispatch, UCI policy and live firewall state are outside its scope.
+The job stages the locked query pack in the run directory and applies the
+warning policy of the consumer. The verified producer bundle supplies
+`ucode-all` through `--additional-packs`. The lock file specifies the
+versions of the other dependencies. The released suite and its coverage
+event keep their existing scope.
+
+This check cannot show which callback runs or rule out other reloads
+in the package. It excludes other modules, aliases, non-identifier
+callees, data flow, shell and C dispatch, UCI policy and live firewall state.
 
 ### Rules read command contract
 
-The workflow checks the two direct, same-file `readLines()` calls in the
-shipped Rules worker. Their command argument must be the expected literal
-firewall UCI listing or nft ruleset listing. The query also checks the
-helper's direct call to the imported `popen()`, with its first formal
-parameter as the command, literal read mode, and exactly two arguments.
-The query rejects modeled writes to that parameter. Extracted controls
-cover a different or indirect command, a changed sink argument, a wrong
-mode, an extra argument, and a reassigned helper parameter.
+The query examines two direct `readLines()` calls in the same file in
+the Rules worker. Each command must use the expected literal for the
+firewall UCI listing or the nft ruleset listing.
 
-The check covers those direct calls and their apparent local bindings.
-The installed smoke establishes worker invocation and observed replies.
-Indirect callees and request flow through the launcher and guard are
-outside this contract.
+The helper must call the imported `popen()` directly with exactly two
+arguments. The first argument must be the first formal parameter of the
+helper. The second must be the literal read mode. The query rejects
+modeled writes to that parameter.
+
+The fixtures include a different or indirect command, a changed sink
+argument, an incorrect mode, an extra argument and a reassigned helper
+parameter. The query covers direct calls and their apparent local
+bindings. It excludes indirect calls and request flow through the
+launcher and guard. The smoke test with installed packages shows which
+worker runs and which replies it sends.
 
 ### WAN and adaptive state-file open contract
 
-The pinned inventory checks direct calls named `open` in the two state
-modules. The shipped projection requires two exclusive creations per
-module with literal `'wx'` and `0600`, plus one two-argument `'r+'`
-reopen per module. Matching calls must use the source-declared named
-import from `fs`.
+The pinned query examines direct `open` calls in the two state modules.
+Each staged module must use the named import from `fs` for these calls.
 
-The fixtures exercise the accepted open and reopen shapes plus a different
-creation mode, wider permissions, missing permissions, an extra reopen
-argument, and an import from another module. This verifies the call
-arguments and import shapes. Path identity, lock behavior, filesystem
-races, and resulting ownership or mode are runtime properties.
+- Two calls create files exclusively with the literals `'wx'` and `0600`.
+- One call reopens a file with two arguments and the literal `'r+'`.
+
+The fixtures include the permitted calls, a different creation mode,
+wider or missing permissions, an extra reopen argument and a different
+import module. The query validates arguments and imports. Only runtime
+checks can establish path identity, lock behavior, filesystem races and
+the resulting ownership or mode.
 
 ### WAN UCI argument contract
 
-The workflow inventories direct dot calls to `set`, `delete`, `save`,
-`revert`, and `commit` in the shipped WAN `direct.uc`. It requires the
-literal `firewall` package and `log` option for the named writer's
-`set` and `delete`, and one literal `firewall` argument for the
-expected `save`, `revert`, and `commit` sites.
+The workflow identifies direct calls that use dot notation in the WAN
+module `direct.uc`. It applies these rules.
 
-The controls change the package, option, receiver, and argument form,
-including an extra argument, spread, and optional calls. The inventory matches
-source receiver names. It does not resolve a libuci cursor at runtime or
-prove section identity, write ordering, rollback, or commit scope. Native
-host and installed-package tests cover those behaviors.
+- The named writer must use the literal package `firewall` and option `log` for `set` and `delete`.
+- Each expected call to `save`, `revert` or `commit` must have only one argument, the literal `firewall`.
+
+The controls change the package, option, receiver and argument form.
+They include an extra argument, a spread argument and optional calls.
+The query compares receiver names in the source. It cannot identify a
+libuci cursor at runtime or establish section identity, write order,
+rollback or commit scope. Native host tests and tests with installed
+packages cover those behaviors.
 
 ### Poll, Resolver, and Logging Status source contracts
 
-- **Poll.** The three direct helper calls in `poll-owner.uc` use the
-  imported reply helpers and fixed guard path. The capture calls use the
-  source and filter stages with the expected deadlines, window, and
-  file-limit policy. The filter reads the source spool, and publish uses
-  the filter result. Fixtures vary the guard, arguments, spool, and
-  helper binding. The guarded compatibility collector in `guarded-reply.uc`
-  is covered by runtime tests.
-- **Resolver.** The request read uses the imported byte limit plus one.
-  The JSON parse uses the same local under conjunctive type, size, and NUL
-  checks. The inventory also checks the literal resolver load and the PTR
-  query with one retry, the unchanged `ptr` timeout parameter, and a
-  reverse-owner call. Fixtures cover a disjunction, reassignment, a shadowed
-  input, missing guards, and replaced or shadowed timeout parameters.
-- **Logging Status.** The two status modules contain the named UCI cursor
-  and the expected optional load and iteration of `firewall`. The worker's
-  load uses a cursor initializer with one `cursor()` branch and one `null`
-  branch. The inventory includes named dot and literal bracket calls for the
-  listed UCI operations, including `list_append`, `list_remove`, and `unload`.
-  Fixtures exercise cursor shadowing, a non-null fallback, other packages,
-  argument and receiver changes, and direct mutations.
+These queries compare the exact call counts in the package sources and
+classify fixtures by source line. They also examine the imported names
+and lexical relationships at the selected sites.
 
-These contracts compare exact shipped multiplicities and classify fixtures
-by source line. Imported names and lexical relationships are checked at the
-reviewed sites. Installed and host tests cover shell and C dispatch, session
-grants, worker supervision, DNS behavior, and UCI transaction effects.
+**Poll.** The three direct calls in `poll-owner.uc` use the imported
+reply helpers and the fixed guard path. The capture calls specify the
+source and filter stages with the expected deadlines, window and file
+limits. The filter reads the source spool. The publish operation uses
+the filter result.
+
+Fixtures change the guard, arguments, spool and helper binding.
+Runtime tests cover the guarded compatibility collector in
+`guarded-reply.uc`.
+
+**Resolver.** The request read uses the imported byte limit plus one.
+The JSON parser must use the same local variable after all type, size
+and NUL checks pass. The query examines the literal resolver load, the PTR
+query with one retry, the unchanged `ptr` timeout parameter and a
+reverse-owner call. Fixtures include a disjunction, reassignment, a
+shadowed input, missing guards and replaced or shadowed timeout parameters.
+
+**Logging Status.** The two status modules use the named UCI cursor and
+the expected optional load and iteration of `firewall`. The cursor
+initializer for the worker load has one `cursor()` branch and one `null`
+branch. The query covers named dot calls and literal bracket calls for
+the specified UCI operations, including `list_append`, `list_remove` and
+`unload`. Fixtures include cursor shadowing, a non-null fallback, other
+packages, argument and receiver changes, and direct mutations.
+
+Host tests and tests with installed packages cover shell and C dispatch,
+session grants, worker supervision, DNS behavior and UCI transaction effects.
 
 ## Fresh .pot source scan
 
-`i18n-scan.pl` is provided by the OpenWrt LuCI source tree; it is not a file
-tracked in this repository. In the local OpenWrt checkout at the repository
-root, its path is `openwrt/feeds/luci/build/i18n-scan.pl`. Point the required
-source-parity run at it explicitly:
+The matching LuCI/OpenWrt checkout supplies `i18n-scan.pl` and its
+runtime dependencies. This repository does not contain the scanner.
+If the repository root contains the `openwrt/` checkout, use the path
+below for the required source comparison.
 
 ```sh
 FWLIVE_I18N_REQUIRE_SCAN=1 \
@@ -275,73 +340,107 @@ FWLIVE_I18N_SCAN="$PWD/openwrt/feeds/luci/build/i18n-scan.pl" \
 ./scripts/fwlive-test.sh
 ```
 
-The scanner and its runtime prerequisites come from the matching LuCI/OpenWrt
-checkout. In a separate Git worktree without `openwrt/`, use the absolute
-scanner path from the local checkout instead of `$PWD/openwrt/…`. The upstream
-cut procedure is in
-[`upstream-openwrt.md`](upstream-openwrt.md).
+If a Git worktree has no `openwrt/` directory, use the absolute scanner
+path from the local checkout. For the upstream cut procedure, refer to
+[upstream-openwrt.md](upstream-openwrt.md).
 
 ## Formal models (TLA+/TLC)
 
-The versioned models, TLC configs, and runner are under `formal/` and
-`scripts/formal-tlc.sh`. Run the complete model suite, including the eleven
-expected counterexample configurations (eight invariant violations and three
-temporal-property violations), with:
+The `formal/` directory contains the models and TLC configurations.
+For the four release checks (TLC, replay, induction and Quint), use a
+Linux x86_64 host with these tools.
+
+- Bash, Git and Python 3
+- Node.js 22.9.0 or later with npm
+- Java 21 or later on `PATH`
+- Linux utilities including `flock`, `mktemp`, `awk`, GNU `timeout`, `tar` and `sha256sum`
+
+Before Quint, install the locked Node dependencies with
+`npm ci --ignore-scripts`.
+
+Use this command for the full model suite. The suite includes 11 expected
+counterexamples. Eight violate invariants and three violate temporal
+properties.
 
 ```sh
 ./scripts/formal-tlc.sh
 ```
 
-For all four release formal checks (TLC, replay, induction and Quint), use
-Linux x86_64 with Bash, Git, Node.js 22.9.0 or newer with npm, Python 3, Java 21+
-on `PATH`, and the usual Linux utilities including `flock`, `mktemp`, `awk`,
-GNU `timeout`, `tar` and `sha256sum`. Install the locked Node dependencies with
-`npm ci --ignore-scripts` before Quint.
+The TLC runner downloads the official TLA+ v1.7.4 tools JAR and validates
+its SHA-256 checksum before use. Induction and Quint each download the
+specified Apalache archive and validate the archive and JAR checksums.
+These downloads need `curl` and network access.
 
-The TLC runner fetches the official TLA+ v1.7.4 tools jar and verifies its
-pinned SHA-256 before execution. Induction and Quint each fetch the pinned
-Apalache archive and verify both archive and jar checksums. These default
-download paths require `curl` and network access. To supply prefetched artifacts:
+To use local copies of the tools, set these variables before the tests.
 
 ```sh
 export TLA2TOOLS_JAR=/absolute/path/to/tla2tools.jar
 export FWLIVE_APALACHE_ARCHIVE=/absolute/path/to/apalache.tgz
 ```
 
-Both overrides retain checksum validation; the Apalache override is used by
-both induction and Quint. They avoid those tool downloads, but Node dependency
-installation still requires registry access or a populated npm cache.
-TLC state files go into a temporary directory and are removed
-when the run finishes. Set `FWLIVE_TLC_DIAGNOSTICS_DIR=/path/to/diagnostics`
-to retain a log for each TLC invocation and runner provenance; state files
-remain temporary.
+The runners still validate all checksums. Induction and Quint use the
+same Apalache override. Installation of Node dependencies still needs
+registry access or an npm cache with the necessary files.
 
-The rollback capture/projection suite also has an actual TLC replay step. Run it
-as a separate invocation after the default model suite:
+TLC uses a temporary directory for state files and removes them at exit.
+To keep a log of each TLC invocation and the runner provenance, set
+`FWLIVE_TLC_DIAGNOSTICS_DIR=/path/to/diagnostics`. The state files stay
+temporary.
+
+### Rollback replay
+
+After the default model suite, run the TLC replay for rollback capture
+and projection separately.
 
 ```sh
 ./scripts/formal-rollback-trace-replay.sh
 ```
 
-Set `FWLIVE_ROLLBACK_TRACE_DIAGNOSTICS_DIR=/path/to/diagnostics` to retain its
-raw observations, projection output, generated replay `.cfg` files, and nested
-TLC stdout. Temporary TLC state files are still removed at exit.
+To keep the replay results, set
+`FWLIVE_ROLLBACK_TRACE_DIAGNOSTICS_DIR=/path/to/diagnostics`.
+These results include raw observations, projection output, generated
+replay `.cfg` files and nested TLC stdout. The runner removes temporary
+TLC state files at exit.
 
-An opt-in native UCI comparison checks selected replay-provider observations
-against a real libuci CLI in temporary configuration directories. It compares
-anonymous and canonical reads, absent and explicit-zero values, staged and
-reverted changes, ordinary failed-reload restoration, and one committed
-reorder during a failed reload. It also confirms that the old missing
-canonical-read handler fails the comparison. It uses the existing zone fixture
-for the reorder comparison; it does not run TLC or a firewall reload.
+### Optional native UCI comparison
+
+This test compares selected observations from the replay provider with
+the libuci CLI in temporary configuration directories. It covers these
+cases.
+
+- Anonymous and canonical reads
+- Missing values and explicit zero values
+- Staged and reverted changes
+- Restoration after a failed reload
+- One committed reorder during a failed reload
+
+The test also makes sure that the comparison fails if the replay
+provider cannot read a canonical ID. It uses the existing zone fixture for the reorder.
+It does not run TLC or reload the firewall.
+
+Use the pinned stock CLI on a disposable host. Make sure that no other
+process writes to UCI during the test. Make sure that
+`/tmp/.uci/firewall` does not exist. Stock libuci searches the default
+delta path even when `-t` changes the save directory.
+
+The comparison confirms that the default delta file is absent before
+and after each native CLI invocation and at exit. A marker in the temporary directory records
+each violation. The test fails even if the helper hides a read failure.
+The test keeps its own configuration and deltas in temporary directories.
+It samples the host path only at command boundaries.
+
+The comparison needs Bash, dash, Python, `flock` and the specified CLI.
+It limits each subprocess to 30 seconds. To use an existing CLI, specify
+its absolute path.
 
 ```sh
 FWLIVE_NATIVE_UCI=/absolute/path/to/uci python3 tests/fwlive-rollback-native-uci.test.py
 ```
 
-For reproducible host evidence, one tested build uses OpenWrt UCI commit
-`74f6277aabffc943d026f406df57c22595134c42`. In a disposable directory with
-Git and a C compiler, its CLI can be built without libubox as follows:
+To reproduce the tested build, use OpenWrt UCI commit
+`74f6277aabffc943d026f406df57c22595134c42`. Use a temporary directory
+with Git and a C compiler. These commands build the CLI without libubox
+and start the comparison.
 
 ```sh
 git clone https://git.openwrt.org/project/uci.git uci-src
@@ -353,71 +452,77 @@ cc -O2 -std=gnu99 -DUCI_PREFIX='"/usr"' -Iuci-src \
 FWLIVE_NATIVE_UCI="$PWD/uci" python3 /absolute/path/to/fwlive/tests/fwlive-rollback-native-uci.test.py
 ```
 
-On the development x86-64 host this build's CLI SHA-256 was
-`fcd3d2e91e5ebbabd60f585a13a05808b180277c88d2137b1bb9cb48e313dc7b`;
-the guarded comparison took 3.68 seconds. Binary hashes depend on compiler
-and host.
-The check requires Bash, dash, Python, `flock` and the supplied CLI, and bounds
-each subprocess to 30 seconds. The per-PR replay continues to use its existing
-fixtures. This opt-in comparison normalizes canonical IDs and checks the first
-`-X show` line consumed by the production helper. Its scope is the listed
-behaviors on the tested host CLI.
+On the x86_64 development host, the CLI had this SHA-256 checksum.
 
-Use the pinned stock CLI on a disposable host without concurrent UCI writers
-or `/tmp/.uci/firewall`. Stock libuci still searches its default delta path
-when `-t` changes the save directory.
-The comparison checks the default delta path before and after every native CLI
-invocation and at exit. A scratch marker makes a detected violation fail even
-when the helper masks a failed read. Its own config and deltas live in scratch
-directories. The absence checks sample the host path at command boundaries.
+`fcd3d2e91e5ebbabd60f585a13a05808b180277c88d2137b1bb9cb48e313dc7b`
 
-The **formal TLC** Actions workflow runs on pull requests and pushes to
-`master`/`main`, and remains available through `workflow_dispatch`. Its
-always-reporting `formal-tlc` job uses `scripts/ci-formal-paths.sh` to skip TLC
-only when every changed path is explicitly known to be unrelated. Relevant or
-unclassified paths, empty diffs, invalid base/head SHAs, and diff/fetch errors
-run the full model suite and separate rollback replay. The normal host suite
-keeps the cheap tooling-integrity and capture/projection checks.
+The guarded comparison took 3.68 seconds. The binary checksum depends on
+the compiler and host. The comparison normalizes canonical IDs and examines
+the first `-X show` line that the production helper reads. The results
+apply only to the listed behaviors on that host CLI. The replay for each
+pull request (PR) keeps its existing fixtures.
 
-GitHub check context: `formal-tlc` (workflow: `formal TLC`, GitHub Actions app). Workflow execution does not
-make it a required status check. The current repository branch protection has
-no required status checks and no rulesets; an owner must add this check to
-branch protection or a ruleset. No merge queue is configured; add a
-`merge_group` trigger if a merge queue is introduced.
+### Formal checks in CI
+
+The **formal TLC** workflow runs on PRs and pushes to `master` or `main`.
+You can also start it with `workflow_dispatch`. The `formal-tlc` job
+always reports a result. It uses `scripts/ci-formal-paths.sh` to skip
+TLC only if every changed path is known to be unrelated.
+
+The job runs the full model suite and the separate rollback replay for
+any of these conditions.
+
+- Relevant paths or paths without a classification
+- Empty diffs or invalid base or head SHAs
+- Diff or fetch errors
+
+The standard host suite keeps the tooling integrity checks and the capture
+and projection checks.
+
+The GitHub Actions app reports the `formal-tlc` check for the `formal TLC`
+workflow. The repository has no required status checks in branch protection
+and no rulesets. To make this check mandatory, a repository owner must
+add it to branch protection or a ruleset. The repository has no merge
+queue. If you add a merge queue, add a `merge_group` trigger.
 
 ### Renderer tests do not render
 
-`tests/lib/load-fwlive-module.js` stubs LuCI's `E()` as a plain object
-constructor (`fakeE`) that never builds DOM. Renderer tests therefore assert on
-descriptive objects, which is fine for structure but means **a value reaching an
-HTML sink instead of a text node is invisible to them**.
+The harness in `tests/lib/load-fwlive-module.js` replaces LuCI `E()`
+with `fakeE`. This stub creates plain objects and does not build a DOM.
+The tests examine the structure of these objects. **They cannot detect
+when an HTML sink receives a value that must go to a text node.**
 
-When changing a renderer, make sure that an `E()` reproduces upstream
-`dom.append` semantics. Recipe: `.cursor/skills/security-audit/SKILL.md`.
+When you change a renderer, use an `E()` implementation that reproduces
+the upstream `dom.append` behavior. Refer to
+`.cursor/skills/security-audit/SKILL.md` for the procedure.
 
-`tests/lib/load-fwlive-view.js` (via `luci-e-harness.js`) now has a minimal
-`classList`, `style.setProperty`/`removeProperty`, and `querySelector` so
-map/tint branches such as `applyTintFallback` can run in the host suite.
-`probeRowTintPaint` still needs a real `getComputedStyle` paint delta, so
-that path stays Playwright / Tier-2.
+Through `luci-e-harness.js`, `tests/lib/load-fwlive-view.js` supplies a
+minimal `classList`, `style.setProperty`, `style.removeProperty` and
+`querySelector`. The host suite can run map and tint branches such as
+`applyTintFallback`. The `probeRowTintPaint` function needs an actual
+change in the paint values from `getComputedStyle`. Use the Tier-2
+Playwright tests for this function.
 
 ## Live View CSS (`fwlive.css` → `css.js`)
 
-Author styles in plain CSS, then embed into the LuCI module LuCI injects at runtime:
+1. Edit the styles in `fwlive.css`.
+2. Run the command below to embed the CSS in the LuCI module.
 
 ```sh
 # edit: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/fwlive.css
 node scripts/embed-fwlive-css.js
 ```
 
-That regenerates `…/fwlive/css.js` (`styleText` string). Do not edit `css.js` by hand;
-`tests/fwlive-theme-css.test.js` fails if the committed file is stale.
+The script regenerates the `styleText` string in `…/fwlive/css.js`.
+LuCI injects the CSS at runtime. Do not edit `css.js` by hand.
+If the committed file is out of date, `tests/fwlive-theme-css.test.js` fails.
 
 ## Installed RPC smoke on OpenWrt 25.12.5
 
-[Run the offline signed package smoke](../evidence/issue-1623-installed-rpc.md)
-to check all six authenticated HTTP methods on x86 and ARM64. It creates its
-own disposable guests for the standalone app and the optional runtime.
+On x86 and ARM64, run the [offline installation test](../evidence/issue-1623-installed-rpc.md) with files from the signed feed.
+It covers all six RPC methods over authenticated HTTP.
+The test creates disposable guests for the app alone and for the app
+with the optional runtime.
 
 ## QEMU smoke (guest running)
 
@@ -430,35 +535,39 @@ own disposable guests for the standalone app and the optional runtime.
 ./scripts/qemu-logging-uninstall-smoke.sh   # uninstall restores WAN log baseline (guest required)
 ```
 
-Checks: ubus, rpcd rules, LuCI HTTP, firewall log pipeline, uninstall baseline restore.
+These tests cover ubus, rpcd rules, LuCI HTTP access, firewall logs
+and restoration of the WAN logging baseline after package removal.
 
-The Playwright lab bundle seeds synthetic pass and drop messages using guest
-`logger`, alongside real ping traffic, and waits up to five attempts for both
-messages to appear in `logread`. Mixed actions ensure its action-filter
-assertion changes visible rows even when keyed rendering reuses unchanged rows.
-The synthetic messages exercise parsing and UI filtering; the required
-`qemu-smoke-fwlive.sh --require-log-pipeline` check proves real firewall logging.
+The Playwright tests use real ping traffic and the guest `logger` command.
+The command adds synthetic pass and drop messages. The tests make up to
+five attempts to find both messages in `logread`. With both actions
+present, the action filter changes the visible rows even if the renderer
+reuses unchanged rows.
+
+The synthetic messages exercise the parser and UI filters. To confirm
+actual firewall logging, use the required
+`qemu-smoke-fwlive.sh --require-log-pipeline` check.
 
 ## Version validation (full cell)
 
-One version + architecture:
+For one version and architecture, select the applicable command.
 
 ```sh
 ./scripts/validate-openwrt.sh --version 24.10
 ./scripts/validate-openwrt.sh --version 23.05 --qemu-target x86 --skip-build
 ```
 
-All smokeable x86 versions:
+For all x86 versions with smoke tests, use this command.
 
 ```sh
 ./scripts/validate-openwrt-all.sh smoke-x86 --skip-build
 ```
 
-Details: [`../validation-matrix.md`](../validation-matrix.md)
+Refer to the [validation matrix](../validation-matrix.md) for details.
 
 ## Acceptance criteria
 
-Functional, performance, and sign-off tables: [`../fwlive-acceptance.md`](../fwlive-acceptance.md).
+Refer to the [acceptance criteria](../fwlive-acceptance.md) for the functional, performance and sign-off requirements.
 
 ## CI-friendly sequence
 
@@ -467,41 +576,50 @@ Functional, performance, and sign-off tables: [`../fwlive-acceptance.md`](../fwl
 ./scripts/validate-openwrt-all.sh smoke-x86 --skip-build
 ```
 
-`smoke-x86` skips **snapshot** (minimal image, no LuCI).
+The `smoke-x86` command skips **snapshot** because its minimal image has no LuCI.
 
 ### Real jshn compatibility (#316)
 
-Install `busybox`, `cmake`, a C compiler and `libjson-c-dev`, then run
-`./scripts/install-host-jshn.sh --all` before `./scripts/fwlive-test.sh`.
-The installer uses matched libubox binaries and shell libraries in
-`~/.cache/fwlive-jshn` (`FWLIVE_JSHN_PREFIX` overrides this directory).
-No system library is replaced. All three pinned release pairs (23.05, 24.10,
-25.12 in `scripts/jshn-pins.txt`) are mandatory in the compatibility gate,
-even when their shell libraries have identical contents.
-`bash tests/install-host-jshn.test.sh` checks repeat installs and pin mismatch
-handling. Ordinary dash tests remain separate from these BusyBox ash tests.
-`./scripts/fwlive-test.sh` runs `tests/fwlive-logging.test.sh` as its own
-labelled step. `tests/fwlive-rpcd-security.test.js` still execs that file
-when run standalone. That invocation allows two minutes for the entire logging
-suite. Individual commands keep their 30-second cap. The runner sets
-`FWLIVE_LOGGING_VIA_RUNNER=1` to avoid running the suite twice.
-The rpcd selftest uses the matched BusyBox/jshn
-pair (24.10 by default; select another supported pair with
-`FWLIVE_JSHN_RELEASE`). A missing pair is a test failure, not a successful skip.
+1. Install `busybox`, `cmake`, a C compiler and `libjson-c-dev`.
+2. Run `./scripts/install-host-jshn.sh --all`.
+3. Run `./scripts/fwlive-test.sh`.
+
+The installer puts matching libubox binaries and shell libraries in
+`~/.cache/fwlive-jshn`. To change this directory, set `FWLIVE_JSHN_PREFIX`.
+The installer does not replace system libraries.
+
+The compatibility tests need all three release pairs in
+`scripts/jshn-pins.txt` (23.05, 24.10 and 25.12). This applies even if
+the shell libraries have identical contents. The command
+`bash tests/install-host-jshn.test.sh` tests repeated installations and
+version mismatches. The dash tests run separately from the BusyBox ash tests.
+
+The `./scripts/fwlive-test.sh` runner starts `tests/fwlive-logging.test.sh`
+as a separate step. It sets `FWLIVE_LOGGING_VIA_RUNNER=1` to prevent a
+second run. If you run `tests/fwlive-rpcd-security.test.js` on its own,
+it starts the logging suite. That invocation has a two-minute limit for
+the suite and a 30-second limit for each command.
+
+The rpcd self-test uses the matching BusyBox and jshn pair for 24.10 by
+default. To select a different supported pair, set `FWLIVE_JSHN_RELEASE`.
+If the pair is missing, the test fails.
 
 ### Quint polling conformance pilot
 
-`npm run test:formal-quint` checks the finite polling model and replays generated
-ITF traces against the shipped coordinator, including mutation controls. Tool
-pins, setup, event bounds, provenance, and the separate view-fencing evidence
-are in [the polling fidelity map](../../formal/poll-coordinator/README.md).
+The `npm run test:formal-quint` command examines the finite polling model.
+It replays generated ITF traces against the shipped coordinator and includes
+mutation controls. Refer to the [polling fidelity map](../../formal/poll-coordinator/README.md)
+for tool versions, setup, event limits, provenance and separate evidence
+for view fencing.
 
 ### Rollback induction
 
-`./scripts/formal-induction.sh` checks arbitrary-history safety through explicit
-init, one-step preservation and safety implication obligations, for both Nat and
-the deployed generation cap. It also checks cap preservation and rejects a
-weakened guard. Java 21+ is required; tooling is pinned and checksummed. Set
-`FWLIVE_INDUCTION_DIAGNOSTICS_DIR` to retain evidence. The `formal-tlc` workflow
-job runs it separately from finite TLC and concrete replay. See the owning
-[contract and limitations](../../formal/wan-log-lock/README-wan-log-lock.md#inductive-rollback-safety-1322).
+The `./scripts/formal-induction.sh` script examines safety for arbitrary
+histories. It uses initialization, one-step preservation and safety
+implication obligations for both Nat and the deployed generation cap.
+It also examines cap preservation and rejects a weakened guard.
+
+Use Java 21 or later. The script validates the checksums of the pinned
+tools. To keep the evidence, set `FWLIVE_INDUCTION_DIAGNOSTICS_DIR`.
+The `formal-tlc` job runs induction separately from finite TLC and
+concrete replay. Refer to the [contract and limitations](../../formal/wan-log-lock/README-wan-log-lock.md#inductive-rollback-safety-1322).

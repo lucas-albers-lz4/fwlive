@@ -2,24 +2,26 @@
 
 ## Principles
 
-- **Small steps** — one behavior per change. For UI changes, make sure that it works in CLI and QEMU LuCI.
-- **Parser sync** — edit `CLASSIFY_SPEC` in `core/fwlive-log.js`, mirror the same object in `htdocs/.../fwlive/log.js`, then run `./scripts/gen-all.sh`. Commit the regenerated shell and ucode assets and both package fingerprints. Keep preserve-region presentation in parity.
-- **Output encoding** — untrusted values must reach the DOM as text nodes, never through an HTML sink; applies to every renderer, including values that look constrained — see [Security model § Invariants](security-model.md#invariants)
-- **No scope creep** — MVP is done; backlog items are in [`../ROADMAP.md`](../ROADMAP.md)
+- Change one behavior at a time.
+- For UI changes, make sure that the CLI and LuCI in QEMU both work.
+- For classifier changes, use the [parser procedure](#parser-sync--codegen).
+- In every renderer, put untrusted values in DOM text nodes, even if the values appear to have limits.
+- Never send untrusted values to an HTML sink. Refer to the [security invariants](security-model.md#invariants).
+- Keep unrelated changes separate. The minimum viable product (MVP) is complete. The [roadmap](../ROADMAP.md) lists the remaining work.
 
 ## Tabs (shell + shipped JS)
 
-Use tab characters, not spaces, for indentation in shipped shell under
-`root/usr/libexec/` and shipped JavaScript under `htdocs/`. Prettier enforces
-tabs for JS via [`.prettierrc.json`](../../.prettierrc.json) (`useTabs: true`).
-Editors follow [`.editorconfig`](../../.editorconfig) on those shipped paths.
+Use tabs for indentation in the shell scripts under `root/usr/libexec/`
+and the JavaScript files under `htdocs/`. Prettier enforces tabs for
+JavaScript with `useTabs: true` in [`.prettierrc.json`](../../.prettierrc.json).
+Editors use [`.editorconfig`](../../.editorconfig) for these paths.
 
-The shell gate is a physical-line check, not a parser: a line whose indent
-prefix starts with a space (`/^ /`) fails, including space-only lines and
-space-leading heredoc text. Empty lines, tab-only lines, and tabs followed
-by alignment spaces pass.
+The shell check examines each physical line without a parser. It rejects
+any line that starts with a space (`/^ /`). This includes lines with only
+spaces and heredoc text that starts with a space. Empty lines, lines with
+only tabs and lines with alignment spaces after tabs pass.
 
-Verify before commit:
+Before you commit, run both commands.
 
 ```sh
 npm run lint:format                # shipped JS tabs (Prettier useTabs)
@@ -28,114 +30,145 @@ npm run lint:format                # shipped JS tabs (Prettier useTabs)
 
 ## Change workflow
 
-Use a **Linux x86_64** host for build and test commands — see [Environment](environment.md).
+Use a **Linux x86_64** host for builds and tests. Refer to
+[Environment](environment.md).
 
-1. Edit code (`core/` and/or LuCI package)
-2. Run `./scripts/fwlive-test.sh`
-3. Run `./scripts/validate-baseline.sh`
-4. If shipped LuCI JavaScript changed, run `npm run test:view` (see [build-and-test.md](build-and-test.md))
-5. If LuCI or rpcd changed:
+1. Edit the applicable files in `core/`, the LuCI package or both.
+2. Run `./scripts/fwlive-test.sh`.
+3. Run `./scripts/validate-baseline.sh`.
+4. If you changed the JavaScript in the LuCI package, run `npm run test:view`. Refer to [Build and test](build-and-test.md).
+5. If you changed LuCI or rpcd, install the changes on the running guest.
    ```sh
    ./scripts/qemu-install-fwlive.sh    # sync to running guest
-   # manual check: http://localhost:8080/cgi-bin/luci/admin/status/fwlive
    ```
-6. For release-level confidence:
+6. If you changed LuCI or rpcd, examine the result at http://localhost:8080/cgi-bin/luci/admin/status/fwlive.
+7. For release validation, run this command.
    ```sh
    ./scripts/validate-openwrt.sh --version 24.10 --skip-build
    ```
 
 ## Changelog entries
 
-Each PR that changes a notable user-visible behavior must update
-[`CHANGELOG.md`](../../CHANGELOG.md) under `## [Unreleased]` in that same PR.
-Describe the observable outcome concisely and include an issue or PR reference;
-cover each distinct user change in a bundled PR. Test-only, tooling, and
-internal refactor changes can omit a user changelog entry unless they change a
-user or maintainer workflow.
+If a pull request (PR) changes important behavior that users can see,
+update [`CHANGELOG.md`](../../CHANGELOG.md) in that PR.
+
+1. Under `## [Unreleased]`, briefly describe each change that users can see.
+2. Include a reference to the issue or PR.
+
+PRs for tests, tools or internal code changes can omit this entry.
+If these changes affect user or maintainer procedures, include an entry.
 
 ## Parser sync / codegen
 
-`fwlive-test.sh` includes classify goldens, shell↔JS parity, and freshness checks:
+The `fwlive-test.sh` script compares classifier results with expected
+values and compares the shell and JavaScript results. It also makes sure
+that the generated files are current.
 
-| Script | Role |
-|--------|------|
-| `gen-shell-classifier.js` | **Codegen** — emits `fwlive-is-firewall-event.sh` from `CLASSIFY_SPEC` |
-| `gen-luci-wrapper.js` | **Gate** — deep-equals full LuCI `CLASSIFY_SPEC` to core, checks preserve markers / bans `Array.includes` and `Object.values` in shipped `log.js`; re-emits committed `log.js` bytes (does not transform shared logic) |
+1. Edit `CLASSIFY_SPEC` in `core/fwlive-log.js`.
+2. Copy the same object to `htdocs/.../fwlive/log.js`.
+3. Keep the presentation code in the preserve regions consistent.
+4. Run `./scripts/gen-all.sh`.
+5. If the script reports a difference in LuCI, correct the LuCI file.
+6. After a correction, run `./scripts/gen-all.sh` again.
+7. Commit both source files, the generated shell and ucode files, and the app and runtime fingerprints.
 
-Update both `core/fwlive-log.js` and the LuCI `CLASSIFY_SPEC` mirror before running `./scripts/gen-all.sh`. The generator updates the shell and ucode classifiers and the app and runtime fingerprints. Fix any LuCI drift the generator reports and commit the updated assets. SDK package builds use the checked-in files.
+The SDK uses the committed files. Do not edit the generated shell
+classifier by hand.
 
-Shipped LuCI JavaScript (view and `luci-static/resources/fwlive/**`) is linted
-with ESLint **`ecmaVersion: 2020`** — treat that as the enforced syntax ceiling
-for new code in those paths. Syntax above ES2020 fails the required lint run in
+| Script | Function |
+|--------|----------|
+| `gen-shell-classifier.js` | Generates `fwlive-is-firewall-event.sh` from `CLASSIFY_SPEC`. |
+| `gen-luci-wrapper.js` | Compares the complete LuCI `CLASSIFY_SPEC` object with the core object. It examines the preserve markers and rejects `Array.includes` and `Object.values` in the shipped `log.js`. It writes the committed bytes of `log.js` without changes to the shared logic. |
+
+ESLint uses **`ecmaVersion: 2020`** for the LuCI view and
+`luci-static/resources/fwlive/**`. Use only ES2020 or earlier syntax in
+these files. Later syntax fails the mandatory lint step in
 `scripts/fwlive-test.sh`.
 
-The `Array.includes` / `Object.values` check in `gen-luci-wrapper.js` bans those
-two API names in shipped `log.js` only; it is a wrapper contract, not the syntax
-floor. Remove or relabel it only after the wrapper contract and supported browser
-floor are revalidated.
+The two API restrictions apply only to the shipped `log.js`. They are
+part of the wrapper contract and do not set the syntax limit. Before you
+remove or rename this check, validate the wrapper contract and the minimum
+browser versions again.
 
 ## Feed / package changes
 
-- `Makefile` — `LUCI_DEPENDS`, version, maintainer. `PKG_VERSION` and `APP_VERSION` in `fwlive/constants.js` must match
-- `menu.d` — path `admin/status/fwlive`
-- `rpcd/acl.d` — grant `fwlive.rules`, `fwlive.poll`, `fwlive.resolve`, `fwlive.logging_status` (read); `fwlive.enable_wan_logging`, `fwlive.disable_wan_logging` (write). Do **not** grant `ubus log.read` — poll performs filtered log reads inside the root rpcd plugin
+- In `Makefile`, update `LUCI_DEPENDS`, the version and the maintainer as applicable.
+- Keep `PKG_VERSION` in `Makefile` equal to `APP_VERSION` in `fwlive/constants.js`.
+- In `menu.d`, use the path `admin/status/fwlive`.
+- In `rpcd/acl.d`, keep read and write permissions separate.
+
+| Access | Methods |
+| --- | --- |
+| Read | `fwlive.rules`, `fwlive.poll`, `fwlive.resolve`, `fwlive.logging_status` |
+| Write | `fwlive.enable_wan_logging`, `fwlive.disable_wan_logging` |
+
+**Do not grant `ubus log.read` in the fwlive ACL.** The rpcd plugin runs
+as root and filters the log for `poll`. The caller needs a separate
+System Log grant.
 
 ## Security-relevant changes
 
-Renderers, the rpcd plugin, shell helpers, and the release pipeline all sit on a
-trust boundary. Read [Security model](security-model.md) before changing them,
-and report vulnerabilities privately per [`../../SECURITY.md`](../../SECURITY.md)
-rather than opening an issue.
+Renderers, the rpcd plugin, shell helpers and the release pipeline cross
+trust boundaries. Before you change these components, read the
+[security model](security-model.md). Report vulnerabilities privately as
+specified in [`SECURITY.md`](../../SECURITY.md). Do not open a public issue.
 
-Package README: [`../../openwrt-feed/luci-app-fwlive/README.md`](../../openwrt-feed/luci-app-fwlive/README.md)
+Refer to the [package README](../../openwrt-feed/luci-app-fwlive/README.md).
 
 ## Documentation
 
 | Audience | Update |
 |----------|--------|
 | End user | [`../user/`](../user/README.md) |
-| Developer | [`../developer/`](../developer/README.md) + deep refs in `docs/` |
+| Developer | [`../developer/`](../developer/README.md) and reference documents in `docs/` |
 | Both | Root [`README.md`](../../README.md) |
-| Screenshots | `node scripts/capture-fwlive-screenshots.mjs` — see [`../user/assets/capture-screenshots.md`](../user/assets/capture-screenshots.md) |
+| Screenshots | `node scripts/capture-fwlive-screenshots.mjs` as specified in [`../user/assets/capture-screenshots.md`](../user/assets/capture-screenshots.md) |
 
-Keep user docs free of QEMU/SDK detail; keep developer docs free of marketing language.
+Keep QEMU and SDK details out of user documentation. Keep marketing
+language out of developer documentation.
+
+Use [ASD-STE100 Issue 9](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf)
+for prose. Use the imperative form and one action per sentence for
+instructions. Put the condition before the action. Limit instructions to
+20 words per sentence. Limit descriptions to 25 words per sentence.
+
+Use the dictionary to check the meaning and part of speech. Keep the
+applicable technical terms. Keep commands, output, and UI labels exact.
 
 ### Single source of truth
 
-Every rule has exactly one **owner** document. Everything else links to it
-instead of restating it. A stale copy of a rule is worse than no copy — an
-inverted claim about output encoding survived in `architecture.md` long enough
-to be built against (#137).
+Each rule has one **owner** document. In other documents, link to the
+owner. Copies can become incorrect. For example, developers used an
+incorrect statement about output encoding in `architecture.md` (#137).
 
 | Owner | Rules it owns |
 |-------|---------------|
 | [security-model.md](security-model.md) | Trust boundaries, output encoding, untrusted inputs, ACL scope, supply-chain surface |
 | [security-review.md](security-review.md) | Review state — surface coverage, proof class per control, open findings, accepted residuals |
 | [test-approach.md](test-approach.md) | Defect-driven test selection, evidence states, fidelity levels, and coverage-review criteria |
-| [contributing.md](contributing.md) | Contributor workflow, parser sync / codegen, package and version rules, tabs in shell and shipped JS, documentation conventions (not the agent PR gate — see pr-cycle.md) |
+| [contributing.md](contributing.md) | Contributor procedures, parser synchronization, code generation, packages, versions, indentation and documentation conventions |
 | [build-and-test.md](build-and-test.md) | Commands, what each gate covers, test caveats |
 | [architecture.md](architecture.md) | Module split, data path, design rationale |
-| [pr-cycle.md](pr-cycle.md) | Issue triage, independent risk-tiered PR reviews, finding disposition, and merge gate |
+| [pr-cycle.md](pr-cycle.md) | Issue triage, independent PR reviews by risk level, action on findings and conditions for merge |
 | [upstream-openwrt.md](upstream-openwrt.md) | Cut into `openwrt/luci`, FormalityCheck, `.pot`/Weblate, dual-track feed |
 | [coderabbit.md](coderabbit.md) | CodeRabbit draft/Ready behavior, rate limits, round completion protocol |
-| [issue-authoring.md](issue-authoring.md) | Review findings filed as issues — body skeleton, policy, optional label hints, example; implementation issues stay free-form |
+| [issue-authoring.md](issue-authoring.md) | Format, policy, optional labels and example for issues from review findings. Implementation issues can use any format. |
 | `.cursor/skills/security-audit/SKILL.md` | Audit procedure and re-verification commands |
-| [`../../CHANGELOG.md`](../../CHANGELOG.md) | Release history — a record, never a rule source |
+| [`../../CHANGELOG.md`](../../CHANGELOG.md) | Release history only |
 
-When a rule changes, edit its owner. If the edit forces prose changes in a second
-file, that second copy is drift — consolidate it.
+When a rule changes, edit its owner. If the same rule occurs in another
+file, replace the copy with a link.
 
-**Restating is allowed in exactly these forms:**
+You can repeat information only in these three forms.
 
-| Allowed | Shape |
+| Form | Permitted content |
 |---------|-------|
-| Imperative at the point of action | One sentence where the work happens (e.g. the `log.read` warning beside the ACL grant list). No rationale, no mechanics, no examples |
-| Router entry | A rule named in one line plus a link — [`../../AGENTS.md`](../../AGENTS.md) |
-| Check command | The procedure that needs a fact may own *how* to make sure that fact holds |
+| Instruction at the point of use | One command sentence, such as the `log.read` warning next to the ACL table. Omit reasons, mechanisms and examples. |
+| Entry in [`AGENTS.md`](../../AGENTS.md) | One line with the rule name and a link |
+| Check command | A procedure can specify how to confirm a condition that it needs. |
 
-Everything else stays single-sourced: rationale, code samples, upstream
-behaviour, threat descriptions, and multi-step procedures. If a restatement
-needs a "because", it belongs in the owner document.
+Keep reasons, code samples, upstream behavior, threat descriptions and
+procedures with multiple steps in the owner document only.
 
 ## Before publishing
 
@@ -143,4 +176,4 @@ needs a "because", it belongs in the owner document.
 
 ## Backlog (not MVP)
 
-Stages 6–7: DNS hover, digest/SSE — see [ROADMAP.md](../ROADMAP.md).
+Refer to the [roadmap](../ROADMAP.md) for DNS hover, the digest and server-sent events in stages 6 and 7.

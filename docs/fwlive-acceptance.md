@@ -1,74 +1,95 @@
 # Firewall Live View Acceptance Criteria
 
-> **Developers:** [Contributing](developer/contributing.md) · [Build & test](developer/build-and-test.md)
+> **Developers** · [Contributing](developer/contributing.md) · [Build & test](developer/build-and-test.md)
 
 ## MVP status
 
-**MVP and pre-backport feature work are complete** (stages 1–5 core, 4b, 3.4b, 5.6). Stage 6 (hostnames) and Stage 7 (server-side filter) are **done** — see [Stage 6](#stage-6--inspect--enrichment-done) and [Stage 7](#stage-7--transport-done) below. Remaining backlog: rule overlay, digest/SSE.
+The minimum viable product (MVP) and the features planned before the
+backport are complete. This work includes the core of stages 1 to 5 and stages
+4b, 3.4b and 5.6. Hostnames in [stage 6](#stage-6--inspect--enrichment-done)
+and the server-side filter in [stage 7](#stage-7--transport-done) are also
+complete. The rule overlay, digest and server-sent events (SSE) remain on
+the backlog.
 
-Run the checks again after changes — see [Build & test](developer/build-and-test.md) for the full command reference.
+After a change, repeat the checks in [Build and test](developer/build-and-test.md).
 
 ---
 
 ## Supported versions and targets
 
-`luci-app-fwlive` is architecture-independent. OpenWrt 25.12 ships the optional compiled runtime for `x86_64` and `aarch64_generic`. The browser invokes `fwlive.poll` and rpcd checks the same session's log access before reading the log. The lab results describe the listed guest or target.
+`luci-app-fwlive` is architecture-independent. OpenWrt 25.12 ships the optional compiled runtime for `x86_64` and `aarch64_generic`. The browser calls `fwlive.poll`. Before rpcd reads the log, it makes sure that the same session has log access. The lab results describe the listed guest or target.
 
 | OpenWrt | SDK build | Lab target | Release / end-to-end status |
 | ------- | --------- | ---------- | -------------------------- |
 | **21.02.7** (historical) | ✓ x86-64 (retired) | **x86_64** (KVM, fw3/iptables) | historical `qemu-smoke-fwlive.sh` (2026-06-20) |
 | **22.03.7** (historical) | ✓ x86-64 (retired) | **x86_64** (KVM) | historical `qemu-smoke-fwlive.sh` (2026-06-27) |
 | **24.10.8** | ✓ armsr-armv8, x86-64 | **armsr/armv8** (production) | ✓ LuCI, ubus, nft log, rules |
-| **24.10.8** | ✓ | **x86_64** (fast KVM lab) | ✓ primary dev loop |
+| **24.10.8** | ✓ | **x86_64** (fast KVM lab) | ✓ Daily development tests |
 | **23.05.5** | ✓ armsr-armv8 | **x86_64** (KVM) | ✓ `qemu-smoke-fwlive.sh` |
-| **23.05.5** | ✓ (same `_all` ipk) | armsr/armv8 | Same package; TCG QEMU boot slow — not re-signed in lab |
-| **25.12.5** | ✓ armsr-armv8, x86-64 | x86 + armsr (QEMU) | Signed v0.1.63 APKs passed installed all-six RPC checks on both guest architectures. v0.1.64 passed the live signed-feed install on x86-64. [Installed RPC evidence](evidence/issue-1623-installed-rpc.md) · [Feed smoke](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49635567510/job/152888333441) |
-| **snapshot** | ✓ matrix | — | Best-effort; not formally signed off |
+| **23.05.5** | ✓ (same `_all` ipk) | armsr/armv8 | The QEMU guest starts slowly under TCG. The lab did not repeat the sign-off for the same package. |
+| **25.12.5** | ✓ armsr-armv8, x86-64 | x86 + armsr (QEMU) | The v0.1.63 APKs from the signed feed passed all six RPC checks on both architectures. The live installation of v0.1.64 from the signed feed passed on x86-64. [Installed RPC evidence](evidence/issue-1623-installed-rpc.md) · [Feed smoke](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49635567510/job/152888333441) |
+| **snapshot** | ✓ matrix | — | Best effort only. No formal approval. |
 
-**Production target:** armsr **24.10.8**. **23.05.5** is supported (EOL). **22.03.7** / **21.02.7** are historical lab notes only — see [supported releases](supported-releases.md#2305x), [22.03 notes](supported-releases.md#2203x-historical), and [21.02 notes](supported-releases.md#2102x-historical).
+The production target is armsr **24.10.8**. The project still supports
+[23.05.5](supported-releases.md#2305x) after its end of life.
+The [22.03.7](supported-releases.md#2203x-historical) and
+[21.02.7](supported-releases.md#2102x-historical) lab notes are historical.
 
-**iptables LOG (issue #7):** On supported **23.05+** images, **firewall4/nft** is the path; log lines tagged `iptables` still classify. **21.02.x** iptables LOG was the historical primary path (lab sign-off on 21.02.7 x86) and is unsupported now. See [21.02 notes](supported-releases.md#2102x-historical).
+Supported images from 23.05 onward use **firewall4/nft** (issue #7).
+The parser still classifies log lines with the `iptables` tag.
+OpenWrt 21.02.x used iptables LOG as its primary source. The lab approved
+that configuration on [21.02.7 x86](supported-releases.md#2102x-historical).
+The project no longer supports it.
 
-Build: see [SDK build matrix](sdk-build-matrix.md) for the full command reference.
+For build commands, refer to the [SDK build matrix](sdk-build-matrix.md).
 
 ---
 
 ## Functional
 
-- Live view uses **adaptive** poll cadence (fast path ~1s; see [architecture](developer/architecture.md#design-choices) for 1/2/5s).
-- New firewall log lines appear without page reload.
-- Only firewall-shaped `log.read` lines are shown (stage 1).
-- Normalized schema: unix `timestamp`, `action` enum, `interface_in`/`out`, `flags`, `length` (stage 2).
-- Filters apply immediately for action/interface/protocol/src/dst/ports.
-- Quick search matches across all normalized fields.
-- URL hash preserves active filters on reload.
-- **Pause / Resume** freezes the table while polling continues; Resume updates the grid (stage 4b → A2 strip, #77).
-- **Limit** dropdown (25…2000, default 100) caps buffer and visible rows; persisted in browser (stage 4b).
-- **Rule labels** resolve UCI/fw4 names via `ubus fwlive rules` (stage 3.4b); test rule `fwlive-ping` falls back to cosmetic label.
-- **Filter operators:** prefix `!` for is-not / not-contains; action dropdown includes **not pass**, **not drop**, etc. (stage 5.6).
-- **Flood banner** appears under high ingest rate only (token bucket charges new events per poll, not full row count).
-- **Simple view** (default): Action, Time (compact), Interface, Flow, Proto, Rule; no horizontal scroll on typical laptop widths.
-- **Detailed view**: 14-column table including Message, Flags, Len, Dir (via the **Detail** view control).
-- **Detail toggle** persists in `localStorage` after user toggles; `view=detailed` in URL hash restores Detailed mode.
-- **Zero-configuration**: first visit shows live table with adaptive polling (fast path ~1/s; see [architecture](developer/architecture.md#design-choices)); empty state and **Help** are on-router (no build-host doc paths).
-- **Simple row expand**: click row shows full netfilter message; second click collapses; filter links do not toggle expand.
+### Log data and polling
+
+- On the first visit, Live View shows the table without configuration. The router supplies the empty state and **Help** without paths to the build host.
+- Live View adjusts the poll interval to 1, 2 or 5 seconds. Refer to the [architecture](developer/architecture.md#design-choices).
+- New firewall events appear without a page reload. Only firewall events from `log.read` appear (stage 1).
+- The normalized fields include the Unix `timestamp`, the `action` enumeration, `interface_in`, `interface_out`, `flags` and `length` (stage 2).
+- **Pause** stops table updates while polling continues. **Resume** updates the table (stage 4b, A2 strip, #77).
+- **Limit** sets the maximum number of buffered and visible rows from 25 to 2000. The browser saves this setting. The default is 100 (stage 4b). On a router with limited resources, the display can have a lower limit of 250 rows.
+- The flood banner appears only at high event rates. The token bucket counts only new events in each poll.
+
+### Filters and rule labels
+
+- Filters for action, interface, protocol, source, destination and ports apply immediately.
+- **Quick search** searches all normalized fields.
+- The URL hash keeps the active filters after a page reload.
+- The `!` prefix excludes exact or partial matches. The **Action** menu includes **not pass** and **not drop** (stage 5.6).
+- Live View uses `ubus fwlive rules` to find UCI and fw4 rule names (stage 3.4b). If no name is available for `fwlive-ping`, the table shows **fwlive ping**.
+
+### Table views
+
+- The default **Simple** view shows Action, compact Time, Interface, Flow, Proto and Rule. These columns fit a typical laptop screen without horizontal scrolling.
+- In **Simple** view, a click on a row shows the full netfilter message. A second click hides it. Filter links do not expand or collapse a row.
+- **Detail** shows a table with 14 columns, including Message, Flags, Len and Dir.
+- The browser saves the selected view in `localStorage`. The URL hash `view=detailed` restores the detailed view.
 
 ---
 
 ## Performance
 
-- Parser benchmark target: >= 100k rows/sec on development host.
-- Browser render cap: ~250 new events/sec before throttle banner; normal 1 pkt/s must not trigger it.
-- History cap: 2000 rows in memory.
-- Typical update processing stays within the active poll interval (see [architecture](developer/architecture.md#design-choices)).
+- On the development host, the parser target is at least 100,000 rows per second.
+- The browser renders approximately 250 new events per second before the flood banner appears. At one packet per second, the banner must stay hidden.
+- The history in memory contains a maximum of 2000 rows.
+- A typical update finishes within the [active poll interval](developer/architecture.md#design-choices).
 
 ---
 
 ## Environment
 
-Full loop on **Linux x86_64**: [Developer guide → Environment](developer/environment.md). Enable firewall **`log`**: [`fwlive-nft-logging.md`](fwlive-nft-logging.md).
+Use the [development environment guide](developer/environment.md) for setup
+on **Linux x86_64**. To enable the firewall `log` option, refer to
+[firewall logging](fwlive-nft-logging.md).
 
-**QEMU lab (recommended):**
+For the recommended QEMU lab, select the command group for your target.
 
 ```sh
 # 24.10 fast path (x86 KVM)
@@ -108,30 +129,32 @@ ssh -p 2222 root@127.0.0.1 'ping 127.0.0.1'   # 1 pkt/s baseline
 
 | Check | Pass |
 | ----- | ---- |
-| Rule column shows **fwlive ping** (or UCI name when resolvable) | ✓ |
-| Action **not pass** hides green pass rows | ✓ |
-| Src **!127.0.0.1** excludes loopback pings | ✓ |
-| Limit 250 + 1 pkt/s: **no** flood banner | ✓ |
-| `ping -A 127.0.0.1`: flood banner appears, UI stays responsive | ✓ |
-| Click **Pause**: ingest count rises (~1/s fast path) | ✓ |
-| Headless smoke (`qemu-smoke-fwlive.sh`) on 23.05.5 x86 | ✓ |
-| armsr 24.10.8 LuCI page loads in browser | ✓ |
+| The **Rule** column shows the UCI name if available. Otherwise, it shows **fwlive ping**. | ✓ |
+| The **not pass** action hides green pass rows. | ✓ |
+| The source filter **!127.0.0.1** excludes loopback pings. | ✓ |
+| With **Limit** at 250 and one packet per second, the flood banner stays hidden. | ✓ |
+| With `ping -A 127.0.0.1`, the flood banner appears and the UI stays responsive. | ✓ |
+| After you click **Pause**, the event count increases by approximately one per second at the shortest poll interval. | ✓ |
+| The headless test (`qemu-smoke-fwlive.sh`) passes on 23.05.5 x86. | ✓ |
+| The browser loads the LuCI page on armsr 24.10.8. | ✓ |
 
-Tested on **QEMU x86_64 24.10** (KVM) and **armsr 24.10.8** (TCG); **23.05.5** via x86 smoke + same `_all` ipk. **21.02.7** / **22.03.7** remain historical lab notes only.
+The QEMU tests used **x86_64 24.10** (KVM) and **armsr 24.10.8** (TCG).
+The **23.05.5** test used x86 and the same `_all` IPK. The results for
+**21.02.7** and **22.03.7** are historical.
 
 ### Installed package evidence
 
-The current package lifecycle evidence for issue #389 is recorded in
-[the dated installed-package report](evidence/issue-389-2026-09-20.md),
-including QEMU uninstall restoration via `opkg remove` / `apk del` and
-same-version no-op preservation checks (`opkg install` when up-to-date;
-`apk add --force-reinstall`). Host tests on #405 cover the packaged `prerm`
-action matrix.
+The [package report for issue #389](evidence/issue-389-2026-09-20.md)
+documents restoration after `opkg remove` or `apk del` in QEMU. It also
+documents preservation of the configuration for the same version.
+These checks use `opkg install` on an up-to-date package and
+`apk add --force-reinstall`. The host tests for issue #405 cover the
+actions in the packaged `prerm` script.
 
-The installed authenticated-session ACL evidence for issue #392 is recorded in
-[the dated session report](evidence/issue-392-2026-09-20.md). It is separate
-from host ACL method-parity tests because direct root `ubus` calls do not prove
-LuCI/uhttpd session enforcement.
+The [session report for issue #392](evidence/issue-392-2026-09-20.md)
+documents ACL enforcement for authenticated sessions with installed
+packages. The host tests compare ACL methods separately. Direct `ubus`
+calls as root cannot show that LuCI and uhttpd enforce session permissions.
 
 ---
 
@@ -152,4 +175,4 @@ LuCI/uhttpd session enforcement.
 
 ---
 
-Stage plan: [ROADMAP.md](ROADMAP.md).
+Refer to the [roadmap](ROADMAP.md) for the stage plan.

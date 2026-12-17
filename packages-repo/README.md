@@ -1,12 +1,16 @@
 # fwlive-packages
 
-Signed **opkg** / **apk** binary feed for [`luci-app-fwlive`](https://github.com/lucas-albers-lz4/fwlive) — LuCI **Firewall Live View** on OpenWrt.
+This repository contains the signed **opkg** and **apk** feeds for [`luci-app-fwlive`](https://github.com/lucas-albers-lz4/fwlive).
+The app adds **Firewall Live View** to LuCI on OpenWrt.
 
-**Live feed:** https://lucas-albers-lz4.github.io/fwlive-packages/
+The live feed is at https://lucas-albers-lz4.github.io/fwlive-packages/
 
 ## Install
 
-**Recommended — binary feed.** Run this on the router. It picks the signed feed for OpenWrt **23.05**, **24.10** (`opkg`), or **25.12** (`apk`). Full guide: [installation](https://github.com/lucas-albers-lz4/fwlive/blob/master/docs/user/installation.md#1-binary-feed-recommended).
+Use the recommended [binary feed](https://github.com/lucas-albers-lz4/fwlive/blob/master/docs/user/installation.md#1-binary-feed-recommended).
+The commands select the signed feed for OpenWrt **23.05** or **24.10** (`opkg`), or **25.12** (`apk`).
+
+Run these commands on the router.
 
 ```sh
 BASE='https://lucas-albers-lz4.github.io/fwlive-packages'
@@ -37,16 +41,19 @@ case "$feed" in
 esac
 ```
 
-OpenWrt 25.12 automatically selects the matching companion runtime on `x86_64` and `aarch64_generic`. The menu appears under **Status → Firewall Live View**.
+On OpenWrt 25.12, `apk` automatically selects the matching runtime on `x86_64` and `aarch64_generic`.
+In LuCI, open **Status → Firewall Live View**.
 
 ## About this repo
 
-The **`gh-pages`** branch is deployed automatically by CI from the [fwlive](https://github.com/lucas-albers-lz4/fwlive) repository on each release tag. It contains signed package indexes, architecture-independent app packages, and target-specific runtime APKs for 25.12.
+For each release tag, CI in the [fwlive](https://github.com/lucas-albers-lz4/fwlive) repository updates the **`gh-pages`** branch.
+This branch contains signed package indexes, architecture-independent app packages, and runtime APKs for each supported 25.12 target.
 
-- **Source + docs:** https://github.com/lucas-albers-lz4/fwlive  
-- **Manual downloads:** https://github.com/lucas-albers-lz4/fwlive/releases  
-- **Release manifest:** https://lucas-albers-lz4.github.io/fwlive-packages/manifest.json
+- [Source and documentation](https://github.com/lucas-albers-lz4/fwlive)
+- [Manual downloads](https://github.com/lucas-albers-lz4/fwlive/releases)
+- [Release manifest](https://lucas-albers-lz4.github.io/fwlive-packages/manifest.json)
 
 ## License
 
-Packages are built from [fwlive](https://github.com/lucas-albers-lz4/fwlive) (Apache-2.0). OpenWrt/LuCI components in the built image retain their upstream licenses.
+CI builds the packages from [fwlive](https://github.com/lucas-albers-lz4/fwlive) (Apache-2.0).
+The OpenWrt and LuCI components in the image keep their upstream licenses.

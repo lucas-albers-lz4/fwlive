@@ -1,10 +1,10 @@
 # Documentation
 
-Two audiences, two entry points:
+Select the guide for your task.
 
 ## [User guide](user/README.md)
 
-Install and use **Firewall Live View** on an OpenWrt router.
+Use this guide for installation and operation of **Firewall Live View** on an OpenWrt router.
 
 - [What it does](user/overview.md)
 - [Install](user/installation.md)
@@ -13,7 +13,7 @@ Install and use **Firewall Live View** on an OpenWrt router.
 
 ## [Developer guide](developer/README.md)
 
-Build, test, and extend the package from this repository.
+Use this guide for package builds, tests and changes to the source code.
 
 - [Environment](developer/environment.md)
 - [Architecture](developer/architecture.md)
@@ -30,8 +30,8 @@ Build, test, and extend the package from this repository.
 
 | Document | Topic |
 |----------|-------|
-| [binary-feed.md](binary-feed.md) | Signed opkg/apk feed install |
-| [supported-releases.md](supported-releases.md) | Supported releases, per-release lab notes |
+| [binary-feed.md](binary-feed.md) | Installation from a signed opkg or apk feed |
+| [supported-releases.md](supported-releases.md) | Supported releases and lab notes for each release |
 | [FAQ.md](FAQ.md) | Common questions |
 
 ### Build & validate
@@ -40,10 +40,10 @@ Build, test, and extend the package from this repository.
 |----------|-------|
 | [fwlive-acceptance.md](fwlive-acceptance.md) | Sign-off criteria |
 | [fwlive-ui-design-target.md](fwlive-ui-design-target.md) | UI module map |
-| [ROADMAP.md](ROADMAP.md) | Roadmap, milestones & backlog |
+| [ROADMAP.md](ROADMAP.md) | Milestones and remaining work |
 | [openwrt-fwlive-schema.md](openwrt-fwlive-schema.md) | Normalized log schema |
 | [fwlive-nft-logging.md](fwlive-nft-logging.md) | nft/fw4 logging reference |
-| [sdk-build-matrix.md](sdk-build-matrix.md) | SDK versions & targets |
+| [sdk-build-matrix.md](sdk-build-matrix.md) | SDK versions and targets |
 | [validation-matrix.md](validation-matrix.md) | QEMU validation scripts |
 | [opnsense-liveview-parity.md](opnsense-liveview-parity.md) | Parity matrix |
 
@@ -55,4 +55,4 @@ Build, test, and extend the package from this repository.
 | [github-publish-checklist.md](github-publish-checklist.md) | Pre-publish checks |
 | [CHANGELOG.md](../CHANGELOG.md) | Release history |
 
-`docs/dev-environment.md` was consolidated into [Developer guide — Environment](developer/environment.md).
+The [development environment guide](developer/environment.md) replaces `docs/dev-environment.md`.

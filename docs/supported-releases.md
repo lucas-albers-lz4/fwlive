@@ -1,6 +1,8 @@
 # Supported OpenWrt releases
 
-One table of record for which OpenWrt releases `luci-app-fwlive` runs on. Per-release lab notes follow. The app package is architecture-independent. The 25.12 feed also ships the optional compiled runtime for `x86_64` and `aarch64_generic`.
+The table lists the OpenWrt releases that `luci-app-fwlive` supports.
+The app package is architecture-independent.
+The 25.12 feed also includes an optional compiled runtime for `x86_64` and `aarch64_generic`.
 
 | Release | Validated patch | Firewall stack | Package format |
 |---------|-----------------|----------------|----------------|
@@ -8,29 +10,31 @@ One table of record for which OpenWrt releases `luci-app-fwlive` runs on. Per-re
 | **24.10.x** | **24.10.8** | firewall4 / nft | `.ipk` (`opkg`) |
 | **25.12.x** | **25.12.5** | firewall4 / nft | `.apk` (`apk`) |
 
-**Not supported:** OpenWrt **21.02** / **22.03** and earlier (historical notes below). Prefer **24.10+** for new deployments. `snapshot` is an internal SDK option only.
+For new installations, use **24.10 or later**.
+The project does not support OpenWrt **21.02**, **22.03**, or earlier releases.
+The SDK uses `snapshot` for internal builds only.
 
-The published feed key is **23.05** for the supported 23.05 release line;
-**23.05.5** is the patch level validated in the lab, not an install-time
-version gate.
+The published feed uses **23.05** for all supported patches in the 23.05 series.
+The lab validated **23.05.5**. Installation does not require that specific patch.
 
-Install commands: [Installation guide](user/installation.md). Requirements: [Requirements](user/requirements.md).
+See the [installation guide](user/installation.md) and the [requirements](user/requirements.md).
 
 ## 21.02.x (historical)
 
-**Status:** Unsupported. OpenWrt 21.02 is EOL. The published feed and SDK matrix no longer build or ship a `…/21.02` cell. Keep these notes for old lab evidence only; source-build at your own risk.
+OpenWrt 21.02 has reached end of life (EOL).
+The SDK matrix has no build or validation commands for 21.02.
+The project does not publish a `…/21.02` feed.
+Use any 21.02 IPK that you build from source only in a lab.
+Do not install a package for 23.05 or later on 21.02.
 
-- Backend is **iptables**. fw3 LOG lines appear as **`kern.warn kernel:`** with netfilter KV fields. The parser handles both that and the `iptables:` tag.
-- LuCI uses the **lua_prefix** dispatcher (no ucode). The lab prepare script skips ucode tweaks when `dispatcher.uc` is absent.
-- There is no published `…/21.02` feed. A source-built 21.02 ipk is lab-only; do not install a 23.05+ package on 21.02.
+The lab validated the app only on **21.02.7 in QEMU on x86-64**.
+Typical fw3 devices use MIPS or ARM. The lab did not validate these devices on hardware or in QEMU for `armsr`.
 
-The commands used for the old lab are no longer part of the supported SDK
-matrix. There is no current build or validation command for 21.02; retain the
-scope below only as historical evidence.
+- The **iptables** backend produces fw3 LOG entries with the **`kern.warn kernel:`** prefix and netfilter key-value fields.
+  The parser also accepts the `iptables:` tag.
+- LuCI uses the **`lua_prefix`** dispatcher. If `dispatcher.uc` is absent, the lab preparation script skips the ucode changes.
 
-Validation scope: app-stack sign-off on **21.02.7 x86-64 QEMU lab** only. Typical fw3 fleets use MIPS/ARM — treat other SoCs as best-effort until hardware or armsr lab is run.
-
-Custom-chain logging (operator enablement, [#7](https://github.com/lucas-albers-lz4/fwlive/issues/7)):
+The lab used these commands to enable logging for a custom chain ([#7](https://github.com/lucas-albers-lz4/fwlive/issues/7)).
 
 ```sh
 iptables -N my-debug
@@ -39,29 +43,32 @@ iptables -A my-debug -j ACCEPT
 iptables -I INPUT -p icmp --icmp-type echo-request -j my-debug
 ```
 
-UCI: `option log '1'` on `@rule` entries where supported.
+Where available, the equivalent UCI setting for `@rule` entries is `option log '1'`.
 
 ## 22.03.x (historical)
 
-**Status:** Unsupported. OpenWrt 22.03 is EOL. The published feed and SDK matrix no longer build or ship a `…/22.03` cell. Keep these notes for old lab evidence only; source-build at your own risk.
+OpenWrt 22.03 has reached EOL.
+The SDK matrix has no build or validation commands for 22.03.
+The project does not publish a `…/22.03` feed.
+Use any 22.03 IPK that you build from source only in a lab.
 
-- Same firewall4/nft era as 23.05 — one feed, one JS view, one parser.
-- Historical SDK note: `ghcr.io/openwrt/sdk:armsr-armv8-22.03.7` was not published; the old lab used **`x86-64-22.03.7`** for its `_all` ipk.
-- Fresh x86 22.03.7 images may ship **without** `/etc/config/network`. The lab prepare script seeds a DHCP `lan` section before first boot.
-- There is no published `…/22.03` feed. A source-built 22.03 ipk is lab-only.
-
-There is no current build or validation command for 22.03; the notes above
-describe historical lab conditions only.
+- OpenWrt 22.03 and 23.05 used firewall4/nft. They shared one source feed, one JavaScript view, and one parser.
+- OpenWrt did not publish `ghcr.io/openwrt/sdk:armsr-armv8-22.03.7`.
+  The lab used **`x86-64-22.03.7`** to build the `_all` IPK.
+- Some new x86 images for 22.03.7 do not contain `/etc/config/network`.
+  The lab preparation script adds a DHCP `lan` section before the first boot.
 
 ## 23.05.x
 
-**Status:** Supported (EOL) on **23.05.5**. OpenWrt 23.05 is EOL — prefer **24.10+** for new deployments.
+The project supports OpenWrt **23.05.x** despite its EOL status.
+For new installations, use **24.10 or later**.
 
-- firewall4/nft. No separate code branch — one feed, one JS view, one parser.
-- Build the `_all` ipk from the **armsr-armv8** SDK.
-- Many 23.05 images ship the **ucode** dispatcher while `uhttpd` still points at `lua_prefix`. The lab prepare script adds `ucode_prefix` when the dispatcher exists.
+- OpenWrt 23.05 uses firewall4/nft. The app uses the same source feed, JavaScript view, and parser as later versions.
+- Many 23.05 images include the **ucode** dispatcher, but `uhttpd` still specifies `lua_prefix`.
+  If the dispatcher is present, the lab preparation script adds `ucode_prefix`.
 
-Build and validate:
+Build the `_all` IPK with the **armsr-armv8** SDK.
+Then run the validation script.
 
 ```sh
 ./scripts/docker-sdk.sh build --target armsr-armv8 --version 23.05
@@ -72,10 +79,18 @@ Build and validate:
 
 ## 24.10.x
 
-The signed IPK uses the shell RPC entry point and includes the configured-log-file helper.
+The IPK from the signed feed uses the shell RPC entry point.
+It includes a helper for the configured log file.
 
 ## 25.12.x
 
-The signed APK feed selects the matching runtime automatically on `x86_64` and `aarch64_generic`. All six RPCs use ucode by default with the matching pair. The standalone app keeps shell Poll, Rules, and PTR plus native Logging Status and supported WAN logging changes. The published SDK and two-architecture installed RPC evidence use OpenWrt 25.12.5. [Installed evidence](evidence/issue-1623-installed-rpc.md)
+On `x86_64` and `aarch64_generic`, `apk` automatically selects the matching runtime from the signed feed.
+With the runtime, all six RPCs use ucode by default.
 
-Snapshot remains an internal APK build target.
+Without the runtime, the app uses the shell for Poll, Rules, and PTR.
+It still uses ucode for Logging Status and the supported changes to WAN logging.
+
+The published builds use the OpenWrt 25.12.5 SDK.
+The [RPC tests on both architectures](evidence/issue-1623-installed-rpc.md) used installed packages on OpenWrt 25.12.5.
+
+The `snapshot` target is for internal APK builds only.

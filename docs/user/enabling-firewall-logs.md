@@ -1,31 +1,50 @@
 # Enabling firewall logs
 
-Firewall Live View shows traffic only when the firewall writes firewall-shaped lines to **logd** — via **nftables / fw4** on **23.05+**. Log lines tagged `iptables` still classify. OpenWrt **21.02** / **22.03** are unsupported. The UI reads those lines. It does not tap the firewall directly.
+Firewall Live View reads firewall messages from the OpenWrt system log (`logd`).
+It does not read packets directly from the firewall.
+On supported OpenWrt releases from 23.05, firewall4 (fw4) uses nftables.
+The app also recognizes log lines with the `iptables` tag.
+The project does not support OpenWrt **21.02** or **22.03**.
 
-**After a fresh install the table is usually empty.** Stock OpenWrt rarely logs traffic until you turn logging on.
+**The table is usually empty after installation.** The default OpenWrt configuration logs very little traffic.
 
 ---
 
 ## Quick start after install
 
-Pick one path. Both produce visible traffic within seconds.
+Select one of the two methods below.
+WAN zone logging shows incoming packets that the firewall drops or rejects.
+If you have no incoming traffic, use the optional ping test.
+
+**Rate limits for both methods**
+
+If your version of fw4 supports `log_limit`, it uses the rate limit that you set on the WAN zone.
+The version of fw4 in OpenWrt 23.05.5 ignores this option.
+On other builds, a value in UCI alone does not show that fw4 applies the limit.
+The kernel and `logd` can also limit the total log volume.
 
 ### Option A — LuCI button (recommended)
 
 1. Open **Status → Firewall Live View**.
-2. If logging is off, read the empty-state panel.
-   Then click **Enable logging** (in the empty state or on the watch strip).
-3. Wait for blocked inbound WAN traffic (background scans, rejected probes).
+2. If logging is off, read **Before you enable logging**.
+3. Click **Enable logging** in the panel or on the watch strip.
+4. Wait for the firewall to drop or reject incoming WAN traffic.
 
-This sets WAN zone drop/reject logging only (same as **Network → Firewall**). It does not add allow/deny rules. Click **WAN logging on** on the watch strip to turn it off again. On fw4 builds that support per-zone `log_limit`, the WAN zone setting configures that limiter. The fw4 bundled with OpenWrt 23.05.5 does not support it, so a UCI value there is ignored; on other builds, a configured value alone does not prove the active fw4 applies it. Kernel/logd may still constrain total log volume.
+The button changes the WAN zone setting in **Network → Firewall**.
+It does not add rules to accept or block traffic.
+To disable logging, click **WAN logging on** on the watch strip.
 
-Screenshot walkthrough: [Using the UI → First visit](using-the-ui.md#first-visit).
+For screenshots, see [Using the UI → First visit](using-the-ui.md#first-visit).
 
 ### Option B — shell (SSH or System → Terminal)
 
 #### 1. Enable WAN zone logging (rejected / dropped inbound)
 
-This is the fastest way to see **real** traffic without a synthetic ping test. fw4 adds log rules for **rejected and dropped** packets on that zone:
+These commands use `logging_status` to find the WAN zone.
+They set the entire `log` value to `1`. The LuCI button preserves the other bits.
+To keep the other bits, use the LuCI button.
+
+Run these commands in the router shell.
 
 ```sh
 WAN=$(ubus call fwlive logging_status 2>/dev/null \
@@ -40,9 +59,8 @@ uci commit firewall
 echo "Enabled zone logging on firewall.${WAN}"
 ```
 
-On fw4 builds that support per-zone `log_limit`, fw4 applies that rate limit only when the option is configured on the WAN zone. The fw4 bundled with OpenWrt 23.05.5 does not support it; on that release, a UCI value is ignored. A configured value on another build does not by itself prove that the running fw4 applies it. Kernel/logd may still constrain total log volume.
-
-To turn off:
+To delete the `log` option, run these commands in the same shell.
+The commands use the `WAN` variable from the previous step.
 
 ```sh
 uci delete "firewall.${WAN}.log"
@@ -52,7 +70,11 @@ uci commit firewall
 
 #### 2. Optional — confirm the UI with a ping
 
-Useful when WAN is quiet or you want a guaranteed firewall row. The ping prefix has no verdict word, so Action stays unknown:
+**Caution** — Remove the temporary rule after the test.
+The rule accepts IPv4 ICMP echo requests to the router without an interface restriction.
+
+Run these commands to add the rule and test the log.
+The prefix `fwlive-ping` contains no verdict word. Thus, **Action** stays **unknown**.
 
 ```sh
 nft insert rule inet fw4 input ip protocol icmp icmp type echo-request \
@@ -61,39 +83,50 @@ ping -c 3 127.0.0.1
 logread | grep fwlive-ping
 ```
 
-Remove when finished:
+1. In the output of the first command below, find the handle of the test rule.
+2. In the second command, replace `<handle>` with that number.
+3. Run the second command to remove the rule.
 
 ```sh
 nft -a list chain inet fw4 input | grep fwlive-ping
 nft delete rule inet fw4 input handle <handle>
 ```
 
-> **Note:** avoid `:` in `log prefix` on the shell — see [Prefix pitfalls](../fwlive-nft-logging.md#quick-test-on-a-running-guest-tcp).
+Do not use `:` in the `log prefix` value in the shell.
+See [Prefix pitfalls](../fwlive-nft-logging.md#quick-test-on-a-running-guest-tcp).
 
 ## Verify before blaming the UI
+
+Look for firewall messages in the system log.
 
 ```sh
 logread | grep -E 'SRC=|DST=|PROTO=' | tail
 ```
 
-If **`logread`** has firewall lines but Live View does not, check that
-**`luci-app-fwlive`** is installed and your LuCI session has both Firewall
-Live View read access and system-log read permission. If **`logread`** is
-empty, check logging on the router first.
+If the command shows no firewall messages, examine the logging configuration on the router first.
+
+If the command shows firewall messages but the table is empty, do these checks.
+
+1. Make sure that the router has the `luci-app-fwlive` package.
+2. Make sure that your LuCI session has read access to Firewall Live View.
+3. Make sure that the same session has separate permission to read the system log.
 
 ---
 
 ## Beyond WAN drops
 
-WAN zone logging shows **rejected and dropped** traffic only. Other traffic needs more UCI or temporary nft rules.
+WAN zone logging alone cannot show the traffic in this table.
+Use UCI or temporary nftables rules to log other traffic.
 
-| Traffic | Visible with WAN zone log alone? | What to add |
-|---------|----------------------------------|-------------|
-| LAN → WAN **accepted** browsing | No | Rule **`log`** or temporary forward **`log`** |
-| Guest / VLAN **reject** | No until that zone logs | `option log '1'` on the guest zone |
-| Hits on a **specific** rule | No until that rule logs | `option log '1'` on the `@rule` |
+| Traffic | Additional logging |
+|---------|--------------------|
+| Packets that the firewall accepts from LAN to WAN | Add `log` to the applicable rule or a temporary rule in the `forward` chain. |
+| Packets that the firewall rejects on a guest network or VLAN | Set `option log '1'` on that zone. |
+| Packets that match a specific rule | Set `option log '1'` on that `@rule`. |
 
 ### Guest zone drops
+
+Replace `@zone[N]` with the section for the guest zone.
 
 ```sh
 # Replace @zone[N] — uci show firewall | grep name=
@@ -104,6 +137,8 @@ uci commit firewall
 
 ### Rule-level logging (specific policies)
 
+Replace `@rule[N]` with the section for the applicable rule.
+
 ```sh
 # Adjust @rule[N] — uci show firewall | grep name=
 uci set firewall.@rule[N].log='1'
@@ -111,7 +146,7 @@ uci commit firewall
 /etc/init.d/firewall reload
 ```
 
-Or in `/etc/config/firewall`:
+The example below shows a rule in `/etc/config/firewall` that logs TCP traffic to port 443.
 
 ```text
 config rule
@@ -124,30 +159,34 @@ config rule
         option log '1'
 ```
 
-Action stays **unknown** unless the log prefix contains a verdict word (ACCEPT/DROP/REJECT). The Rule column may show the UCI target as a display-only suffix. **Action → drop** and summary **Top drops** will not count these rows. Zone logging (`drop wan in:`) is unchanged.
+If the log prefix has no verdict word (`ACCEPT`, `DROP`, or `REJECT`), **Action** stays **unknown**.
+The **Rule** column can show the UCI target after the rule name for information only.
+The **Action → drop** filter and **Top drops** exclude rows with **unknown** actions.
+Zone logging still identifies drops from prefixes such as `drop wan in:`.
 
 ### Temporary — observe forwarded traffic
+
+Run this command to log a sample of forwarded packets.
 
 ```sh
 nft insert rule inet fw4 forward limit rate 30/minute log prefix "fwlive-fwd "
 ```
 
-Remove when finished:
+1. In the output of the first command below, find the handle of the temporary rule.
+2. In the second command, replace `<handle>` with that number.
+3. Run the second command to remove the rule.
 
 ```sh
 nft -a list chain inet fw4 forward | grep fwlive-fwd
 nft delete rule inet fw4 forward handle <handle>
 ```
 
-Kernel modules, Docker caveats, and custom chains:
-[fwlive-nft-logging.md](../fwlive-nft-logging.md).
+For kernel modules, Docker limitations, and custom chains, see [fwlive-nft-logging.md](../fwlive-nft-logging.md).
 
 ---
 
 ## See also
 
-Deep configuration lives in the reference files:
-
-- **[fwlive-nft-logging.md](../fwlive-nft-logging.md)** — kernel `nf_log` modules, Docker caveats, custom chains, prefix pitfalls.
-- **[fwlive-iptables-logging.md](../fwlive-iptables-logging.md)** — iptables-tagged log lines and historical fw3 notes.
-- **[Using the UI](using-the-ui.md)** — the empty state and watch-strip controls.
+- **[fwlive-nft-logging.md](../fwlive-nft-logging.md)** — kernel `nf_log` modules, Docker limitations, custom chains, and prefixes
+- **[fwlive-iptables-logging.md](../fwlive-iptables-logging.md)** — log lines with the `iptables` tag and information about older fw3 releases
+- **[Using the UI](using-the-ui.md)** — the empty table and controls on the watch strip

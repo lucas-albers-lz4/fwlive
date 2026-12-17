@@ -2,60 +2,97 @@
 
 ## Shipped routes
 
-The 25.12 app installs `current/fwlive-entry` at
-`/usr/libexec/rpcd/fwlive` and prepares stock and guarded companions with
-`current/prepare.sh`. An executable runtime guard and a regular
-`abi-1` marker select the guarded companion. Without them, the same
-methods run through the stock companion. All paths start at the same rpcd
-object and use the app's read/write ACL. Poll additionally verifies the
-caller's own System Log grant.
+For OpenWrt 25.12, `current/prepare.sh` installs `current/fwlive-entry` at
+`/usr/libexec/rpcd/fwlive`. It also prepares two companion scripts.
 
-| RPC | Native path on 25.12 | Compatibility or refusal path | Operations to validate |
-| --- | --- | --- | --- |
-| `poll` | The guarded companion prepares the request window, acquires an admission slot, and selects `poll-owner.uc` when the two `poll-native-1` files match. The owner invokes the guard's bounded source and filter stages. | The stock companion uses the shell poll path. An incompatible native fingerprint keeps the guarded shell poll path. Admission can refuse a call. | Session access and log source selection, bounded `ubus log read`, process and reply spools, adaptive state. |
-| `rules` | A guarded companion with `peers-1` selects `reader-rules`, which runs `rules.uc`. | Without the peer capability, dispatch uses the shell Rules helper. A selected reader failure returns an error. | Bounded reads of the firewall configuration and nft ruleset. |
-| `resolve` | With the peer capability and a loadable resolver module, `reader-resolve` runs `resolve-peer` and `resolve-stdin.uc`. | Missing peers or resolver uses the shell PTR helper. Admission, load shedding, or a selected reader failure can return an unavailable or disabled reply. | Request decoding, address validation, resolver calls, bounded reply. |
-| `logging_status` | Either 25.12 companion invokes `fwlive-logging-status-worker.uc`. | The legacy packages use the shell status path. | UCI configuration and procfs reads. |
-| `enable_wan_logging` | Either 25.12 companion enters `toggle.sh` and `preflight-entry.uc` with the enable action. Native transactions share WAN lifecycle modules. | An explicit preflight fallback can use the compatible capture path and try `installed-entry.uc`. A compatibility refusal before a transaction can use the shell writer. | WAN identity, pending changes, locked state, saved log mask, UCI commit and reload. |
-| `disable_wan_logging` | The same WAN entry and lifecycle run with the disable action. | The same compatibility paths apply. A worker failure after a possible write is returned without replay. | Clearing the logging bit, retiring the eligible baseline, UCI commit, reload and rollback. |
+- If the runtime guard is executable and `abi-1` is a regular file, the entry point starts the guard.
+  The guard uses the guarded companion. The `abi-1` marker must not be a symbolic link.
+- Otherwise, the entry point starts the stock companion.
 
-The 23.05 and 24.10 IPKs keep the legacy shell RPC entry point. They
-carry the status ucode sources, which that entry point bypasses on these
-series. Both include the legacy poll ucode helper. Only 24.10 also
-includes the helper for configured log files.
+Both companions use the same rpcd object and the read and write permissions
+in the app ACL. For `poll`, rpcd also makes sure that the caller has a
+separate System Log grant.
+
+### Worker selection on OpenWrt 25.12
+
+| RPC | Native worker selection | Fallback or refusal |
+| --- | --- | --- |
+| `poll` | The guarded companion prepares the request window and gets an admission slot. If the two `poll-native-1` files match, it starts `poll-owner.uc`. This worker starts the bounded source and filter stages of the guard. | The stock companion uses the shell poll helper. If the fingerprints do not match, the guarded companion uses the guarded shell helper. Admission control can refuse the call. |
+| `rules` | If the guarded companion finds the `peers-1` marker, it selects `reader-rules`. This reader starts `rules.uc`. | Without peer support, the companion uses the shell Rules helper. If the selected reader fails, the caller gets an error. |
+| `resolve` | If the guarded companion has peer support and can load the resolver module, it selects `reader-resolve`. This reader starts `resolve-peer` and `resolve-stdin.uc`. | Without peer support or the resolver module, the companion uses the shell PTR helper. Admission control, load shedding or reader failure can cause an unavailable or disabled reply. |
+| `logging_status` | Both companions start `fwlive-logging-status-worker.uc`. | The legacy packages use the shell status helper. |
+| `enable_wan_logging` | Both companions use `toggle.sh` and `preflight-entry.uc` with the enable action. | The WAN fallback rules below apply. |
+| `disable_wan_logging` | Both companions use the same scripts with the disable action. | The same WAN fallback rules apply. |
+
+Both WAN actions use the same native transaction modules. Only an explicit
+preflight fallback can start the compatibility capture procedure. This
+procedure can try `installed-entry.uc`. If the compatibility check refuses
+the operation before a transaction starts, the script can use the shell
+writer. If a worker fails after a possible write, the script reports the
+failure. It does not repeat the operation.
+
+### Operations to validate
+
+| RPC | Checks |
+| --- | --- |
+| `poll` | Session access, log source selection, limits on `ubus log read`, process and reply spools, adaptive state |
+| `rules` | Read limits for the firewall configuration and the nft ruleset |
+| `resolve` | Request decoding, address validation, resolver calls and reply limits |
+| `logging_status` | Reads from the UCI configuration and procfs |
+| `enable_wan_logging` | WAN identity, pending changes, locked state, saved log mask, UCI commit and firewall reload |
+| `disable_wan_logging` | Clearing of the logging bit, retirement of the eligible baseline, UCI commit, firewall reload and rollback |
+
+### OpenWrt 23.05 and 24.10
+
+The IPKs for these releases use the legacy shell entry point for RPCs.
+Both packages contain the status ucode sources, but the entry point bypasses
+them. Both packages include the legacy ucode helper for `poll`. Only
+OpenWrt 24.10 includes the helper for configured log files.
 
 ## Package evidence
 
-When the packaging path gate selects the SDK matrix, `test-ipk-payload`
-builds four cells. The [verifier](../../tests/fwlive-ucode-payload.test.py)
-compares the complete set of extracted `.uc` paths and their bytes with Git
-blobs at `HEAD`. The SDK job supplies `FWLIVE_PAYLOAD_RELEASE` for the app.
-It checks one copy of the noarch app and both target runtime APKs.
+When the CI path filter selects the SDK matrix, `test-ipk-payload` builds
+the four combinations below. The [verifier](../../tests/fwlive-ucode-payload.test.py)
+compares all extracted `.uc` paths and file contents with the Git blobs at
+`HEAD`. The SDK job sets `FWLIVE_PAYLOAD_RELEASE` for the app. For OpenWrt
+25.12, it validates one copy of the noarch app and both runtime APKs.
 
 | SDK target | OpenWrt | App modules | Runtime modules |
 | --- | --- | ---: | ---: |
 | x86/64 | 23.05.5 | 3 | — |
 | x86/64 | 24.10.8 | 4 | — |
 | x86/64 | 25.12.5 | 11 | 14 |
-| armsr/armv8 | 25.12.5 | Same noarch profile, checked on x86/64 | 14 |
+| armsr/armv8 | 25.12.5 | Same noarch app as on x86/64 | 14 |
 
-The union comprises 27 distinct source files. The
-[fast host fixture](../../tests/fwlive-ucode-payload-host.test.sh) assembles
-the four layouts from committed sources and checks that extra, changed,
-missing and symlinked modules fail. It requires no SDK. A source-shaped IPK
-fixture without a release label skips the full app inventory comparison.
+The four combinations contain 27 different source files. The
+[host fixture](../../tests/fwlive-ucode-payload-host.test.sh) uses the
+committed sources to make all four package layouts without an SDK.
+The fixture makes sure that the verifier rejects extra, changed or missing
+modules and symbolic links to modules. For an IPK fixture with the source
+layout and no release label, the verifier skips the full app inventory comparison.
 
-Run either check from the matching source checkout.
+### Local checks
+
+Use the source checkout that matches the package. For a package from a
+signed feed, use the feed procedure to check its integrity before extraction.
+
+To do the host check without an SDK, use this command.
 
 ```sh
 bash tests/fwlive-ucode-payload-host.test.sh
+```
+
+To compare an extracted runtime with the source files, specify the directory
+that contains the extracted runtime.
+
+```sh
 python3 -B tests/fwlive-ucode-payload.test.py 25.12-runtime /path/to/extracted-runtime
 ```
 
-The comparison covers `.uc` files only. It excludes the `poll-native-1`
-fingerprints, `abi-1` and `peers-1` markers, executable helpers, inline
-ucode and package signatures. Verify signed artifacts through the feed
-process before extraction. Use installed guest tests for worker selection,
-authorization and fallback behavior. Record the OpenWrt patch release,
-source commit, architecture and package hashes with those results.
-Requalify the native paths when adding a supported OpenWrt series.
+The verifier compares only `.uc` files. It excludes the `poll-native-1`
+fingerprints, the `abi-1` and `peers-1` markers, executable helpers, and
+inline ucode. Use the feed procedure to check package integrity.
+
+1. Use guest tests with installed packages to validate worker selection, authorization and fallback behavior.
+2. Record the OpenWrt patch release, source commit, architecture and package hashes with the results.
+3. When you add support for an OpenWrt series, qualify the native paths again.
