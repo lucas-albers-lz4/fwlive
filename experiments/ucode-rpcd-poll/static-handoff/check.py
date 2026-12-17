@@ -70,10 +70,10 @@ def launches(clang, source):
         prefix = tuple(map(literal, args[:4]))
         end = args[-1]
         if (len(args) < 5 or prefix[1:3] != ('ucode', '-S') or
-                unwrap(args[3])['kind'] != 'StringLiteral' or
+                not isinstance(prefix[3], str) or not prefix[3].startswith('/') or
                 end['type']['qualType'] != 'char *' or literal(end) != 0):
             raise ValueError('Unexpected direct ucode launcher shape')
-        path = prefix[3].removeprefix('/')
+        path = prefix[3][1:]
         arguments[path, tuple(map(argument, args[4:-1]))] += 1
     return arguments
 
