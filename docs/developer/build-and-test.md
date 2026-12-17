@@ -241,18 +241,21 @@ host and installed-package tests cover those behaviors.
   source and filter stages with the expected deadlines, window, and
   file-limit policy. The filter reads the source spool, and publish uses
   the filter result. Fixtures vary the guard, arguments, spool, and
-  helper binding.
+  helper binding. The guarded compatibility collector in `guarded-reply.uc`
+  is covered by runtime tests.
 - **Resolver.** The request read uses the imported byte limit plus one.
   The JSON parse uses the same local under conjunctive type, size, and NUL
   checks. The inventory also checks the literal resolver load and the PTR
-  query with one retry, a timeout member, and a reverse-owner call. Fixtures
-  cover a disjunction, reassignment, a shadowed input, missing guards and
-  changed query shapes.
+  query with one retry, the unchanged `ptr` timeout parameter, and a
+  reverse-owner call. Fixtures cover a disjunction, reassignment, a shadowed
+  input, missing guards, and replaced or shadowed timeout parameters.
 - **Logging Status.** The two status modules contain the named UCI cursor
-  and the expected optional load and iteration of `firewall`. The inventory
-  includes named dot and literal bracket calls for the listed UCI operations.
-  Fixtures exercise cursor shadowing, other packages, argument and receiver
-  changes, and direct mutations.
+  and the expected optional load and iteration of `firewall`. The worker's
+  load uses a cursor initializer with one `cursor()` branch and one `null`
+  branch. The inventory includes named dot and literal bracket calls for the
+  listed UCI operations, including `list_append`, `list_remove`, and `unload`.
+  Fixtures exercise cursor shadowing, a non-null fallback, other packages,
+  argument and receiver changes, and direct mutations.
 
 These contracts compare exact shipped multiplicities and classify fixtures
 by source line. Imported names and lexical relationships are checked at the

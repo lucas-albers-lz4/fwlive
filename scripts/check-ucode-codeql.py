@@ -270,7 +270,7 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
         query, fixture_db, shipped_db, "resolve-boundaries", "ResolveBoundaries.ql",
         [(resolve, 6, "resolv-load"), (resolve, 6, "resolv-load"), (resolve, 7, "other-load"), (resolve, 12, "ptr-query"),
          (resolve, 28, "bounded-parse")]
-        + [(resolve, line, "other-query") for line in (14, 16, 17, 18, 19, 22)]
+        + [(resolve, line, "other-query") for line in (14, 16, 17, 18, 19, 22, 72, 80, 89)]
         + [(resolve, line, "other-parse") for line in (33, 38, 43, 49, 55, 60, 65)],
         [(resolve, "resolv-load"), (resolve, "ptr-query"), (resolve, "bounded-parse")],
     )
@@ -281,8 +281,10 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
         query, fixture_db, shipped_db, "logging-status-uci", "LoggingStatusUci.ql",
         [(worker, 5, "uci-cursor"), (worker, 5, "uci-cursor"), (worker, 6, "firewall-load"),
          (worker, 11, "other-cursor"), (worker, 13, "other-cursor"),
-         (status, 4, "firewall-foreach"), (status, 8, "other-set"), (status, 9, "other-commit")]
-        + [(worker, line, "other-load") for line in (7, 8, 9, 10)]
+         (worker, 17, "uci-cursor"), (worker, 18, "firewall-load"), (worker, 21, "uci-cursor"),
+         (status, 4, "firewall-foreach"), (status, 8, "other-set"), (status, 9, "other-commit"),
+         (status, 15, "other-list_append"), (status, 16, "other-list_remove"), (status, 17, "other-unload")]
+        + [(worker, line, "other-load") for line in (7, 8, 9, 10, 22)]
         + [(status, line, "other-foreach") for line in (5, 6, 7, 12)],
         [(worker, "uci-cursor"), (worker, "firewall-load"), (status, "firewall-foreach")],
     )

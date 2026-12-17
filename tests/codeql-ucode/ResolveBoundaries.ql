@@ -82,7 +82,12 @@ private predicate guardedParse(NamedCall parse) {
   )
 }
 
-private predicate ptrOptions(UCODE::Object options) {
+private predicate unchangedFormal(Variable variable, UCODE::FunctionDeclaration fn, int index) {
+  variable.getAstNode() = TIdentifier(fn.getParameters().getChild(index).(UCODE::Identifier)) and
+  not exists(VariableWriteAccess write | write.getVariable() = variable)
+}
+
+private predicate ptrOptions(UCODE::Object options, Variable timeout) {
   exists(UCODE::Array types |
     types = options.getChild(0).(UCODE::Pair).getValue() and
     options.getChild(0).(UCODE::Pair).getKey().(UCODE::PropertyIdentifier).getValue() = "type" and
@@ -90,7 +95,10 @@ private predicate ptrOptions(UCODE::Object options) {
   ) and
   options.getChild(1).(UCODE::Pair).getKey().(UCODE::PropertyIdentifier).getValue() = "retries" and
   options.getChild(1).(UCODE::Pair).getValue().(UCODE::Number).getValue() = "1" and
-  options.getChild(2).(UCODE::ShorthandPropertyIdentifier).getValue() = "timeout" and
+  exists(UCODE::ShorthandPropertyIdentifier property, VariableReadAccess read |
+    property = options.getChild(2) and property.getValue() = "timeout" and
+    read.getAstNode() = TShorthandPropertyIdentifier(property) and read.getVariable() = timeout
+  ) and
   not exists(options.getChild(3))
 }
 
@@ -119,16 +127,15 @@ private predicate resolverReceiver(UCODE::AstNode node) {
 private predicate ptrQuery(UCODE::CallExpression call) {
   directMember(call.getFunction(), "dns", "query") and exactArguments(call, 2) and
   resolverReceiver(call.getFunction().(UCODE::MemberExpression).getObject()) and
-  ptrOptions(stableInitializer(call.getArguments().getChild(1)).(UCODE::Object)) and
   exists(NamedCall owner, UCODE::FunctionDeclaration converter, UCODE::FunctionDeclaration thunk,
-    Variable address |
+    Variable address, Variable timeout |
     owner = stableInitializer(call.getArguments().getChild(0)) and
     converter.getName().getValue() = "reverse_owner" and sameFileCall(owner, converter) and
     exactArguments(owner, 1) and
     thunk.getName().getValue() = "ptr" and call.getParent*() = thunk.getBody() and
     readsLocal(owner.getArgument(0), address) and
-    address.getAstNode() = TIdentifier(thunk.getParameters().getChild(0).(UCODE::Identifier)) and
-    not exists(VariableWriteAccess write | write.getVariable() = address)
+    unchangedFormal(address, thunk, 0) and unchangedFormal(timeout, thunk, 1) and
+    ptrOptions(stableInitializer(call.getArguments().getChild(1)).(UCODE::Object), timeout)
   )
 }
 

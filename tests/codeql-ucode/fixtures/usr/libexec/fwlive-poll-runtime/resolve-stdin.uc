@@ -64,3 +64,29 @@ function shadowedInput(stdin) {
 	if (type(raw) == 'string' && length(raw) <= REQUEST_BYTES && index(raw, chr(0)) < 0)
 		return json(raw);
 }
+function localTimeout() {
+	function ptr(address) {
+		const timeout = 1000;
+		const owner = reverse_owner(address);
+		const options = { type: ['PTR'], retries: 1, timeout };
+		dns.query(owner, options);
+	}
+}
+function overwrittenTimeout() {
+	function ptr(address, timeout) {
+		timeout = 1000;
+		const owner = reverse_owner(address);
+		const options = { type: ['PTR'], retries: 1, timeout };
+		dns.query(owner, options);
+	}
+}
+function shadowedTimeout() {
+	function ptr(address, timeout) {
+		const owner = reverse_owner(address);
+		{
+			const timeout = 1000;
+			const options = { type: ['PTR'], retries: 1, timeout };
+			dns.query(owner, options);
+		}
+	}
+}

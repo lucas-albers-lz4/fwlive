@@ -12,3 +12,12 @@ cursor(extra);
 function shadowed(cursor) {
 	cursor();
 }
+
+function reversed() {
+	const config = ready ? null : cursor();
+	config?.load('firewall');
+}
+function unknownFallback() {
+	const config = ready ? cursor() : {};
+	config?.load('firewall');
+}

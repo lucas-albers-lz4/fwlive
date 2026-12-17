@@ -16,6 +16,12 @@ private predicate cursorCall(NamedCall call) {
   namedSourceImport(call.getFunction().(UCODE::Identifier), "uci")
 }
 
+private predicate cursorOrNull(UCODE::TernaryExpression init) {
+  cursorCall(init.getConsequence().(NamedCall)) and init.getAlternative() instanceof UCODE::Null
+  or
+  cursorCall(init.getAlternative().(NamedCall)) and init.getConsequence() instanceof UCODE::Null
+}
+
 private predicate configFormal(UCODE::CallExpression call, UCODE::AstNode receiver) {
   exists(UCODE::FunctionDeclaration fn, Variable config |
     fn.getName().getValue() = "wanSelection" and call.getParent*() = fn.getBody() and
@@ -33,7 +39,7 @@ private predicate firewallRead(UCODE::CallExpression call, string path, string s
     plainString(call.getArguments().getChild(0).(UCODE::String), "firewall") and
     (
       path = worker() and member.getProperty().getValue() = "load" and exactArguments(call, 1) and
-      cursorCall(stableInitializer(member.getObject()).(UCODE::TernaryExpression).getConsequence().(NamedCall)) and
+      cursorOrNull(stableInitializer(member.getObject()).(UCODE::TernaryExpression)) and
       shape = "firewall-load"
       or
       path = statusModule() and member.getProperty().getValue() = "foreach" and exactArguments(call, 3) and
@@ -56,7 +62,7 @@ where
     exists(string method |
       method = memberName(call.getFunction()) and
       method in ["load", "foreach", "set", "add", "delete", "rename", "reorder",
-        "save", "commit", "revert", "set_list", "add_list", "del_list"] and
+        "save", "commit", "revert", "list_append", "list_remove", "unload"] and
       (if exists(string expected | firewallRead(call, path, expected))
       then firewallRead(call, path, shape) else shape = "other-" + method)
     )

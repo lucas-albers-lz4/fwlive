@@ -11,3 +11,8 @@ function wanSelection(config) {
 function different(config) {
 	config?.foreach('firewall', null, (row) => row);
 }
+function cursorEdits(config) {
+	config.list_append('firewall', id, 'flag', '1');
+	config['list_remove']('firewall', id, 'flag', '1');
+	config?.unload('firewall');
+}
