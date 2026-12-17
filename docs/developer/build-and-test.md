@@ -205,6 +205,9 @@ and optional runtime use after installation. This includes the legacy
 helpers for OpenWrt 23.05 and 24.10. The scan excludes ucode in shell
 scripts, experimental fixtures and files from installed packages.
 
+Refer to [Ucode CodeQL coverage](ucode-rpc-validation.md#ucode-codeql-coverage)
+for file totals, source checks, and installed handoffs.
+
 The job fails if one of these conditions occurs.
 
 - A module in the package has no reviewed staging path.
