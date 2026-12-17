@@ -98,8 +98,9 @@ To use ucode for all six methods on OpenWrt 25.12, install both APKs together.
 4. Keep the OpenWrt base repositories for your release active for the runtime dependencies.
 5. Include both APK files in the same `apk add --allow-untrusted` command.
 
-When you use the signed feed, `apk` selects both packages. It verifies the
-index signature and checks package integrity against the index.
+On `x86_64` and `aarch64_generic`, `apk` selects both packages from the signed feed.
+On other 25.12 architectures, the feed supplies only the app.
+`apk` verifies the index signature and checks package integrity against the index.
 
 ### Optional locale packages
 

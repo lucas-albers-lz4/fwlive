@@ -70,7 +70,7 @@ that the generated files are current.
 4. Run `./scripts/gen-all.sh`.
 5. If the script reports a difference in LuCI, correct the LuCI file.
 6. After a correction, run `./scripts/gen-all.sh` again.
-7. Commit both source files, the generated shell and ucode files, and the app and runtime fingerprints.
+7. Commit both source files, the generated shell, AWK and ucode files, and the app and runtime fingerprints.
 
 The SDK uses the committed files. Do not edit the generated shell
 classifier by hand.

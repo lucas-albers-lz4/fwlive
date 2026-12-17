@@ -27,11 +27,12 @@ CI uses Node.js 22.
 
 On Debian or Ubuntu, prepare the host before you start the tests.
 
-1. Install BusyBox with `sudo apt install busybox`.
+1. Install BusyBox, ShellCheck and pipx with `sudo apt install busybox shellcheck pipx`.
 2. Install Ruff with `pipx install ruff`.
-3. Run `pipx ensurepath`.
-4. Start a new shell or update `PATH`.
-5. Install the locked host tools with `npm ci` and Node.js 22.9.0 or later.
+3. Install ast-grep 0.45.3 with `pipx install 'ast-grep-cli==0.45.3'`.
+4. Run `pipx ensurepath`.
+5. Start a new shell or update `PATH`.
+6. Install the locked host tools with `npm ci` and Node.js 22.9.0 or later.
 
 Use these commands for the host suite, the baseline checks and the link checks.
 

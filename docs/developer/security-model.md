@@ -60,14 +60,18 @@ The source is `modules/luci-base/htdocs/luci-static/resources/luci.js` in
 The shipped renderers use the array form. The
 [review](https://github.com/lucas-albers-lz4/fwlive/issues/137) found 60 array-form
 calls and zero bare-string calls. The [renderer test](https://github.com/lucas-albers-lz4/fwlive/issues/138)
-examines the arguments to a substitute for `E()`. Refer to
-[Renderer tests](build-and-test.md#renderer-tests-do-not-render) for the test limits.
+uses a model of LuCI `E()` that records `innerHTML` writes in selected
+renderer paths.
 
 The ast-grep rule in `scripts/ast-grep-rules/fwlive-e-children-array.yml`
 checks the two-argument and three-argument forms of `E()`. The CI job and
 CodeRabbit use this rule. It detects a string literal, template literal,
-concatenation, or `_()` call as a string child. The rendering test covers
-identifiers, other calls, and dynamic values.
+concatenation, or `_()` call as a string child. Identifier children and
+other function calls fall outside this rule.
+
+The general renderer tests use `fakeE`. This substitute returns objects
+without rendering HTML. Refer to
+[Renderer tests](build-and-test.md#renderer-tests-do-not-render) for the test limits.
 
 ### 2. Log data is never interpolated into a shell command string
 

@@ -168,8 +168,8 @@ For maintainers, see the [release workflow](docs/release.md).
 ## Status
 
 The basic features are complete.
-The project publishes packages for **23.05.5**, **24.10.8**, and **25.12.5**.
-The earliest supported version is **23.05.5**.
+The project publishes packages for **23.05.x**, **24.10.x**, and **25.12.x**.
+The lab validated **23.05.5**, **24.10.8**, and **25.12.5**.
 See the [acceptance criteria](docs/fwlive-acceptance.md).
 
 | Feature or test | Status |
