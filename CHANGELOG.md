@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.65] — 2026-12-16
+
+### Changed
+
+- Update the installation, troubleshooting, and validation guides for OpenWrt 23.05, 24.10, and 25.12. Document the six native RPC paths on 25.12 and when the signed feed selects the optional runtime (#1634, #1641, #1642).
+- Extend the ucode CodeQL checks for Poll stages, reverse DNS request handling, and Logging Status UCI reads. Add a prototype that inventories the arguments at the Poll guard and worker boundary (#1635, #1638, #1639).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.64] — 2026-12-15
 
 ### Changed
@@ -1099,3 +1112,4 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.56]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.55...v0.1.56
 [v0.1.55]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.54...v0.1.55
 [v0.1.54]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.53...v0.1.54
+[v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
