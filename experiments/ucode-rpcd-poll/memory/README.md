@@ -1,5 +1,8 @@
 # Poll filter memory experiments
 
+See the [sustained qualification](qualification.md) for the repeated mixed
+workloads, late fallback costs, and ARM64 overlay smoke.
+
 The input is a complete, bounded logd reply in the existing private spool.
 `row-at-a-time.patch` recognizes the stock `ubus` text layout, validates each
 row independently, retains five scalars per row, and emits selected rows to
