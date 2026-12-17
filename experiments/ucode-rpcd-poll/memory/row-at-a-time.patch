@@ -1,0 +1,87 @@
+diff --git a/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc b/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc
+index 0ed9585..ecab10d 100644
+--- a/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc
++++ b/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc
+@@ -12,0 +13,72 @@ if (lines < 1 || lines > MAX_LINES)
++import { compactJson } from './poll-filter.uc';
++import { MAX_BYTES, logd_rows } from './poll-rows.uc';
++import { createClassifier } from './classifier.uc';
++import { createSummary } from './summary.uc';
++
++// Only use the fast path for byte-exact stock CLI output.
++// The bounded private input is a regular file and cannot change.
++function readStock(input, lines, size) {
++	if (input.read('line') !== '{\n' || input.read('line') !== '\t"log": [\n')
++		return null;
++	const rows = [];
++	let last;
++	while (!last) {
++		const start = input.read('line');
++		if (start !== '\t\t{\n' || length(rows) >= lines * 5)
++			return null;
++		const data = input.read('line') + input.read('line') + input.read('line') +
++		             input.read('line') + input.read('line');
++		const end = input.read('line');
++		last = end === '\t\t}\n';
++		if (!last && end !== '\t\t},\n')
++			return null;
++		const row = json('{' + data + '}');
++		if (!logd_rows({ log: [row] }, 1) || data !== sprintf(
++			'\t\t\t"msg": %J,\n\t\t\t"id": %J,\n\t\t\t"priority": %J,\n\t\t\t"source": %J,\n\t\t\t"time": %J\n',
++			row.msg, row.id, row.priority, row.source, row.time))
++			return null;
++		push(rows, row.msg, row.id, row.priority, row.source, row.time);
++	}
++	return input.read('line') === '\t]\n' && input.read('line') === '}\n' &&
++	       input.tell() === size ? rows : null;
++}
++
++function run(rows) {
++	const counts = summary == '1' ? createSummary() : null;
++	const matches = createClassifier(CLASSIFY_SPEC, counts?.add);
++	let selected = false;
++	let written = 0;
++	function put(data) {
++		written += length(data);
++		if (written > MAX_BYTES || stdout.write(data) !== length(data))
++			exit(1);
++	}
++	put('{"log":[');
++	for (let i = 0; i < length(rows); i += 5) {
++		if (!matches(rows[i]))
++			continue;
++		put(sprintf('%s{"msg":%J,"id":%J,"priority":%J,"source":%J,"time":%J}',
++			selected ? ',' : '', rows[i], rows[i+1], rows[i+2], rows[i+3], rows[i+4]));
++		selected = true;
++	}
++	put('],"messages_received":' + (length(rows) / 5));
++	if (counts && selected)
++		put(',"summary":' + compactJson(counts.finish()));
++	put('}');
++	if (stdout.flush() !== true)
++		exit(1);
++}
++
++if (stdin.seek(0, 2)) {
++	const size = stdin.tell();
++	if (size > MAX_BYTES || !stdin.seek(0))
++		exit(1);
++	let data;
++	try { data = readStock(stdin, lines, size); } catch (e) {}
++	if (data) {
++		run(data);
++		exit(0);
++	}
++	if (!stdin.seek(0))
++		exit(1);
++}
+diff --git a/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc b/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
+index 72a1909..ac82d83 100644
+--- a/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
++++ b/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
+@@ -16 +16 @@ export function readJson(stream) {
+-function compactJson(value) {
++export function compactJson(value) {
+@@ -22 +22 @@ function compactJson(value) {
+-}
++};

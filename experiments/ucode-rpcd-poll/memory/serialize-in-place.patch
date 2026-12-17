@@ -1,0 +1,28 @@
+diff --git a/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc b/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
+index 72a1909..bcf6fcf 100644
+--- a/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
++++ b/openwrt-feed/fwlive-poll-runtime/files/poll-filter.uc
+@@ -29,5 +29,18 @@ export function filterLogs(stream, lines, spec, summaryMode, maxMessageBytes) {
+-	const reply = { log: batch.log, messages_received: batch.messages_received };
+-	if (summary && length(batch.log))
+-		reply.summary = summary.finish();
+-	const body = compactJson(reply);
+-	return length(body) <= MAX_BYTES ? body : null;
++	// Encode rows in place, releasing each projected object as we go.
++	// All delimiters count toward the budget before the sole large join.
++	const parts = batch.log;
++	let tail = '],"messages_received":' + batch.messages_received;
++	if (summary && length(parts))
++		tail += ',"summary":' + compactJson(summary.finish());
++	tail += '}';
++	const head = '{"log":[';
++	let bytes = length(head) + length(tail);
++	for (let i = 0; i < length(parts); i++) {
++		parts[i] = (i ? ',' : '') + compactJson(parts[i]);
++		bytes += length(parts[i]);
++		if (bytes > MAX_BYTES)
++			return null;
++	}
++	unshift(parts, head);
++	push(parts, tail);
++	return bytes <= MAX_BYTES ? join('', parts) : null;
