@@ -269,10 +269,12 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
     check_native_rpc_contract(
         query, fixture_db, shipped_db, "resolve-boundaries", "ResolveBoundaries.ql",
         [(resolve, 6, "resolv-load"), (resolve, 6, "resolv-load"), (resolve, 7, "other-load"), (resolve, 12, "ptr-query"),
-         (resolve, 28, "bounded-parse")]
+         (resolve, 28, "bounded-parse"), (resolve, 97, "bounded-parse"),
+         (resolve, 99, "parsed-request"), (resolve, 99, "parsed-request"), (resolve, 101, "parsed-request")]
+        + [(resolve, line, "other-request") for line in (102, 103, 106, 110, 113, 115)]
         + [(resolve, line, "other-query") for line in (14, 16, 17, 18, 19, 22, 72, 80, 89)]
-        + [(resolve, line, "other-parse") for line in (33, 38, 43, 49, 55, 60, 65)],
-        [(resolve, "resolv-load"), (resolve, "ptr-query"), (resolve, "bounded-parse")],
+        + [(resolve, line, "other-parse") for line in (33, 38, 43, 49, 55, 60, 65, 114)],
+        [(resolve, "resolv-load"), (resolve, "ptr-query"), (resolve, "bounded-parse"), (resolve, "parsed-request")],
     )
 
     worker = "usr/libexec/fwlive-logging-status-worker.uc"

@@ -245,10 +245,18 @@ host and installed-package tests cover those behaviors.
   is covered by runtime tests.
 - **Resolver.** The request read uses the imported byte limit plus one.
   The JSON parse uses the same local under conjunctive type, size, and NUL
-  checks. The inventory also checks the literal resolver load and the PTR
-  query with one retry, the unchanged `ptr` timeout parameter, and a
-  reverse-owner call. Fixtures cover a disjunction, reassignment, a shadowed
-  input, missing guards, and replaced or shadowed timeout parameters.
+  checks. CodeQL's experimental local flow model must connect the result
+  of this parse to the first argument of the four-argument `resolve()`
+  call imported from `./resolve.uc`. Controls distinguish a local copy
+  from an overwritten or shadowed request, an unguarded parse, a shadowed
+  callee, and changes to argument positions or arity. The model checks
+  whether the parsed value can reach the call.
+  It cannot establish which value arrives on every path, follow the imported
+  body, or identify a runtime callback. The inventory also checks the literal
+  resolver load and the PTR query with one retry, the unchanged `ptr`
+  timeout parameter, and a reverse-owner call. Fixtures cover a disjunction,
+  reassignment, a shadowed input, missing guards, and replaced or shadowed
+  timeout parameters.
 - **Logging Status.** The two status modules contain the named UCI cursor
   and the expected optional load and iteration of `firewall`. The worker's
   load uses a cursor initializer with one `cursor()` branch and one `null`
