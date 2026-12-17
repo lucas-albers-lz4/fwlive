@@ -54,7 +54,7 @@ For build commands, refer to the [SDK build matrix](sdk-build-matrix.md).
 - New firewall events appear without a page reload. Only firewall events from `log.read` appear (stage 1).
 - The normalized fields include the Unix `timestamp`, the `action` enumeration, `interface_in`, `interface_out`, `flags` and `length` (stage 2).
 - **Pause** stops table updates while polling continues. **Resume** updates the table (stage 4b, A2 strip, #77).
-- **Limit** sets the maximum number of buffered and visible rows from 25 to 2000. The browser saves this setting. The default is 100 (stage 4b). On a router with limited resources, the display can have a lower limit of 250 rows.
+- **Limit** sets the maximum number of buffered and visible rows from 25 to 2000. The browser saves this setting. The default is 100 (stage 4b). If the router reports limited resources, the browser displays at most 250 rows.
 - The flood banner appears only at high event rates. The token bucket counts only new events in each poll.
 
 ### Filters and rule labels

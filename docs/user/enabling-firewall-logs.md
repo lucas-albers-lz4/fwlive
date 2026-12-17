@@ -115,8 +115,8 @@ If the command shows firewall messages but the table is empty, do these checks.
 
 ## Beyond WAN drops
 
-WAN zone logging alone cannot show the traffic in this table.
-Use UCI or temporary nftables rules to log other traffic.
+WAN zone logging shows only packets that the firewall drops or rejects in the WAN zone.
+To log the traffic in this table, use UCI or temporary nftables rules.
 
 | Traffic | Additional logging |
 |---------|--------------------|
