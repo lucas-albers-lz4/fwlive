@@ -96,3 +96,82 @@ inline ucode. Use the feed procedure to check package integrity.
 1. Use guest tests with installed packages to validate worker selection, authorization and fallback behavior.
 2. Record the OpenWrt patch release, source commit, architecture and package hashes with the results.
 3. When you add support for an OpenWrt series, qualify the native paths again.
+
+## Ucode CodeQL coverage
+
+The repository has 103 tracked paths with the `.uc` extension. The
+shipped source inventory contains 27 modules with 2,973 physical lines.
+The line totals include comments and blank lines. The inventory excludes
+ucode embedded in shell scripts, experiments, test fixtures, and host tools.
+
+| Package profile | Shipped `.uc` files | Physical lines | Files extracted |
+| --- | ---: | ---: | ---: |
+| OpenWrt 23.05 app | 3 | 433 | 3 / 3 |
+| OpenWrt 24.10 app | 4 | 586 | 4 / 4 |
+| OpenWrt 25.12 app | 11 | 1,347 | 11 / 11 |
+| OpenWrt 25.12 optional runtime | 14 | 1,292 | 14 / 14 |
+| OpenWrt 25.12 app with runtime | 25 | 2,639 | 25 / 25 |
+| Unique shipped modules across supported releases | 27 | 2,973 | 27 / 27 |
+
+The last row counts shared source files once. The two runtime APK
+architectures ship the same ucode files. To count a package profile, use
+the Git blobs selected by the [payload verifier](../../tests/fwlive-ucode-payload.test.py).
+
+[GitHub reports CodeQL coverage by file](https://docs.github.com/en/code-security/concepts/code-scanning/tool-status-page).
+The [v0.1.65 source scan](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49988792674)
+successfully extracted **27 of 27 shipped modules (100%)** with zero
+extraction errors. The workflow retains `coverage-packages-openwrt.json`.
+Each selected entry lists the source SHA-256 and extraction counts.
+The report's paths and hashes match the shipped module inventory in this
+snapshot.
+
+### What the queries check
+
+The released suite runs the `ucode/m4/direct-rpc-shell-word` rule.
+The local [source contract checks](build-and-test.md#ucode-codeql-checks)
+also verify the following observations with the pinned analyzer.
+
+| Source contract | Shipped observations | Fixture observations |
+| --- | ---: | ---: |
+| Poll source, filter and publish calls | 3 | 15 |
+| Rules helper and fixed UCI and nft read commands | 3 | 10 |
+| Resolver load, PTR query, bounded parse and possible local flow to the resolver call | 4 | 32 |
+| Logging Status UCI cursor, load and iteration | 3 | 23 |
+| WAN reload commands in the two entry modules | 2 | 5 |
+| WAN UCI write and transaction arguments | 6 | 15 |
+| Private state file opens and reopens | 6 | 7 |
+| Poll collector and filter argument comparisons and indexed reads | 7 | 12 |
+| **Total** | **34** | **119** |
+
+These eight source contract queries have positive and negative controls.
+A separate fixture query checks extraction of six WAN call sites.
+The file percentage measures extraction. The observation counts measure
+the source patterns that the queries check. Each query has a specific scope.
+
+### Installed handoffs and test selection
+
+The app owns the rpcd entry point and both companion scripts. The
+optional package owns the guards and readers in `fwlive-poll-runtime/`.
+Paths in the table are relative to `/usr/libexec/`. A bare filename
+belongs to the component in the same row. The payload verifier compares
+extracted `.uc` paths and bytes with Git blobs. Guest tests exercise
+installed dispatch.
+
+| Method | Installed native handoff | Runtime evidence |
+| --- | --- | --- |
+| `poll` | `fwlive-poll/admission.sh` starts `fwlive-poll-runtime/poll-owner.uc` with the window size. The owner calls the C guard for source, filter, and publish stages. `poll-filter-worker.uc` reads the spool on stdin. The guarded compatibility collector uses `guarded-reply.uc`. | Session grants, admission, deadlines, worker cleanup, source and filter transfer, row order, and summaries. |
+| `rules` | The companion selects `fwlive-poll-runtime/reader-rules` through `fwlive-poll/peer-dispatch.sh`. The reader starts `rules.uc`. | Capability selection, shared reader slots, reply limits and cleanup. |
+| `resolve` | Peer dispatch selects `fwlive-poll-runtime/reader-resolve`. The reader starts `resolve-peer`, which starts `resolve-stdin.uc` with the request on stdin. | Module availability, request transfer, DNS results and load shedding. |
+| `logging_status` | Either companion starts `fwlive-logging-status-worker.uc`. The worker uses the app's status module for the firewall reads and logger state. | Read permissions, UCI and procfs results, status with and without the runtime. |
+| `enable_wan_logging` | `fwlive-wan-native/toggle.sh` passes `enable` to `preflight-entry.uc`. After an explicit fallback, it can send the captured zone and identity to `installed-entry.uc`. | Write permissions, WAN binding, logger readiness, saved mask, commit and reload. |
+| `disable_wan_logging` | The same app files pass `disable` through the native capture or compatibility path. | Write permissions, marker retirement, rollback and recovery after failure. |
+
+1. **Detect Poll argument changes in CI.** A changed argument count or index can break the handoff. CI counts `length(ARGV) != N` comparisons and direct `ARGV` subscripts in each worker. Fixtures cover changed arity, wrong and dynamic indices, duplicate sites, and shadowed names.
+2. **Exercise actual transfer in guests.** The count check covers the source expressions. Use host and guest tests for argument order, argument roles, byte transfer, session grants, process behavior, and UCI effects. The [Clang inventory](../../experiments/ucode-rpcd-poll/static-handoff/README.md) compares the two direct C launches in the lab.
+3. **Expand the model for other handoffs when it can establish them.** The pinned resolver flow check ends at the imported call. Imported bodies, runtime callbacks, and shell or C handoffs need analyzer changes with their own positive and negative controls.
+
+The [installed RPC evidence](../evidence/issue-1623-installed-rpc.md) records
+the exact OpenWrt patch, image hashes, and package versions for both
+25.12.5 architectures. Before enabling a later series, repeat the
+payload and installed RPC checks for its applicable architectures.
+Include the app with and without the optional runtime.

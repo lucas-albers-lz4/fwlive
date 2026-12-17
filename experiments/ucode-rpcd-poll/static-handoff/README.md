@@ -26,8 +26,7 @@ producer="$scan/producer-run"
 codeql="$scan/cli/codeql/codeql"
 experiment=experiments/ucode-rpcd-poll/static-handoff
 work=$(mktemp -d)
-cp tests/codeql-ucode/{qlpack.yml,codeql-pack.lock.yml,RpcSourceShapes.qll,SourceLiterals.qll} "$work/"
-cp "$experiment/PollArgv.ql" "$work/"
+cp tests/codeql-ucode/{qlpack.yml,codeql-pack.lock.yml,RpcSourceShapes.qll,SourceLiterals.qll,PollArgv.ql} "$work/"
 "$codeql" query run "$work/PollArgv.ql" --database="$producer/database" \
   --additional-packs="$producer/bundle/ql/lib" \
   --common-caches="$producer/cache/queries" \

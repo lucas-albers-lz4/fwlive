@@ -121,6 +121,7 @@ def check_source_contracts(run, codeql, producer_root):
     check_state_opens(query, fixture_db, shipped_db)
     check_wan_uci_arguments(query, fixture_db, shipped_db)
     check_native_rpc_boundaries(query, fixture_db, shipped_db)
+    check_poll_worker_arguments(query, fixture_db, shipped_db)
 
 
 def check_rows(label, actual, expected):
@@ -290,6 +291,32 @@ def check_native_rpc_boundaries(query, fixture_db, shipped_db):
         + [(status, line, "other-foreach") for line in (5, 6, 7, 12)],
         [(worker, "uci-cursor"), (worker, "firewall-load"), (status, "firewall-foreach")],
     )
+
+
+def check_poll_worker_arguments(query, fixture_db, shipped_db):
+    collector = "usr/libexec/fwlive-poll-runtime/guarded-reply.uc"
+    worker = "usr/libexec/fwlive-poll-runtime/poll-filter-worker.uc"
+    fixtures = query("poll-argv-fixtures", fixture_db, "PollArgv.ql")
+    check_rows("Poll worker argument fixtures",
+               Counter((path, line, kind, value) for path, kind, value, line, _ in fixtures),
+               Counter([
+                   (collector, 3, "arity", "1"), (collector, 3, "index", "0"),
+                   (collector, 5, "index", "0"),
+                   (worker, 3, "index", "1"), (worker, 4, "arity", "2"),
+                   (worker, 4, "index", "0"), (worker, 6, "index", "0"),
+                   (worker, 7, "index", "0"), (worker, 7, "index", "0"),
+                   (worker, 8, "index", "2"), (worker, 9, "index", "dynamic"),
+                   (worker, 10, "arity", "3"),
+               ]))
+    shipped = query("poll-argv-shipped", shipped_db, "PollArgv.ql")
+    # Keep repeated accesses in the inventory even when they share a line.
+    check_rows("Poll worker arguments in shipped source",
+               Counter((path, kind, value) for path, kind, value, _, _ in shipped),
+               Counter({
+                   (collector, "arity", "1"): 1, (collector, "index", "0"): 2,
+                   (worker, "arity", "2"): 1, (worker, "index", "0"): 2,
+                   (worker, "index", "1"): 1,
+               }))
 
 
 def scan(consumer, output, run_id):
