@@ -151,7 +151,7 @@ To do the package check:
 7. Remove the runtime from the index.
 8. Make sure that a fresh app installation fails.
 9. Add the current runtime to the index again.
-10. Install an older runtime in a new disposable root.
+10. Install a runtime version below the required minimum in a new disposable root.
 11. Request only the app in that root.
 12. Make sure that the solver upgrades the runtime.
 

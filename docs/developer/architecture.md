@@ -67,11 +67,10 @@ sequenceDiagram
 
 ## OpenWrt 25.12 RPC implementations
 
-The 25.12 feed contains the same app package for all architectures. It
-contains runtime packages for `x86_64` and `aarch64_generic`. If the feed
-contains a runtime package, `apk` uses its `install-if` rule to select it.
-The rule requires the matching app version and `libc`. The runtime needs
-`ucode-mod-resolv` for reverse DNS (PTR).
+The 25.12 feed contains a `noarch` app and runtime APKs for `x86_64` and
+`aarch64_generic`. On those targets, `apk` uses the runtime's `install-if`
+rule. The rule requires the matching app version and `libc`. The runtime
+needs `ucode-mod-resolv` for reverse DNS (PTR).
 
 The diagram shows the native RPC paths with the matching runtime and all
 necessary modules.
@@ -83,7 +82,7 @@ flowchart TB
 
   subgraph RUNTIME["Reads with worker guards"]
     POLL["Poll gate<br/>Same-session log grant<br/>and Poll slot"]
-    OWNER["Ucode Poll owner<br/>Plans window and reply"]
+    OWNER["ucode Poll owner<br/>Plans window and reply"]
     STAGES["C guard stages<br/>Log read → ucode filter<br/>Private reply spool"]
     PEERS["Peer admission<br/>Shared reader slots"]
     RULES["C reader → ucode Rules<br/>UCI and nftables"]
@@ -95,7 +94,7 @@ flowchart TB
 
   subgraph APP["App-owned ucode workers"]
     STATUS["Logging Status<br/>UCI and logger state"]
-    WAN["Enable / Disable WAN<br/>Preflight and logging lock"]
+    WAN["Enable / Disable WAN logging<br/>Preflight and logging lock"]
   end
 
   ENTRY -->|poll| POLL
@@ -119,10 +118,11 @@ namespace. When the supervisor stops a worker, its child processes also stop.
 Logging Status reads local state. WAN changes use zone selection, locking,
 and recovery procedures.
 
-If you install only the 25.12 app, rpcd selects the stock companion. Poll,
-Rules, and PTR use shell helpers. Logging Status and ordinary WAN logging
-changes use the app's ucode workers. The 23.05 and 24.10 packages use the
-legacy shell entry point. The [RPC path table](ucode-rpc-validation.md#shipped-routes)
+If the runtime is absent, the 25.12 app entry point selects the stock
+companion. Poll, Rules, and PTR use shell helpers. Logging Status and
+ordinary WAN logging changes use the app's ucode workers. The 23.05 and
+24.10 packages use the legacy shell entry point. The
+[RPC path table](ucode-rpc-validation.md#shipped-routes)
 shows the compatibility paths for each method.
 
 The [private upstream candidate](upstream-openwrt.md#private-native-package-experiment)
