@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.67] — 2026-12-18
+
+### Fixed
+
+- Explain when the fallback scan reaches its eight-zone limit instead of reporting that the WAN zone is missing. Refuse logging changes when the scan is incomplete (#1656, #1657).
+- Remove unused file polling from both upstream LuCI exports and correct Makefile spacing. The binary feed retains its existing polling options (#1655, #1658).
+- Recognize clean CodeRabbit walkthroughs that cover the current commit so the review queue can advance (#1659, #1660).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.66] — 2026-12-17
 
 ### Changed
@@ -1136,3 +1150,4 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.54]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.53...v0.1.54
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
+[v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
