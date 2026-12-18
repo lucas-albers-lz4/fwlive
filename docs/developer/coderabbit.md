@@ -157,14 +157,15 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
   `gh pr ready` (or a single manual review). Never Ready + manual review on
   the same SHA. If CodeRabbit is required, unavailable, and the PR is otherwise
   ready to merge, complete and record the fallback in [pr-cycle.md](pr-cycle.md).
-- Trigger the review, then **poll** — do not time-box with a guess (“wait an
-  hour”). Check `pulls/<n>/reviews` for a new submission, and issue comments /
-  checks for rate-limit, before starting any fix.
+- Record the trigger time and full head SHA. Poll `pulls/<n>/reviews` for a
+  matching bot submission or `issues/<n>/comments` for a
+  [verified clean summary](#clean-summary-evidence). For a new round, check
+  that the submission’s `submitted_at` or the summary’s `updated_at` is after
+  the trigger. Check comments and checks for a rate limit before making fixes.
 - Do not auto-push per-finding as the bot posts comments. Collect the full
   round, fix in one batch, push once.
-- After the push, re-fetch `pulls/<n>/reviews` + `pulls/<n>/comments` and diff
-  the finding set against the previous round — the bot can open a NEW round
-  with refined findings, not just `Addressed` markers on old ones.
+- After a push, repeat both completion checks for the new SHA. Read
+  `pulls/<n>/comments` and compare findings with the previous round.
 - Rate limits are plan-specific rolling allowances (e.g. Free 1/hr, Pro 5/hr,
   Pro+ 10/hr — check the plan's limits). They apply to automatic and manual
   triggers alike; prefer batching over `@coderabbitai review` spam.
@@ -207,6 +208,10 @@ all pages of PR comments. Exactly one CodeRabbit bot walkthrough must contain
 the clean notice in its recent review status block and one final risk coverage
 marker. The marker must say `kind=reviewed`. Both `sourceCommitId` and
 `coveredCommitId` must equal the full current head SHA.
+
+The watcher checks whether a commit has already been reviewed, regardless
+of trigger time. When verifying a newly requested round on the same commit,
+the agent must also check the timestamp as described above.
 
 An unrecognized format stays pending. A failed page makes the lookup
 unreadable, even after an earlier match. The watcher checks again before
