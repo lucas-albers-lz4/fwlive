@@ -23,8 +23,8 @@ async function checkView(page, state) {
 
 async function togglePause(page, key, paused) {
 	const { nextAction, status } = await page.evaluate(isPaused => ({
-		nextAction: window._(isPaused ? 'Resume' : 'Pause'),
-		status: window._(isPaused ? 'Paused' : 'Watching')
+		nextAction: String(window._(isPaused ? 'Resume' : 'Pause')),
+		status: String(window._(isPaused ? 'Paused' : 'Watching'))
 	}), paused);
 	const control = page.locator('#fwlive-pause');
 	await control.press(key);
