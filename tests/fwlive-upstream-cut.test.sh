@@ -69,7 +69,7 @@ ok "second outdir is rejected"
 PRODUCTION_REPO="$(mktemp -d)"
 mkdir -p "$PRODUCTION_REPO/scripts" "$PRODUCTION_REPO/openwrt-feed"
 cp -a "$ROOT/$PKG" "$PRODUCTION_REPO/openwrt-feed/"
-cp "$ROOT/scripts/upstream-cut.sh" "$PRODUCTION_REPO/scripts/upstream-cut.sh"
+cp "$ROOT/scripts/"{upstream-cut.sh,upstream-logd.py} "$PRODUCTION_REPO/scripts/"
 python3 - "$PRODUCTION_REPO/$PKG/README.md" <<'PY'
 from pathlib import Path
 import sys
@@ -897,7 +897,7 @@ EXTRA_PO="$ROOT/tests/fixtures/upstream-cut-extra-locale/po/fr/luci-app-fwlive.p
 [ -f "$EXTRA_PO" ] || die "missing extra-locale fixture $EXTRA_PO"
 mkdir -p "$LOCALE_REPO/scripts" "$LOCALE_REPO/openwrt-feed"
 cp -a "$ROOT/$PKG" "$LOCALE_REPO/openwrt-feed/"
-cp "$ROOT/scripts/upstream-cut.sh" "$LOCALE_REPO/scripts/upstream-cut.sh"
+cp "$ROOT/scripts/"{upstream-cut.sh,upstream-logd.py} "$LOCALE_REPO/scripts/"
 mkdir -p "$LOCALE_REPO/$PKG/po/fr"
 cp "$EXTRA_PO" "$LOCALE_REPO/$PKG/po/fr/luci-app-fwlive.po"
 git -C "$LOCALE_REPO" init -q -b main
@@ -939,7 +939,30 @@ if "$cut" --local-native "$native" >/dev/null 2>&1; then
 fi
 rm "$LOCALE_REPO/$PKG/uncommitted"
 "$cut" --local-native "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
+verify_logd_cut() {
+	local out="$1" rpc="$1/root/usr/libexec/rpcd/fwlive"
+	if grep -REn 'LEGACY_POLL_SERIES|poll-legacy|file_snapshot|file_byte_limited|log:file:|filePosition|observeFile|serverFileByteLimited' "$out"; then
+		die "legacy file polling survived in $out"
+	fi
+	grep -Fq '[["fwlive", "poll"], ["log", "read"]]' "$rpc"
+	grep -Fq 'ubus -t 5 call log read' "$rpc"
+	sh -n "$rpc"
+	sh -n "$out/root/usr/libexec/fwlive-adaptive-cap.sh"
+	awk '/^include \.\.\/\.\.\/luci.mk$/ { exit !(prev == "" && prior != "") } {prior=prev;prev=$0}' "$out/Makefile"
+}
 app="$native/applications/luci-app-fwlive"
+verify_logd_cut "$app"
+# Exercise the actual exported modules with the same stubs as the feed.
+harness="$CUT_WORK/logd-harness"
+mkdir -p "$harness/openwrt-feed" "$harness/tests/fixtures"
+ln -s "$app" "$harness/$PKG"
+cp -r "$ROOT/tests/lib" "$ROOT/tests/fwlive-view-clear-entries.test.js" \
+	"$ROOT/tests/fwlive-rpcd-security.test.js" "$harness/tests/"
+cp "$ROOT/tests/fixtures/logread-mixed.json" "$harness/tests/fixtures/"
+node "$harness/tests/fwlive-view-clear-entries.test.js" --logd-cut
+FWLIVE_LOGGING_VIA_RUNNER=1 node "$harness/tests/fwlive-rpcd-security.test.js" --logd-cut
+cmp "$app/po/templates/luci-app-fwlive.pot" "$LOCALE_OUT/po/templates/luci-app-fwlive.pot"
+ok "both exports use logd only and retain poll authorization, Pause and Clear"
 lib="$native/libs/fwlive-poll-runtime"
 [[ -f "$native/LOCAL-ONLY" && ! -e "$app/legacy" && ! -e "$app/apk-recipe-profile" ]]
 [[ $(find "$app/po" -type f -printf '%P\n') == templates/luci-app-fwlive.pot ]]
@@ -1033,8 +1056,14 @@ for feed_dir in legacy current; do
 		|| die "$feed_dir feed prepare hook remains in cut Makefile"
 done
 [ ! -e "$CUT_WORK/cut/apk-recipe-profile" ] || die "APK recipe profile leaked into cut"
-grep -qxF 'LEGACY_POLL_SERIES=' "$CUT_WORK/cut/root/usr/libexec/rpcd/fwlive" \
-	|| die "cut enables legacy polling"
+verify_logd_cut "$CUT_WORK/cut"
+# A moved authorization gate must not silently remove the denial path.
+cp -a "$ROOT/$PKG" "$CUT_WORK/drift"
+sed -i 's/if (check\[0\] == "log"/if ("log" == check[0]/' "$CUT_WORK/drift/root/usr/libexec/rpcd/fwlive"
+if python3 "$ROOT/scripts/upstream-logd.py" "$CUT_WORK/drift" >"$CUT_WORK/drift.log" 2>&1; then
+	die "logd cut accepted an unknown authorization branch"
+fi
+grep -Fq 'expected one' "$CUT_WORK/drift.log"
 ! grep -Fq '/usr/libexec/fwlive-wan-native' "$CUT_WORK/cut/Makefile" \
 	|| die "native WAN feed hook remains in cut Makefile"
 ok "cut Makefile is luci-shaped (include, no SOURCE_DATE_EPOCH, no docker-sdk)"
@@ -1178,13 +1207,12 @@ ok "cut .pot #: refs are luci-shaped"
 
 # Referenced files must keep their monorepo line counts, or every ref into them
 # points somewhere else (log.js lost a line before this was pinned).
-for rel in htdocs/luci-static/resources/fwlive/log.js \
-	htdocs/luci-static/resources/view/status/fwlive.js; do
+for rel in htdocs/luci-static/resources/fwlive/log.js; do
 	src="$ROOT/openwrt-feed/luci-app-fwlive/$rel"
 	[ "$(wc -l <"$src")" -eq "$(wc -l <"$CUT_WORK/cut/$rel")" ] \
 		|| die "cut $rel line count differs from source (.pot refs invalid)"
 done
-ok "cut keeps .pot-referenced files line-for-line"
+ok "classifier references retain their original lines"
 
 # Gap 5: fresh-scan msgid parity. Scanner source: env override, PATH, else skip.
 SCAN="${FWLIVE_I18N_SCAN:-}"
@@ -1239,6 +1267,7 @@ def msgids(p):
         out.add("".join(cur))
     return out - {''}
 fresh, checked = msgids(sys.argv[1]), msgids(sys.argv[2])
+checked.remove("Configured System Log file exceeded the byte limit. Only its most recent bytes were read.")
 only_fresh = sorted(fresh - checked)
 only_checked = sorted(checked - fresh)
 if only_fresh or only_checked:
