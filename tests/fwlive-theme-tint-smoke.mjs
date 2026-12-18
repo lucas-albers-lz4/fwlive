@@ -9,6 +9,7 @@
  * (classic | accessible). Default classic is green/red.
  */
 import { chromium } from 'playwright';
+import { openDisplayDrawer } from './lib/playwright-lab.mjs';
 
 const BASE = process.env.FWLIVE_URL || 'http://127.0.0.1:8080';
 const THEME = process.env.FWLIVE_THEME_LABEL || 'unknown';
@@ -31,10 +32,6 @@ async function login(page) {
 			timeout: 60000
 		});
 	}
-}
-
-async function openDisplayDrawer(page) {
-	await page.waitForSelector('#fwlive-display-drawer', { timeout: 15000 });
 }
 
 async function tintIsOn(page) {

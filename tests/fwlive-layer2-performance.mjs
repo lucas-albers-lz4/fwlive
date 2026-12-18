@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { labBaseUrl, labFwliveUrl } from './lib/playwright-lab.mjs';
+import { labBaseUrl, labFwliveUrl, openDisplayDrawer } from './lib/playwright-lab.mjs';
 import {
 	fwliveAutoFetchLines,
 	fwliveMethodRequestIds,
@@ -474,6 +474,7 @@ async function main() {
 		const limit = page.locator('#fwlive-limit');
 		let displayRowLimit = observedDisplayRowLimit(await limit.inputValue());
 		if (displayRowLimit !== PERF_ROW_LIMIT) {
+			await openDisplayDrawer(page);
 			await limit.selectOption(String(PERF_ROW_LIMIT));
 			displayRowLimit = observedDisplayRowLimit(await limit.inputValue());
 		}

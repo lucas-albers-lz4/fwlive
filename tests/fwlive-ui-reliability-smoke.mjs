@@ -11,7 +11,7 @@
  *
  * Compatible with pre-A2 (#fwlive-autorefresh) and A2 (#fwlive-pause) chrome.
  */
-import { isDirectRun, labBaseUrl, labFwliveUrl, withLabPage } from './lib/playwright-lab.mjs';
+import { isDirectRun, labBaseUrl, labFwliveUrl, openDisplayDrawer, withLabPage } from './lib/playwright-lab.mjs';
 
 const BASE = labBaseUrl();
 const FWLIVE = labFwliveUrl();
@@ -34,10 +34,6 @@ function ubusRouteMatch(url) {
 	/* Playwright route predicates receive URL; request.url() is a string. */
 	const s = typeof url === 'string' ? url : (url && url.href) || String(url || '');
 	return s.includes('ubus');
-}
-
-async function openDisplayDrawer(page) {
-	await page.waitForSelector('#fwlive-display-drawer', { timeout: 15000 });
 }
 
 async function waitForRows(page) {

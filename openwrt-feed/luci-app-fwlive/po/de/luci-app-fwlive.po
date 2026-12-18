@@ -1158,8 +1158,8 @@ msgid "not unknown"
 msgstr "nicht unbekannt"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "oder tippen…"
+msgid "Custom protocol"
+msgstr "Eigenes Protokoll"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1279,3 +1279,21 @@ msgstr "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unte
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Die konfigurierte Systemprotokolldatei hat die Byte-Grenze überschritten. Nur ihre neuesten Bytes wurden gelesen."
+
+msgid "Clear filters"
+msgstr "Filter löschen"
+
+msgid "Destination IP"
+msgstr "Ziel-IP"
+
+msgid "Filter tips"
+msgstr "Filtertipps"
+
+msgid "Full help and troubleshooting"
+msgstr "Vollständige Hilfe und Fehlerbehebung"
+
+msgid "No events match your filters"
+msgstr "Keine Ereignisse entsprechen den Filtern"
+
+msgid "Source IP"
+msgstr "Quell-IP"

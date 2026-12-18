@@ -6,6 +6,7 @@
  *   npm run test:view
  */
 import { chromium, selectors } from 'playwright';
+import { openDisplayDrawer } from './lib/playwright-lab.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -452,12 +453,105 @@ async function testPauseResume(page) {
 }
 
 async function testDisplayDrawer(page) {
-	await page.waitForSelector('#fwlive-display-drawer', { timeout: 10000 });
-	await page.waitForSelector('#fwlive-limit', { timeout: 10000 });
-	const visible = await page.locator('#fwlive-display-drawer').isVisible();
-	if (!visible)
-		throw new Error('display drawer must be visible');
+	const summary = await requireControl(page, '#fwlive-display-drawer > summary');
+	const limit = await requireControl(page, '#fwlive-limit');
+	if (!await summary.isVisible() || await limit.isVisible())
+		throw new Error('display options must start collapsed');
+	await summary.press('Enter');
+	if (!await limit.isVisible())
+		throw new Error('display options must reveal Limit');
+	await summary.press('Space');
+	if (await limit.isVisible())
+		throw new Error('display options must collapse again');
 	console.log('OK: display drawer');
+}
+
+function filterLayoutProblem() {
+	if (document.documentElement.scrollWidth > window.innerWidth)
+		return 'page overflow';
+	const filters = document.querySelectorAll('#fwlive-filter-panel .fwlive-grid :is(input,select)');
+	const seen = [];
+	for (const filter of filters) {
+		const box = filter.getBoundingClientRect();
+		if (!box.width || !box.height)
+			return filter.id + ' hidden';
+		for (const { id, rect } of seen) {
+			if (box.left < rect.right && box.right > rect.left &&
+				box.top < rect.bottom && box.bottom > rect.top)
+				return filter.id + ' overlaps ' + id;
+		}
+		seen.push({ id: filter.id, rect: box });
+	}
+}
+
+async function testResponsiveView(browser) {
+	const page = await browser.newPage();
+	try {
+		await waitForHarness(page);
+		// Model Bootstrap's default control width, missing from the bare harness.
+		await page.addStyleTag({ content: 'input.cbi-input-text, select.cbi-input-select { width: 210px; }' });
+		const toggle = await requireControl(page, '#fwlive-title-row #fwlive-help-toggle');
+		const help = await requireControl(page, '#fwlive-help');
+		const build = await requireControl(page, '#fwlive-title-row #fwlive-build');
+		const mobileBuild = await requireControl(page, '#fwlive-help .fwlive-mobile-build');
+		if (await toggle.getAttribute('aria-controls') !== 'fwlive-help' ||
+			await toggle.getAttribute('aria-expanded') !== 'false' || await help.isVisible())
+			throw new Error('header Help must control the initially collapsed help panel');
+		if (!await build.textContent() || await build.textContent() !== await mobileBuild.textContent())
+			throw new Error('desktop and mobile must report the same build');
+
+		await ensureSimpleView(page);
+		await page.setViewportSize({ width: 320, height: 900 });
+		const search = page.locator('#fwlive-q');
+		await search.fill('no-matching-fixture');
+		await page.locator('#fwlive-no-matches').waitFor({ timeout: 5000 });
+		if (await page.locator('#fwlive-empty').isVisible())
+			throw new Error('filtered results must not suggest enabling logging');
+		await page.locator('#fwlive-clear-filters').press('Enter');
+		await page.locator('#fwlive-table tbody tr').first().waitFor({ timeout: 5000 });
+		if (!await isFocused(search) || await search.inputValue() ||
+			await page.locator('#fwlive-no-matches').isVisible())
+			throw new Error('Clear filters must restore rows and focus the empty search');
+		await page.locator('#fwlive-more-filters summary').click();
+		const filters = page.locator('#fwlive-filter-panel .fwlive-grid');
+		for (const name of [/Quick search/i, /Custom protocol/i, /Interface/i, /Source IP/i,
+			/Source port/i, /Destination IP/i, /Destination port/i]) {
+			if (await filters.getByRole('textbox', { name }).count() !== 1)
+				throw new Error('missing accessible filter name ' + name);
+		}
+		for (const name of [/Action/i, /Protocol/i]) {
+			if (await filters.getByRole('combobox', { name }).count() !== 1)
+				throw new Error('missing accessible filter menu ' + name);
+		}
+		await openDisplayDrawer(page);
+		for (const width of [320, 390, 768, 1366]) {
+			await page.setViewportSize({ width, height: 900 });
+			await toggle.press('Enter');
+			if (!await help.locator('.fwlive-hint-line').isVisible() ||
+				await toggle.getAttribute('aria-expanded') !== 'true' ||
+				await build.isVisible() !== (width > 850) ||
+				await mobileBuild.isVisible() !== (width <= 850))
+				throw new Error('incorrect Help or version disclosure at ' + width);
+			const summary = help.locator('details > summary');
+			await summary.press('Space');
+			if (!await help.locator('ul').isVisible())
+				throw new Error('full Help must open with Space');
+			await summary.press('Space');
+			await toggle.press('Space');
+			if (await help.isVisible() || !await isFocused(toggle) ||
+				await toggle.getAttribute('aria-expanded') !== 'false')
+				throw new Error('Help must close and keep keyboard focus');
+			for (const mode of ['simple', 'detail']) {
+				await page.locator('#fwlive-view-' + mode).click();
+				const problem = await page.evaluate(filterLayoutProblem);
+				if (problem)
+					throw new Error(mode + ' at ' + width + 'px: ' + problem);
+			}
+		}
+		console.log('OK: responsive filters, display options and keyboard Help');
+	} finally {
+		await page.close();
+	}
 }
 
 async function clearFilters(page) {
@@ -725,7 +819,7 @@ async function testSimpleActionLayout(page) {
 
 					if (geometry.cells.length !== originalActions.length)
 						throw new Error(`expected every fixture action row for ${locale.name}`);
-					if (geometry.actionColumnWidth < geometry.mapFontSize * 11.5 - 1)
+					if (size.name === 'desktop' && geometry.actionColumnWidth < geometry.mapFontSize * 11.5 - 1)
 						throw new Error(
 							`shipped CSS action column too narrow at ${locale.name}/${fontSize}px/${size.name}: ${geometry.actionColumnWidth}px`
 						);
@@ -741,7 +835,9 @@ async function testSimpleActionLayout(page) {
 							cell.link.right > cell.action.right ||
 							cell.button.right > cell.action.right ||
 							cell.button.left < cell.link.right ||
-							cell.button.right > cell.timeText.left ||
+							(size.name === 'desktop'
+								? cell.button.right > cell.timeText.left
+								: cell.timeText.right > cell.link.left) ||
 							cell.timeText.left < cell.time.left ||
 							cell.timeText.right > cell.time.right ||
 							cell.button.width < 24 ||
@@ -761,9 +857,9 @@ async function testSimpleActionLayout(page) {
 								`${label} is not translated consistently for ${locale.name}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
 							);
 					}
-					if (size.name === 'narrow' && geometry.scrollWidth <= geometry.scrollClientWidth)
+					if (size.name === 'narrow' && geometry.scrollWidth > geometry.scrollClientWidth)
 						throw new Error(
-							`narrow Simple view must keep the table horizontally scrollable: ${JSON.stringify(geometry)}`
+							`narrow Simple events must fit without horizontal scrolling: ${JSON.stringify(geometry)}`
 						);
 				}
 			}
@@ -781,6 +877,8 @@ const LONG_IPV6_FLOW = {
 
 async function testSimpleFlowColumnLayout(page) {
 	await clearFilters(page);
+	// Detail's max-content width must not leak into Simple after switching views.
+	await ensureDetailedOneLine(page);
 	await ensureSimpleView(page);
 	await page.evaluate((addrs) => {
 		const view = window.fwliveView;
@@ -793,6 +891,18 @@ async function testSimpleFlowColumnLayout(page) {
 		view.invalidateFilteredRows();
 		view.renderRows(true);
 	}, LONG_IPV6_FLOW);
+
+	await page.setViewportSize({ width: 320, height: 900 });
+	const longFlow = page.locator('.fwlive-flow-cell', { hasText: LONG_IPV6_FLOW.src }).first();
+	if (!await longFlow.isVisible() || await longFlow.evaluate(el => el.scrollWidth > el.clientWidth))
+		throw new Error('long IPv6 endpoints must fit a mobile event');
+	const expand = page.locator('tr', { has: longFlow }).locator('.fwlive-row-expand');
+	await expand.click();
+	const message = page.locator('.fwlive-msg-expand-body').first();
+	await message.waitFor({ timeout: 2000 });
+	if (await page.locator('#fwlive-scroll').evaluate(el => el.scrollWidth > el.clientWidth))
+		throw new Error('expanded mobile event overflows its container');
+	await expand.click();
 
 	await page.setViewportSize({ width: 960, height: 900 });
 	const geometry = await page.evaluate(() => {
@@ -833,6 +943,8 @@ async function testSimpleFlowColumnLayout(page) {
 			flowContentRight,
 			protoLeft: proto ? box(proto).left : null,
 			ruleLeft: rule ? box(rule).left : null,
+			ruleRight: rule ? box(rule).right - box(table).left : null,
+			scrollable: ['auto', 'scroll'].includes(getComputedStyle(scroll).overflowX),
 			flowColumnWidth: parseFloat(
 				getComputedStyle(table.querySelector('col.fwlive-col-flow')).width
 			),
@@ -859,10 +971,9 @@ async function testSimpleFlowColumnLayout(page) {
 		throw new Error(
 			`Proto overlapped Rule column: ${JSON.stringify(geometry)}`
 		);
-	if (geometry.scrollWidth <= geometry.scrollClientWidth)
-		throw new Error(
-			`Simple view must scroll horizontally with a long IPv6 flow: ${JSON.stringify(geometry)}`
-		);
+	if (geometry.ruleRight > geometry.scrollClientWidth &&
+		(!geometry.scrollable || geometry.ruleRight > geometry.scrollWidth + 1))
+		throw new Error(`Rule column is unreachable: ${JSON.stringify(geometry)}`);
 
 	console.log('OK: Simple Flow/Proto/Rule geometry with long IPv6 flow');
 }
@@ -1258,6 +1369,7 @@ async function testHostnamesToggle(page) {
 		v.resolveInFlight = false;
 	});
 
+	await openDisplayDrawer(page);
 	const cb = page.locator('#fwlive-show-hostnames');
 	if (await cb.isChecked())
 		await cb.uncheck();
@@ -1347,6 +1459,7 @@ async function testHostnameFilterLinkFocus(page) {
 		return el && el.getAttribute('aria-pressed') === 'true';
 	}, { timeout: 5000 });
 
+	await openDisplayDrawer(page);
 	const cb = page.locator('#fwlive-show-hostnames');
 
 	try {
@@ -1678,6 +1791,7 @@ async function testClearControl(browser) {
 	try {
 		await waitForHarness(page);
 		await page.locator('#fwlive-view-simple').click();
+		await openDisplayDrawer(page);
 		for (const id of ['fwlive-fetch-mode', 'fwlive-manual-lines']) {
 			if (await page.locator('label[for="' + id + '"]').isVisible())
 				throw new Error('Simple must hide ' + id);
@@ -2048,6 +2162,7 @@ async function runSmoke(browser) {
 		await testChipStripFocusAcrossPaints(page);
 		await testPauseResume(page);
 		await testDisplayDrawer(page);
+		await testResponsiveView(browser);
 		await testProtoCustomWins(page);
 		await testChipInvert(page);
 		await testSegmentToggles(page);

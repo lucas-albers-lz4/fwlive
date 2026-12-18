@@ -1069,8 +1069,8 @@ msgid "not unknown"
 msgstr "非未知"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "或输入…"
+msgid "Custom protocol"
+msgstr "自定义协议"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1183,3 +1183,21 @@ msgstr "WAN 日志已关闭。无法删除保存在 /etc/fwlive/wan-log-baseline
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "配置的系统日志文件超过字节限制。仅读取了其最新的字节。"
+
+msgid "Clear filters"
+msgstr "清除筛选条件"
+
+msgid "Destination IP"
+msgstr "目标 IP"
+
+msgid "Filter tips"
+msgstr "筛选提示"
+
+msgid "Full help and troubleshooting"
+msgstr "完整帮助和故障排除"
+
+msgid "No events match your filters"
+msgstr "没有符合筛选条件的事件"
+
+msgid "Source IP"
+msgstr "源 IP"

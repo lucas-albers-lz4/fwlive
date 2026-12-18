@@ -1146,8 +1146,8 @@ msgid "not unknown"
 msgstr "не неизвестно"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "или введите…"
+msgid "Custom protocol"
+msgstr "Другой протокол"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1267,3 +1267,21 @@ msgstr "Журналирование WAN отключено. Не удалось
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."
+
+msgid "Clear filters"
+msgstr "Сбросить фильтры"
+
+msgid "Destination IP"
+msgstr "IP назначения"
+
+msgid "Filter tips"
+msgstr "Советы по фильтрации"
+
+msgid "Full help and troubleshooting"
+msgstr "Подробная справка и устранение неполадок"
+
+msgid "No events match your filters"
+msgstr "Нет событий, соответствующих фильтрам"
+
+msgid "Source IP"
+msgstr "IP источника"
