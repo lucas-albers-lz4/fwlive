@@ -55,17 +55,17 @@ export async function loginFwlive(page) {
 	await waitForFwliveMap(page);
 }
 
-export async function launchLabBrowser() {
+export async function launchLabBrowser(contextOptions) {
 	const browser = await chromium.launch({ headless: true });
-	const context = await browser.newContext();
+	const context = await browser.newContext(contextOptions);
 	const page = await context.newPage();
 	page.on('pageerror', (e) => console.error('pageerror:', e.message));
 	return { browser, context, page };
 }
 
 /** Launch, log in once, run fn(page), always close the browser. */
-export async function withLabPage(fn) {
-	const { browser, page } = await launchLabBrowser();
+export async function withLabPage(fn, contextOptions) {
+	const { browser, page } = await launchLabBrowser(contextOptions);
 	try {
 		await loginFwlive(page);
 		await fn(page);
