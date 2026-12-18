@@ -284,6 +284,20 @@ function testRealRendererIntegration() {
 		'toolbar WAN-zone candidates must render as text nodes, never an HTML sink'
 	);
 
+	const limited = {
+		loggingStatus: { wan_log: false, blockers: ['wan_zone_limit_exceeded', 'nf_log_ipv4_missing'] }
+	};
+	const limitedToolbar = new Element('span');
+	limitedToolbar.style = {};
+	logging.renderToolbar(limitedToolbar, limited, {});
+	const limitedEmpty = logging.buildEmptyStateNodes(limited, {});
+	for (const nodes of [limitedToolbar.childNodes, limitedEmpty]) {
+		const message = Array.from(nodes, collectText).join(' ');
+		assert.match(message, /fallback scan can check up to eight firewall zones/);
+		assert.doesNotMatch(message, /no WAN zone|kernel log modules/i);
+		assert.ok(!Array.from(nodes).some(node => node.tagName === 'button'));
+	}
+
 	const okNoticeNodes = logging.buildEmptyStateNodes(
 		{
 			loggingStatus: { wan_log: true, blockers: [] },

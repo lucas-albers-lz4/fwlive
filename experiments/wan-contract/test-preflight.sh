@@ -96,6 +96,36 @@ printf " list device 'eth0 eth1'\n" >>"$file"
 [ "$(capture disable early)" = null ]
 printf "config zone 'wan'\n option name 'a|b'\n" >"$file"
 [ "$(capture disable early)" = null ]
+# Compare each read-only refusal before the lock, identity check or writer.
+printf 'nf_log_ipv4\n' >"$fixture/ipv4"
+awk 'BEGIN { for (i = 0; i < 8; i++) print "config zone lan_" i }' >"$file"
+printf "config zone 'wan'\n" >>"$file"
+compare enable
+compare disable
+printf "config rule\n option name 'one\ntwo'\n" >>"$file"
+check_scan_limit() {
+	cp "$file" "$fixture/original"
+	for action in enable disable; do
+		compare "$action" early
+		printf '%s' "$reply" | jq -e '.ok == false and .changed == false and
+			.error == "wan_zone_limit_exceeded" and .wan_zone == null and
+			.wan_zone_candidates == []' >/dev/null
+	done
+	cmp "$file" "$fixture/original"
+	[ ! -e "$fixture/lock" ] && [ ! -e "$fixture/baseline" ] || exit 1
+}
+check_scan_limit
+# At exactly eight zones native capture delegates and the shell can find WAN.
+sed '1d' "$fixture/original" >"$file"
+for action in enable disable; do
+	[ "$(capture "$action" early)" = null ]
+	wan_log_capture_toggle "$action"
+	[ "$zone" = wan ]
+done
+# A quoted list binding differs between show and get, requiring a fresh scan.
+printf "config zone edge\n list network 'a b'\n list network 'wan'\n" >"$file"
+awk 'BEGIN { for (i = 0; i < 8; i++) print "config zone lan_" i }' >>"$file"
+check_scan_limit
 echo 'PASS native capture matches shell selection, readiness and diagnostics, refuses races and delegates unsupported inputs'
 
 # Refusals must succeed without a writer directory, even when reading

@@ -226,8 +226,14 @@ test('both status readers preserve the eight-zone fallback for a multiline optio
 			wan_log: true,
 			ready: true
 		};
-		compare(t, { config }, count === 7 ? expected : { blockers: ['no_wan_zone'] });
+		compare(t, { config }, count === 7 ? expected : { blockers: ['wan_zone_limit_exceeded'] });
 	}
+});
+
+test('a complete scan of nine local zones still reports a missing WAN', t => {
+	const names = Array.from({ length: 9 }, (_, i) => `lan_${i}`);
+	const config = names.map(name => `config zone '${name}'\n`).join('');
+	compare(t, { config }, { blockers: ['no_wan_zone'], wan_zone_candidates: names });
 });
 
 test('only first-match CLI freshness triggers the eight-zone fallback for quoted network lists', t => {
@@ -238,7 +244,7 @@ test('only first-match CLI freshness triggers the eight-zone fallback for quoted
 		"\tlist network 'a b'\n\tlist network 'wan'\n",
 		"\tlist network 'wan guest'\n"
 	]) {
-		compare(t, { config: inventory(network) }, { blockers: ['no_wan_zone'] });
+		compare(t, { config: inventory(network) }, { blockers: ['wan_zone_limit_exceeded'] });
 	}
 	compare(t, { config: inventory("\tlist network 'a b'\n") }, {
 		wan_zone: 'uplink',
