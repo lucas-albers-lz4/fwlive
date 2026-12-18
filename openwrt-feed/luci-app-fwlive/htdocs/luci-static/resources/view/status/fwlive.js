@@ -2962,16 +2962,22 @@ return view.extend({
 		return E('div', { 'id': 'fwlive-help', 'class': 'fwlive-help', 'style': 'display:none' }, [
 			E('div', { 'class': 'fwlive-help-heading' }, [
 				E('strong', {}, [_('Filter tips')]),
-				E('span', { 'class': 'fwlive-mobile-build' }, ['v' + constants.APP_VERSION])
+				E('span', { 'class': 'fwlive-mobile-build' }, ['fwlive v' + constants.APP_VERSION])
 			]),
 			E('p', { 'class': 'fwlive-hint-line' }, [
 				_(
-					'Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for firewall settings · in Simple view, activate the message button or click a row to show or hide the full message'
+					'Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter.'
+				)
+			]),
+			E('p', {}, [
+				_(
+					'In Simple view, select a row to read the full message. Use Pause to hold the table still.'
 				)
 			]),
 			E('details', {}, [
 				E('summary', {}, [_('Full help and troubleshooting')]),
 				E('ul', {}, [
+					E('li', {}, [_('Ctrl+click a rule to open firewall settings.')]),
 					E('li', {}, [
 						_(
 							'The table updates automatically when your firewall logs traffic. Use Pause if it moves too fast.'
@@ -3092,7 +3098,7 @@ return view.extend({
 									: 'none';
 							}
 						},
-						[E('span', { 'aria-hidden': 'true' }, ['i']), _('Help')]
+						[_('Help')]
 					),
 					E('div', { 'class': 'fwlive-title-status' }, [
 						E(
