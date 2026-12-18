@@ -891,9 +891,12 @@ async function testSimpleFlowColumnLayout(page) {
 	// Detail's max-content width must not leak into Simple after switching views.
 	await ensureDetailedOneLine(page);
 	await ensureSimpleView(page);
+	// Freeze the fixture so the harness poll cannot replace it between measurements.
+	await page.locator('#fwlive-pause').click();
 	await page.evaluate((addrs) => {
 		const view = window.fwliveView;
-		const row = view.entries.find((entry) =>
+		view.pausedEntries = view.pausedEntries.map(entry => ({ ...entry }));
+		const row = view.pausedEntries.find((entry) =>
 			String(entry.src || '').startsWith('2001:db8')
 		);
 		if (!row) throw new Error('missing IPv6 fixture row');
@@ -986,6 +989,7 @@ async function testSimpleFlowColumnLayout(page) {
 		(!geometry.scrollable || geometry.ruleRight > geometry.scrollWidth + 1))
 		throw new Error(`Rule column is unreachable: ${JSON.stringify(geometry)}`);
 
+	await page.locator('#fwlive-pause').click();
 	console.log('OK: Simple Flow/Proto/Rule geometry with long IPv6 flow');
 }
 
