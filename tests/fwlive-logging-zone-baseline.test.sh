@@ -1409,6 +1409,24 @@ if wan_log_zone_name_unique lan0; then die "unframed scan accepted uniqueness"; 
 [ "$(wc -l <"$CALL_FILE")" -eq 2 ] || die "unframed scan started per-zone UCI reads"
 ok "unframed large scans fail closed after two UCI calls"
 
+(
+	: >"$CALL_FILE"
+	acquire_wan_log_lock() { echo lock >>"$CALL_FILE"; return 1; }
+	reload_firewall() { echo reload >>"$CALL_FILE"; return 1; }
+	printf 'retained\n' >"$WAN_LOG_BASELINE_FILE"
+	for method in enable_wan_logging disable_wan_logging; do
+		reply=$("$method")
+		[ "$reply" = '{"ok":false,"changed":false,"wan_zone":null,"error":"wan_zone_limit_exceeded","wan_zone_candidates":[]}' ] ||
+			die "$method scan limit: $reply"
+	done
+	[ "$(wc -l <"$CALL_FILE")" -eq 2 ] || die "scan limit reached the lock, extra UCI calls or reload"
+	[ "$(cat "$WAN_LOG_BASELINE_FILE")" = retained ] || die "scan limit altered the backup"
+)
+uci() { printf 'firewall.home=zone\n'; }
+find_wan_zone_section_state
+[ "$WAN_ZONE_LOOKUP_ERROR" = no_wan_zone ] || die "scan limit leaked into the next lookup"
+ok "scan limits refuse both writes before locking or reloading and reset on the next lookup"
+
 # The selector can move to a different zone between enumeration and the
 # fresh candidate reads. A second enumeration must select the new ordinal.
 SCAN_SHOW_FILE="$WORK/scan-show"

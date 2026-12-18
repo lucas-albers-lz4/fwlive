@@ -167,6 +167,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'wan_zone_limit_exceeded' },
+		'WAN logging unavailable. The fallback scan can check up to eight firewall zones.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'no_wan_zone' },
 		'No WAN zone found; cannot toggle logging without one.',
 		false
@@ -309,6 +314,10 @@ async function testDisableVariants() {
 	await testDisableReply(
 		{ ok: false, error: 'firewall_changes_pending' },
 		'Another change is staged for the firewall; apply or revert it first.'
+	);
+	await testDisableReply(
+		{ ok: false, error: 'wan_zone_limit_exceeded' },
+		'WAN logging unavailable. The fallback scan can check up to eight firewall zones.'
 	);
 	await testDisableReply(
 		{ ok: false, error: 'no_wan_zone' },
