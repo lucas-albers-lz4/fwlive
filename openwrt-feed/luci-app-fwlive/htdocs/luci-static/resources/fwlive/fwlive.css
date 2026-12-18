@@ -246,11 +246,6 @@
 .fwlive-status { margin: 0; color: var(--fwlive-muted); font-size: 0.9em; }
 .fwlive-status-paused { color: var(--fwlive-paused-text); font-weight: 600; }
 .fwlive-status-error { color: var(--fwlive-paused-text); font-weight: 600; }
-.fwlive-hint-line {
-	margin: 0 0 10px;
-	font-size: 0.85em;
-	color: var(--fwlive-muted);
-}
 .fwlive-empty-title {
 	font-weight: 600;
 	margin: 0 0 6px;
@@ -745,23 +740,15 @@
 #fwlive-help-toggle {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
 	background: transparent;
 	border: 0;
 	padding: 0 5px;
 	min-height: 34px;
 	font: inherit;
-	color: var(--fwlive-accent);
+	color: var(--primary-color-high);
 	cursor: pointer;
 }
-#fwlive-help-toggle span {
-	font: bold 13px Georgia, serif;
-	border: 1px solid;
-	border-radius: 50%;
-	width: 15px;
-	line-height: 15px;
-	text-align: center;
-}
+.fwlive-watch-paused #fwlive-help-toggle { color: var(--fwlive-accent); }
 #fwlive-help-toggle:hover,
 #fwlive-help-toggle[aria-expanded="true"] { text-decoration: underline; }
 .fwlive-help {
@@ -772,12 +759,13 @@
 	overflow-wrap: anywhere;
 }
 .fwlive-help-heading { display: flex; justify-content: space-between; margin-bottom: 6px; }
-.fwlive-mobile-build { display: none; }
+.fwlive-help p { margin: 5px 0; font-size: inherit; color: var(--text-color-high); }
+.fwlive-mobile-build { display: none; color: var(--fwlive-muted); }
 .fwlive-help ul { margin: 6px 0 0 1.2em; padding: 0; }
 .fwlive-help li { margin: 4px 0; color: var(--text-color-high); }
 .fwlive-build {
 	flex-shrink: 0;
-	font-size: 0.78em;
+	font-size: 13px;
 	color: var(--fwlive-muted);
 	font-variant-numeric: tabular-nums;
 	user-select: all;

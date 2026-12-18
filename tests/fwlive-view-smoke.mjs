@@ -499,7 +499,10 @@ async function testResponsiveView(browser) {
 		if (await toggle.getAttribute('aria-controls') !== 'fwlive-help' ||
 			await toggle.getAttribute('aria-expanded') !== 'false' || await help.isVisible())
 			throw new Error('header Help must control the initially collapsed help panel');
-		if (!await build.textContent() || await build.textContent() !== await mobileBuild.textContent())
+		if (await toggle.textContent() !== 'Help')
+			throw new Error('header control must show only Help');
+		const version = await build.textContent();
+		if (!version || await mobileBuild.textContent() !== 'fwlive ' + version)
 			throw new Error('desktop and mobile must report the same build');
 
 		await ensureSimpleView(page);
@@ -693,7 +696,9 @@ async function ensureSimpleView(page) {
 
 const SIMPLE_INSTRUCTION_MESSAGES = {
 	timeTitle: 'Activate the message button or click a row to show or hide the full message',
-	hint: 'Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for firewall settings · in Simple view, activate the message button or click a row to show or hide the full message',
+	hint: 'Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter.',
+	reading: 'In Simple view, select a row to read the full message. Use Pause to hold the table still.',
+	shortcut: 'Ctrl+click a rule to open firewall settings.',
 	help: 'In Simple view, activate the message button or click a row to show or hide the full message.'
 };
 
@@ -747,6 +752,8 @@ async function testSimpleActionLayout(page) {
 			instructions: {
 				timeTitle: text(SIMPLE_INSTRUCTION_MESSAGES.timeTitle),
 				hint: text(SIMPLE_INSTRUCTION_MESSAGES.hint),
+				reading: text(SIMPLE_INSTRUCTION_MESSAGES.reading),
+				shortcut: text(SIMPLE_INSTRUCTION_MESSAGES.shortcut),
 				help: text(SIMPLE_INSTRUCTION_MESSAGES.help)
 			}
 		};
@@ -898,6 +905,8 @@ async function testSimpleActionLayout(page) {
 					for (const [label, actual, expected, exact] of [
 						['Time tooltip', geometry.timeTitle, locale.instructions.timeTitle, true],
 						['filter hint', geometry.hint, locale.instructions.hint, true],
+						['reading tip', geometry.help, locale.instructions.reading, false],
+						['rule shortcut', geometry.help, locale.instructions.shortcut, false],
 						['Help text', geometry.help, locale.instructions.help, false]
 					]) {
 						if (exact ? actual !== expected : !actual.includes(expected))

@@ -12,7 +12,7 @@ async function checkView(page, state) {
 		};
 		return {
 			violations: results.violations.map(describe),
-			incomplete: results.incomplete.map(rule => rule.id + ' (' + rule.nodes.length + ')')
+			incomplete: results.incomplete.map(describe)
 		};
 	});
 	if (incomplete.length)
