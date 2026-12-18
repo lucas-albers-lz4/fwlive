@@ -166,6 +166,11 @@ completion 0
 stack=$'<!-- review_stack_entry_start -->\nlink\n<!-- review_stack_entry_end -->\n'
 summary_fixture "${summary/<!-- recent_review_status_start/${stack}<!-- recent_review_status_start}"
 completion 0
+# The review of #1660 discussed the field names in prose below real markers.
+summary_fixture "$summary"$'\nChecks the `final_review_risk_coverage` marker inside `final_review_risk_start` and `final_review_risk_end`. See recent_review_status_start.'
+completion 0
+summary_fixture "$summary"$'\n> <!-- final_review_risk_coverage:{} -->'
+completion 1
 summary_fixture "$summary" other
 completion 1
 summary_fixture "$summary" "$BOT" User

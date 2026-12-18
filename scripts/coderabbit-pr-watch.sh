@@ -210,8 +210,8 @@ head_has_clean_summary() {
 		| (.body // "" | gsub("\r\n"; "\n")) as $body
 		| select($body | startswith("<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n"))
 		| ($body | split("\n") | map(select(length > 0))) as $lines
-		| ($lines | map(select(contains("final_review_risk_coverage")))) as $markers
 		| "<!-- final_review_risk_coverage:" as $prefix
+		| ($lines | map(select(contains($prefix)))) as $markers
 		| ($markers[0] // "") as $marker
 		| (try ($marker | ltrimstr($prefix) | rtrimstr(" -->") | fromjson) catch null) as $coverage
 		| (if $lines[2] == "<!-- review_stack_entry_start -->"
@@ -221,10 +221,10 @@ head_has_clean_summary() {
 			"<!-- recent_review_status_start -->",
 			"No actionable comments were generated in the recent review.",
 			"<!-- recent_review_status_end -->"
-		] and ($body | split("recent_review_status_") | length) == 3
+		] and ($body | split("<!-- recent_review_status_") | length) == 3
 		and ($markers | length) == 1 and ($marker | startswith($prefix) and endswith(" -->"))
-		and ($body | split("final_review_risk_start") | length) == 2
-		and ($body | split("final_review_risk_end") | length) == 2
+		and ($body | split("<!-- final_review_risk_start -->") | length) == 2
+		and ($body | split("<!-- final_review_risk_end -->") | length) == 2
 		and ($lines | index("<!-- final_review_risk_start -->")) != null
 		and ($lines | index("<!-- final_review_risk_start -->") < index($marker) and
 			index($marker) < index("<!-- final_review_risk_end -->"))
