@@ -7,6 +7,7 @@
  */
 import { chromium, selectors } from 'playwright';
 import { openDisplayDrawer } from './lib/playwright-lab.mjs';
+import { testAccessibility } from './fwlive-accessibility.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -466,8 +467,8 @@ async function testDisplayDrawer(page) {
 	console.log('OK: display drawer');
 }
 
-function filterLayoutProblem() {
-	if (document.documentElement.scrollWidth > window.innerWidth)
+function filterLayoutProblem(width) {
+	if (document.documentElement.scrollWidth > width)
 		return 'page overflow';
 	const filters = document.querySelectorAll('#fwlive-filter-panel .fwlive-grid :is(input,select)');
 	const seen = [];
@@ -502,6 +503,11 @@ async function testResponsiveView(browser) {
 
 		await ensureSimpleView(page);
 		await page.setViewportSize({ width: 320, height: 900 });
+		await page.addStyleTag({ content: 'body { margin: 5px; }' });
+		await page.locator('#fwlive-pause').click();
+		if (await page.evaluate(() => document.documentElement.scrollWidth > 320))
+			throw new Error('paused controls overflow narrow LuCI gutters');
+		await page.locator('#fwlive-pause').click();
 		const search = page.locator('#fwlive-q');
 		await search.fill('no-matching-fixture');
 		await page.locator('#fwlive-no-matches').waitFor({ timeout: 5000 });
@@ -543,7 +549,7 @@ async function testResponsiveView(browser) {
 				throw new Error('Help must close and keep keyboard focus');
 			for (const mode of ['simple', 'detail']) {
 				await page.locator('#fwlive-view-' + mode).click();
-				const problem = await page.evaluate(filterLayoutProblem);
+				const problem = await page.evaluate(filterLayoutProblem, width);
 				if (problem)
 					throw new Error(mode + ' at ' + width + 'px: ' + problem);
 			}
@@ -709,6 +715,7 @@ async function testSimpleActionLayout(page) {
 		};
 	});
 	const sizes = [
+		{ name: 'phone', width: 320 },
 		{ name: 'narrow', width: 390 },
 		{ name: 'desktop', width: 1280 }
 	];
@@ -738,6 +745,8 @@ async function testSimpleActionLayout(page) {
 				view.entries.forEach((entry, index) => {
 					const action = actions[index % actions.length];
 					entry.action = action;
+					entry.interface = 'br-guest.1234';
+					entry.proto = 'ICMPv6';
 					expected[String(entry.id)] = locale.labels[index % actions.length];
 				});
 				view.invalidateFilteredRows();
@@ -784,6 +793,7 @@ async function testSimpleActionLayout(page) {
 								link: box(link),
 								button: box(button),
 								time: box(time),
+								timeLines: range.getClientRects().length,
 								timeText: {
 									left: timeText.left,
 									right: timeText.right,
@@ -831,6 +841,7 @@ async function testSimpleActionLayout(page) {
 						if (
 							cell.actionScrollWidth > cell.actionClientWidth ||
 							cell.timeScrollWidth > cell.timeClientWidth ||
+							cell.timeLines !== 1 ||
 							cell.link.left < cell.action.left ||
 							cell.link.right > cell.action.right ||
 							cell.button.right > cell.action.right ||
@@ -857,7 +868,7 @@ async function testSimpleActionLayout(page) {
 								`${label} is not translated consistently for ${locale.name}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
 							);
 					}
-					if (size.name === 'narrow' && geometry.scrollWidth > geometry.scrollClientWidth)
+					if (size.name !== 'desktop' && geometry.scrollWidth > geometry.scrollClientWidth)
 						throw new Error(
 							`narrow Simple events must fit without horizontal scrolling: ${JSON.stringify(geometry)}`
 						);
@@ -2163,6 +2174,13 @@ async function runSmoke(browser) {
 		await testPauseResume(page);
 		await testDisplayDrawer(page);
 		await testResponsiveView(browser);
+		const accessibilityPage = await browser.newPage();
+		try {
+			await waitForHarness(accessibilityPage);
+			await testAccessibility(accessibilityPage);
+		} finally {
+			await accessibilityPage.close();
+		}
 		await testProtoCustomWins(page);
 		await testChipInvert(page);
 		await testSegmentToggles(page);

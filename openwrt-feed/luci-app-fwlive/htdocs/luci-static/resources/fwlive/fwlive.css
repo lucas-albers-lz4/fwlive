@@ -6,6 +6,7 @@
 	--fwlive-deny-color: var(--error-color-high, var(--error-color, #ca3c3c));
 	--fwlive-bg-medium: var(--background-color-medium, var(--white-color-low, #f9f9f9));
 	--fwlive-paused-color: #b45309;
+	--fwlive-paused-text: color-mix(in srgb, var(--fwlive-paused-color) 55%, var(--text-color-high, currentcolor));
 	--fwlive-muted: color-mix(in srgb, var(--text-color-high) 60%, var(--text-color-medium));
 	--fwlive-accent: color-mix(in srgb, var(--primary-color-high) 65%, var(--text-color-high));
 }
@@ -114,8 +115,8 @@
 	font-weight: 600;
 }
 .fwlive-watch-label { font-weight: 600; }
-.fwlive-watch-paused .fwlive-watch-label { color: var(--fwlive-paused-color); }
-.fwlive-map.fwlive-watch-paused .fwlive-title-status .fwlive-watch-label { color: var(--fwlive-paused-color); }
+.fwlive-watch-paused .fwlive-watch-label { color: var(--fwlive-paused-text); }
+.fwlive-map.fwlive-watch-paused .fwlive-title-status .fwlive-watch-label { color: var(--fwlive-paused-text); }
 .fwlive-dot {
 	width: 8px;
 	height: 8px;
@@ -243,8 +244,8 @@
 .fwlive-ctl select { margin-left: 4px; }
 #fwlive-limit { width: auto; min-width: 4.5em; }
 .fwlive-status { margin: 0; color: var(--fwlive-muted); font-size: 0.9em; }
-.fwlive-status-paused { color: var(--warn-color-high); font-weight: 600; }
-.fwlive-status-error { color: var(--warn-color-high); font-weight: 600; }
+.fwlive-status-paused { color: var(--fwlive-paused-text); font-weight: 600; }
+.fwlive-status-error { color: var(--fwlive-paused-text); font-weight: 600; }
 .fwlive-hint-line {
 	margin: 0 0 10px;
 	font-size: 0.85em;
@@ -399,10 +400,12 @@
 #fwlive-table td.fwlive-action.fwlive-pass,
 #fwlive-table td.fwlive-action.fwlive-pass a.fwlive-filter-link {
 	color: var(--fwlive-pass-color);
+	color: color-mix(in srgb, var(--fwlive-pass-color) 45%, var(--text-color-high, currentcolor));
 }
 #fwlive-table td.fwlive-action.fwlive-deny,
 #fwlive-table td.fwlive-action.fwlive-deny a.fwlive-filter-link {
 	color: var(--fwlive-deny-color);
+	color: color-mix(in srgb, var(--fwlive-deny-color) 45%, var(--text-color-high, currentcolor));
 }
 .fwlive-map[data-row-tint="classic"] #fwlive-table tbody tr.fwlive-row-pass td {
 	background: rgba(70, 165, 70, 0.12);
@@ -598,7 +601,7 @@
 	font-size: 0.78em;
 	text-transform: uppercase;
 	letter-spacing: 0.03em;
-	color: var(--text-color-medium);
+	color: var(--fwlive-muted);
 }
 .fwlive-chip-strike {
 	text-decoration: line-through;
@@ -654,7 +657,7 @@
 	transition: opacity 0.12s ease 0.35s, visibility 0s;
 }
 .fwlive-chip-invert {
-	color: var(--text-color-medium);
+	color: var(--fwlive-muted);
 	background: none;
 	border: none;
 	padding: 0;
@@ -665,7 +668,7 @@
 }
 .fwlive-chip-invert:hover { color: var(--primary-color-high); }
 .fwlive-chip-remove {
-	color: var(--text-color-medium);
+	color: var(--fwlive-muted);
 	text-decoration: none;
 	font-weight: 700;
 	line-height: 1;
@@ -771,7 +774,7 @@
 .fwlive-help-heading { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .fwlive-mobile-build { display: none; }
 .fwlive-help ul { margin: 6px 0 0 1.2em; padding: 0; }
-.fwlive-help li { margin: 4px 0; }
+.fwlive-help li { margin: 4px 0; color: var(--text-color-high); }
 .fwlive-build {
 	flex-shrink: 0;
 	font-size: 0.78em;
@@ -813,7 +816,7 @@
 	border: 1px solid var(--border-color-medium);
 	border-radius: 3px;
 	background: transparent;
-	color: var(--text-color-medium);
+	color: var(--fwlive-muted);
 	font: inherit;
 	line-height: 1;
 	vertical-align: middle;
@@ -848,17 +851,19 @@
 	color: var(--text-color-high);
 }
 .fwlive-flow-arrow {
-	color: var(--text-color-low);
+	color: var(--fwlive-muted);
 	font-weight: 700;
 }
 .fwlive-flow-cell { white-space: normal; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
 .fwlive-map[data-view="simple"] #fwlive-table td.fwlive-action.fwlive-pass,
 .fwlive-map[data-view="simple"] #fwlive-table td.fwlive-action.fwlive-pass a.fwlive-filter-link {
 	color: var(--fwlive-pass-color);
+	color: color-mix(in srgb, var(--fwlive-pass-color) 45%, var(--text-color-high, currentcolor));
 }
 .fwlive-map[data-view="simple"] #fwlive-table td.fwlive-action.fwlive-deny,
 .fwlive-map[data-view="simple"] #fwlive-table td.fwlive-action.fwlive-deny a.fwlive-filter-link {
 	color: var(--fwlive-deny-color);
+	color: color-mix(in srgb, var(--fwlive-deny-color) 45%, var(--text-color-high, currentcolor));
 }
 .fwlive-iface-badge {
 	border-radius: 10px;
@@ -866,6 +871,8 @@
 }
 
 @media (max-width: 850px) {
+	.fwlive-map.fwlive-watch-paused .fwlive-title-row,
+	.fwlive-map.fwlive-watch-paused .fwlive-watch-strip { margin-inline: 0; }
 	.fwlive-map .fwlive-title-row { column-gap: 4px; }
 	.fwlive-title-row h2 {
 		font-size: clamp(19px, 5.7vw, 24px);
@@ -897,7 +904,7 @@
 	#fwlive-table tr.fwlive-msg-expand td { display: block; }
 	#fwlive-table tr.fwlive-row-clickable {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto auto auto;
+		grid-template-columns: max-content minmax(0, 1fr) auto auto;
 		grid-template-areas:
 			"time iface proto action"
 			"flow flow flow flow"
@@ -918,7 +925,8 @@
 	}
 	.fwlive-row-clickable .fwlive-time { grid-area: time; }
 	.fwlive-row-clickable .fwlive-action { grid-area: action; }
-	.fwlive-row-clickable .fwlive-iface { grid-area: iface; margin-inline-end: 10px; }
+	.fwlive-row-clickable .fwlive-iface { grid-area: iface; text-align: end; margin-inline-end: 10px; }
+	.fwlive-row-clickable .fwlive-iface-badge { box-sizing: border-box; max-width: 100%; }
 	.fwlive-row-clickable .fwlive-proto { grid-area: proto; margin-inline-end: 10px; }
 	.fwlive-row-clickable .fwlive-rule { grid-area: rule; }
 	.fwlive-row-clickable .fwlive-flow-cell { grid-area: flow; font-weight: 600; }
@@ -932,4 +940,17 @@
 	.fwlive-watch-group:nth-child(2) { margin-inline-start: auto; }
 	.fwlive-watch-group-label { display: none; }
 	.fwlive-watch-strip .fwlive-log-merged { order: 1; width: 100%; justify-content: flex-start; }
+}
+
+@media (max-width: 380px) {
+	#fwlive-table tr.fwlive-row-clickable {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"time action"
+			"flow flow"
+			"iface proto"
+			"rule rule";
+	}
+	.fwlive-row-clickable .fwlive-iface { text-align: start; }
+	.fwlive-row-clickable .fwlive-proto { text-align: end; margin: 0; }
 }
