@@ -915,6 +915,15 @@ function testUnpinnedLowerOffsetRefreshesLru() {
 }
 
 async function main() {
+	if (process.argv[2] === '--logd-cut') {
+		testClearDropsRowsAndKeepsSeenHidden();
+		testClearWhilePausedDoesNotResume();
+		testWiderLogdWindowKeepsPostClearArrivals();
+		testReusedIdsStayDistinctAcrossPausedBatches();
+		testRepeatedPollsKeepPausedRowsAtCapacity();
+		await testClearDuringInflightPoll();
+		return;
+	}
 	testSourceScopedClearAndReplayRetention();
 	testClearIncludesFrozenAndPaintedRows();
 	testUnpinnedLowerOffsetRefreshesLru();

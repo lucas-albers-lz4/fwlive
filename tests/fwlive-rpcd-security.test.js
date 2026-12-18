@@ -2006,6 +2006,13 @@ function testToggleNoWanZone() {
 	}
 }
 
+if (process.argv[2] === '--logd-cut') {
+	testPollAuthorizationFailure();
+	testPollMessagesReceived();
+	testPollUbusFailure();
+	return;
+}
+
 testUnknownMethod();
 testFilterErrorWhitelistMatchesFilter();
 testAclMethodParity();

@@ -234,7 +234,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		'Live polling requires both app and system-log read grants on the same session.' >>"$OUT/README.md"
 else
 	rm -rf "$OUT/current"
-	sed -i '/^-include \.\/current\/prepare\.mk$/d' "$OUT/Makefile"
+	sed -i '/^-include \.\/current\/prepare\.mk$/ { N; s/^-include \.\/current\/prepare\.mk\n$//; /^$/d; }' "$OUT/Makefile"
 	sed -i '/^# Feed WAN restore route$/,/^# End feed WAN restore route$/ {
 		/^\trestore_wan_log_baseline /!d
 		s/^\t//
@@ -287,10 +287,8 @@ sed -i '/^## Maintenance$/,$d' "$OUT/README.md"
 # instructions. Provenance stays in the luci PR body (openwrt/luci#8992).
 upstream_cut_rewrite_generated_headers "$OUT"
 
-# Rewrites of a file that the .pot references must not change its line count:
-# the #: refs are copied from the monorepo template, whose line numbers were
-# generated against the monorepo files. A shifted line silently invalidates
-# them; 4/5 asserts the counts stay equal.
+# Preserve source line numbers here. The later logd-only rewrite maps
+# surviving translation references from these positions.
 log_js="$OUT/htdocs/luci-static/resources/fwlive/log.js"
 if [ -f "$log_js" ]; then
 	sed -i \
@@ -387,10 +385,9 @@ fi
 
 }
 upstream_cut_guarded_rewrite "$OUT"
+python3 "$ROOT/scripts/upstream-logd.py" "$OUT"
 
-# .pot #: refs must be luci-shaped, resolvable, and line-accurate — and the
-# line numbers only stay accurate while the rewrites above keep the referenced
-# files' line counts (checked here, not assumed).
+# The logd export remaps view references. All other referenced files retain line counts.
 upstream_cut_verify_pot_refs() {
 	local out="$1" pkg="$2"
 	python3 - "$out" "$pkg" <<'PY'
@@ -423,7 +420,7 @@ for rel in sorted(refs):
         bad.append('ref target missing from cut: %s' % rel)
         continue
     cut_lines = len(target.read_text(encoding='utf-8', errors='replace').splitlines())
-    if source.is_file():
+    if source.is_file() and rel != "htdocs/luci-static/resources/view/status/fwlive.js":
         src_lines = len(source.read_text(encoding='utf-8', errors='replace').splitlines())
         if src_lines != cut_lines:
             bad.append('referenced file changed line count: %s (%d -> %d)'

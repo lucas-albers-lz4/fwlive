@@ -94,6 +94,11 @@ OpenWrt uses that repository as the LuCI feed.
    - It removes all locale directories except `po/templates`. Empty locale
      directories also cause `luci.mk` to create `luci-i18n-*` packages. The
      fwlive repository keeps the `.po` files for the binary feed.
+   - It removes file polling from the exported rpcd helper, adaptive reply,
+     event buffer and view. The feed retains legacy file support. The export
+     drops the file-only warning from the template and remaps view references.
+     Run `tests/fwlive-upstream-cut.test.sh` with the scanner enabled after
+     changes to those sources.
    - It removes `fwlive.css`. The view loads `css.js`.
    - It removes references to `core/`, `openwrt-feed/`, and `./scripts/gen-all.sh`
      from the copied README, GENERATED file, and `constants.js`. It removes the
