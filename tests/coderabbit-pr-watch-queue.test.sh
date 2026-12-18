@@ -58,7 +58,13 @@ gh() {
 				{id:3,state:"COMMENTED",user:{login:$bot},commit_id:"old"}
 			]' | jq -r "$query"
 			printf '[{"id":4,"state":"COMMENTED","user":{"login":"%s"},"commit_id":"%s"}]' "$BOT" "$(oid 4)" | jq -r "$query" ;;
-		*/issues/1/comments) jq -r "$query" "$work/comments" ;;
+		*/issues/1/comments)
+			jq -r "$query" <<< '[]'
+			jq -r "$query" "$work/comments"
+			[[ ${partial_comments:-0} == 0 ]] ;;
+		*/issues/2/comments|*/issues/3/comments)
+			[[ ${comments_unavailable:-0} == 0 ]] || return 1
+			jq -r "$query" <<< '[]' ;;
 		*) return 1 ;;
 	esac
 }
@@ -85,6 +91,7 @@ for stage in awk printf mv; do
 	cmp "$STATE_FILE" "$work/before"
 done
 
+echo '[]' >"$work/comments"
 discovery=failed
 if refresh_watch_prs; then fail 'partial discovery'; fi
 check "$PRS" ''
@@ -125,5 +132,61 @@ check "$(latest_bot_marker_since 1 2026-01-01T00:00:00Z)" already_reviewed
 check "$(latest_bot_marker_since 1 2026-01-01T01:00:01Z)" none
 check "$(latest_bot_comment_since 1 2026-01-01T01:00:01Z)" 'Reviews are available now.'
 check "$(bot_marker_from_body 'Review limit reached. Next included review available in 43 minutes.')" rate_limit
+comments_unavailable=1
 if latest_bot_marker_since 2 ''; then fail 'ignored comment read error'; fi
 echo 'coderabbit-pr-watch queue OK'
+
+# Condensed form of #1657. The two complete SHAs and the clean status must
+# appear in the same trusted summary, even across a paginated response.
+head=$(oid 1)
+summary="<!-- coderabbit-ai-generated:v1 -->
+
+<!-- This is an auto-generated comment: summarize by coderabbit.ai -->
+<!-- recent_review_status_start -->
+
+No actionable comments were generated in the recent review.
+
+<!-- recent_review_status_end -->
+<!-- final_review_risk_start -->
+<!-- final_review_risk_coverage:{\"sourceCommitId\":\"$head\",\"coveredCommitId\":\"$head\",\"kind\":\"reviewed\"} -->
+<!-- final_review_risk_end -->"
+summary_fixture() {
+	jq -n --arg body "$1" --arg login "${2:-$BOT}" --arg kind "${3:-Bot}" \
+		'[{user:{login:$login,type:$kind},body:$body}]' >"$work/comments"
+}
+completion() {
+	local rc=0
+	pr_complete 1 "$head" || rc=$?
+	check "$rc" "$1"
+}
+summary_fixture "$summary"
+completion 0
+summary_fixture "${summary//$'\n'/$'\r\n'}"
+completion 0
+stack=$'<!-- review_stack_entry_start -->\nlink\n<!-- review_stack_entry_end -->\n'
+summary_fixture "${summary/<!-- recent_review_status_start/${stack}<!-- recent_review_status_start}"
+completion 0
+summary_fixture "$summary" other
+completion 1
+summary_fixture "$summary" "$BOT" User
+completion 1
+for body in "quoted $summary" "${summary/No actionable/Review skipped. No actionable}" \
+	"${summary/No actionable/Review limit reached. No actionable}" \
+	"${summary/No actionable/Three actionable}" "${summary/reviewed/skipped}" \
+	"${summary/$head/$(oid 9)}" "${summary//$head/short}" \
+	"${summary/coveredCommitId/oldCommitId}" "${summary/coverage:\{/coverage:bad}" \
+	"${summary/final_review_risk_end/unclosed}" "$summary"$'\n'"$summary"; do
+	summary_fixture "$body"
+	completion 1
+done
+summary_fixture "${summary/coveredCommitId\":\"$head/coveredCommitId\":\"$(oid 9)}"
+completion 1
+summary_fixture "$summary"
+jq '. + .' "$work/comments" >"$work/duplicate"
+mv "$work/duplicate" "$work/comments"
+completion 1
+summary_fixture "$summary"
+partial_comments=1
+completion 2
+partial_comments=0
+echo 'coderabbit-pr-watch clean summaries OK'

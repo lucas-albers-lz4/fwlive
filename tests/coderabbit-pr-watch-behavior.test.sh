@@ -75,7 +75,20 @@ case "$endpoint" in
 	repos/test/project/issues/*/comments)
 		pr=${endpoint%/comments}
 		pr=${pr##*/}
-		if [[ -f "$CASE/probe.$pr" ]]; then
+		if [[ "$SCENARIO" == clean-during-probe && -f "$CASE/probe.$pr" && "$query" == *final_review_risk_coverage* ]]; then
+			jq -n --arg head "$(printf '%040d' "$pr")" '[
+				{user:{login:"coderabbitai[bot]",type:"Bot"},body:([
+					"<!-- coderabbit-ai-generated:v1 -->", "",
+					"<!-- This is an auto-generated comment: summarize by coderabbit.ai -->",
+					"<!-- recent_review_status_start -->",
+					"No actionable comments were generated in the recent review.",
+					"<!-- recent_review_status_end -->",
+					"<!-- final_review_risk_start -->",
+					("<!-- final_review_risk_coverage:" + ({kind:"reviewed",sourceCommitId:$head,coveredCommitId:$head}|tojson) + " -->"),
+					"<!-- final_review_risk_end -->"
+				]|join("\n"))}
+			]'
+		elif [[ -f "$CASE/probe.$pr" ]]; then
 			reply='Reviews are available now.'
 			if [[ "$SCENARIO" == denied ]]; then
 				reply='Review limit reached. Next included review available in 43 minutes.'
@@ -144,6 +157,7 @@ run_case reviews-failure error ''
 run_case ready-failure error $'probe 1\nready 1'
 run_case manual-failure error $'probe 1\nreview 1'
 run_case completed-during-probe ok 'probe 1'
+run_case clean-during-probe ok 'probe 1'
 run_case rotation ok $'probe 2\nreview 2'
 run_case denied ok 'probe 2'
 run_case moved ok 'probe 1'

@@ -98,7 +98,8 @@ Goal: **one review slot per stable head**, not a fixed one-hour sleep.
 4. **Poll for completion, don’t wall-clock guess.** Record trigger time + head
    SHA. Watch until either:
    - a new `COMMENTED` review from `coderabbitai[bot]` with matching
-     `commit_id` (round done), or
+     `commit_id`, or a [verified clean summary](#clean-summary-evidence)
+     covering the same commit (round done), or
    - a rate-limit issue comment / `Review rate limited` check (terminal —
      head was **not** reviewed; follow step 5).
 5. **If rate-limited after Ready** — leave the PR Ready (do not bounce
@@ -120,20 +121,18 @@ Goal: **one review slot per stable head**, not a fixed one-hour sleep.
 
 2. **After any trigger (marking ready, pushing a fix, `@coderabbitai review`),
    wait for the round to complete before touching the branch.** CodeRabbit
-   takes ~5–10 min to write a round. The completion signal: record the trigger
-   head SHA and the last CodeRabbit review ID, then poll `pulls/<n>/reviews`
-   until a NEW `COMMENTED` submission from `coderabbitai[bot]` appears with
-   `submitted_at` after your trigger and `commit_id` matching the trigger head
-   — all inline comments of that round land atomically with it, and the
-   walkthrough comment's `updated_at` catches up moments later. Do not accept
-   a human review or an older/stale submission as the completion signal.
+   takes ~5–10 min to write a round. Record the trigger time, head SHA and
+   last CodeRabbit review ID. Check for a new bot `COMMENTED` submission with
+   the matching `commit_id` or a [verified clean summary](#clean-summary-evidence)
+   updated after the trigger. Check review threads before merging. A human
+   review and a green status check alone cannot establish bot completion.
    **Rate limit is a terminal state, not a wait state:** if the bot posts a
    rate-limit comment and the `Review rate limited` check passes, the trigger
    head was NOT reviewed — mark it unreviewed. If CodeRabbit is required and
    the PR is otherwise ready to merge, complete and record the fallback in
    [pr-cycle.md](pr-cycle.md) when CodeRabbit is unavailable or rate-limited.
    Otherwise, retry `@coderabbitai review` when quota is available instead of
-   polling for a `COMMENTED` submission.
+   polling for review evidence.
 
 3. **Batch all fixes into ONE push, then wait again.** Each eligible push can
    spawn a new incremental round (skipped while auto-review is paused or the
@@ -180,8 +179,8 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
 `scripts/coderabbit-pr-watch.sh` spends at most **one review slot per hour**
 (shared plan quota across `CODERABBIT_WATCH_REPOS`, default fwlive then usrmanage).
 
-- **Done** means a `COMMENTED` review from `coderabbitai[bot]` on the **current
-  `headRefOid`** — not check `pass` / `skipping` alone.
+- **Done** requires a `COMMENTED` review from `coderabbitai[bot]` on the current
+  head or a [verified clean summary](#clean-summary-evidence).
 - **Drafts:** `gh pr ready` only; do **not** post `@coderabbitai review` on the
   same head in the same pass (see “Never Ready + manual review” above).
 - **Queue:** rate-limit streak rotation, optional `CODERABBIT_WATCH_PRIORITY_PRS`,
@@ -198,3 +197,18 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
 - **Tests** run offline via `scripts/fwlive-test.sh` with jq and ShellCheck.
 
 Restart the background watcher after changing the script.
+
+## Clean summary evidence
+
+CodeRabbit sometimes records a clean review only in its edited walkthrough,
+as on [#1657](https://github.com/lucas-albers-lz4/fwlive/pull/1657#issuecomment-7830916641).
+If the formal review lookup succeeds without a match, the watcher checks
+all pages of PR comments. Exactly one CodeRabbit bot walkthrough must contain
+the clean notice in its recent review status block and one final risk coverage
+marker. The marker must say `kind=reviewed`. Both `sourceCommitId` and
+`coveredCommitId` must equal the full current head SHA.
+
+An unrecognized format stays pending. A failed page makes the lookup
+unreadable, even after an earlier match. The watcher checks again before
+requesting review. Completion saves a quota slot and does not replace
+independent review or findings triage.

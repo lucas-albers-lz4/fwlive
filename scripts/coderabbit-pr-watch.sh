@@ -4,7 +4,7 @@
 # repos, trigger @coderabbitai review (or full review when needed), optional Ready.
 #
 # Policy alignment: matches docs/developer/coderabbit.md and .cursor/rules
-# (COMMENTED on current head is the completion gate; do not merge on CI alone).
+# (require current-head review evidence, never CI alone).
 #
 # Quota: plan allowance is a shared rolling cap (~1/hr on Free). @coderabbitai
 # rate limit does not consume a review; @coderabbitai review / full review do.
@@ -24,10 +24,8 @@
 # Log:   stderr only (stdout is parsed as PR numbers by pending_prs callers).
 #
 # --- Completion gate (strict) ---
-# pr_complete is true only when pulls/<n>/reviews has state=COMMENTED,
-# user=coderabbitai[bot], commit_id=current headRefOid. We deliberately do NOT
-# treat CodeRabbit check pass/skipping or bot "skip review" comments as done.
-# Production saw many pass checks with zero COMMENTED on head after fix pushes.
+# Accept a formal COMMENTED review or the bot’s clean summary covering the
+# full current SHA. A check result or skip message alone is insufficient.
 #
 # Owner: docs/developer/coderabbit.md (watch script subsection).
 
@@ -202,6 +200,42 @@ head_has_commented_review() {
 	fi
 }
 
+# Clean rounds may update the walkthrough without submitting a formal review.
+# Accept one complete bot envelope, never a badge, quoted text or a bare SHA.
+head_has_clean_summary() {
+	local pr=$1 head=$2 signals
+	# shellcheck disable=SC2016 # $body, $lines and $coverage belong to jq.
+	signals=$(gh api --paginate "repos/${REPO}/issues/${pr}/comments" --jq '
+		.[] | select(.user.login == "'"$BOT"'" and .user.type == "Bot")
+		| (.body // "" | gsub("\r\n"; "\n")) as $body
+		| select($body | startswith("<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n"))
+		| ($body | split("\n") | map(select(length > 0))) as $lines
+		| ($lines | map(select(contains("final_review_risk_coverage")))) as $markers
+		| "<!-- final_review_risk_coverage:" as $prefix
+		| ($markers[0] // "") as $marker
+		| (try ($marker | ltrimstr($prefix) | rtrimstr(" -->") | fromjson) catch null) as $coverage
+		| (if $lines[2] == "<!-- review_stack_entry_start -->"
+			then ($lines | index("<!-- review_stack_entry_end -->") // -1) + 1
+			else 2 end) as $start
+		| if $lines[$start:$start+3] == [
+			"<!-- recent_review_status_start -->",
+			"No actionable comments were generated in the recent review.",
+			"<!-- recent_review_status_end -->"
+		] and ($body | split("recent_review_status_") | length) == 3
+		and ($markers | length) == 1 and ($marker | startswith($prefix) and endswith(" -->"))
+		and ($body | split("final_review_risk_start") | length) == 2
+		and ($body | split("final_review_risk_end") | length) == 2
+		and ($lines | index("<!-- final_review_risk_start -->")) != null
+		and ($lines | index("<!-- final_review_risk_start -->") < index($marker) and
+			index($marker) < index("<!-- final_review_risk_end -->"))
+		and ($coverage | type) == "object"
+		and $coverage.kind == "reviewed"
+		and $coverage.sourceCommitId == "'"$head"'"
+		and $coverage.coveredCommitId == "'"$head"'"
+		then "clean" else "unknown" end') || return 2
+	[[ $signals == clean ]]
+}
+
 iso_to_epoch() {
 	date -d "$1" +%s 2>/dev/null || date -ju -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null || echo 0
 }
@@ -270,7 +304,9 @@ mark_triggered() {
 pr_complete() {
 	local reviewed streak
 	reviewed=$(head_has_commented_review "$1" "$2") || return 2
-	[[ "$reviewed" == true ]] || return 1
+	if [[ "$reviewed" != true ]]; then
+		head_has_clean_summary "$1" "$2" || return $?
+	fi
 	streak=$(rate_limit_streak "$1" "$2") || return 2
 	if (( streak )); then
 		clear_rate_streak "$1" "$2" || return 2
@@ -278,7 +314,7 @@ pr_complete() {
 	return 0
 }
 
-# One head and one review lookup per PR. Sort priority, fresh, deferred,
+# Look up the summary only without a formal match. Sort priority, fresh, deferred,
 # then rotated. For rotated PRs ignore priority and retry the oldest first.
 pending_prs() {
 	local quiet="${1:-0}" pr head rc streak at group rank p attempts errors=0
