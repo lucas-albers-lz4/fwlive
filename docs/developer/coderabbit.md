@@ -99,7 +99,7 @@ Goal: **one review slot per stable head**, not a fixed one-hour sleep.
    SHA. Watch until either:
    - a new `COMMENTED` review from `coderabbitai[bot]` with matching
      `commit_id`, or a [verified clean summary](#clean-summary-evidence)
-     covering the same commit (round done), or
+     establishing first coverage of that commit (round done), or
    - a rate-limit issue comment / `Review rate limited` check (terminal —
      head was **not** reviewed; follow step 5).
 5. **If rate-limited after Ready** — leave the PR Ready (do not bounce
@@ -123,9 +123,10 @@ Goal: **one review slot per stable head**, not a fixed one-hour sleep.
    wait for the round to complete before touching the branch.** CodeRabbit
    takes ~5–10 min to write a round. Record the trigger time, head SHA and
    last CodeRabbit review ID. Check for a new bot `COMMENTED` submission with
-   the matching `commit_id` or a [verified clean summary](#clean-summary-evidence)
-   updated after the trigger. Check review threads before merging. A human
-   review and a green status check alone cannot establish bot completion.
+   the matching `commit_id` and a `submitted_at` after the trigger. A
+   [verified clean summary](#clean-summary-evidence) can establish first
+   coverage of a previously unreviewed head. For a repeat review on the same
+   commit, require a new formal submission. Check threads before merging.
    **Rate limit is a terminal state, not a wait state:** if the bot posts a
    rate-limit comment and the `Review rate limited` check passes, the trigger
    head was NOT reviewed — mark it unreviewed. If CodeRabbit is required and
@@ -159,9 +160,10 @@ When an agent drives a CodeRabbit-required or voluntarily requested review:
   ready to merge, complete and record the fallback in [pr-cycle.md](pr-cycle.md).
 - Record the trigger time and full head SHA. Poll `pulls/<n>/reviews` for a
   matching bot submission or `issues/<n>/comments` for a
-  [verified clean summary](#clean-summary-evidence). For a new round, check
-  that the submission’s `submitted_at` or the summary’s `updated_at` is after
-  the trigger. Check comments and checks for a rate limit before making fixes.
+  [verified clean summary](#clean-summary-evidence) establishing first
+  coverage. For a repeat round on an already reviewed commit, wait for a
+  new bot `COMMENTED` submission matching the SHA with `submitted_at` after
+  the trigger. Check for a rate limit before making fixes.
 - Do not auto-push per-finding as the bot posts comments. Collect the full
   round, fix in one batch, push once.
 - After a push, repeat both completion checks for the new SHA. Read
@@ -210,8 +212,9 @@ marker. The marker must say `kind=reviewed`. Both `sourceCommitId` and
 `coveredCommitId` must equal the full current head SHA.
 
 The watcher checks whether a commit has already been reviewed, regardless
-of trigger time. When verifying a newly requested round on the same commit,
-the agent must also check the timestamp as described above.
+of trigger time. Editing a walkthrough can change `updated_at` while leaving
+old coverage intact. A summary cannot prove a repeat review on the same SHA.
+If previous coverage is uncertain, require the new formal submission.
 
 An unrecognized format stays pending. A failed page makes the lookup
 unreadable, even after an earlier match. The watcher checks again before
