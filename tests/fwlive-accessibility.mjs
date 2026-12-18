@@ -21,9 +21,14 @@ async function checkView(page, state) {
 		throw new Error('axe violations at ' + state + ': ' + violations.join('; '));
 }
 
-async function togglePause(page, key, nextAction, status) {
+async function togglePause(page, key, paused) {
+	const { nextAction, status } = await page.evaluate(isPaused => ({
+		nextAction: window._(isPaused ? 'Resume' : 'Pause'),
+		status: window._(isPaused ? 'Paused' : 'Watching')
+	}), paused);
 	const control = page.locator('#fwlive-pause');
 	await control.press(key);
+	assert.equal(await page.locator('.fwlive-watch-paused').isVisible(), paused);
 	assert.equal(await page.locator('#fwlive-watch-label').textContent(), status);
 	assert.equal(await page.getByRole('button', { name: nextAction, exact: true }).getAttribute('id'), 'fwlive-pause');
 	assert.ok(await control.evaluate(el => el === document.activeElement), 'pause control lost focus');
@@ -71,7 +76,7 @@ export async function testAccessibility(page) {
 		await checkView(page, 'Simple ' + width);
 	}
 	// Keep the same visible events while comparing filtered and restored rows.
-	await togglePause(page, 'Space', 'Resume', 'Paused');
+	await togglePause(page, 'Space', true);
 	await checkView(page, 'Paused');
 	await inspectByTouch(page);
 	await page.locator('#fwlive-q').fill('no-match-fwlive-axe');
@@ -79,7 +84,7 @@ export async function testAccessibility(page) {
 	await checkView(page, 'No matches');
 	await page.locator('#fwlive-clear-filters').click();
 	await page.locator('#fwlive-table tbody tr').first().waitFor();
-	await togglePause(page, 'Enter', 'Pause', 'Watching');
+	await togglePause(page, 'Enter', false);
 	await page.locator('#fwlive-help-toggle').click();
 	await page.locator('#fwlive-help summary').click();
 	await openDisplayDrawer(page);
