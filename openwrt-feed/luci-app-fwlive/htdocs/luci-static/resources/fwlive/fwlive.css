@@ -838,7 +838,7 @@
 }
 .fwlive-msg-expand-label {
 	font-size: 0.82em;
-	color: var(--text-color-medium);
+	color: var(--fwlive-muted);
 	margin-bottom: 4px;
 	font-weight: 600;
 }

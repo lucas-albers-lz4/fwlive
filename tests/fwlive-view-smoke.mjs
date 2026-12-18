@@ -5,6 +5,7 @@
  *
  *   npm run test:view
  */
+import assert from 'node:assert/strict';
 import { chromium, selectors } from 'playwright';
 import { openDisplayDrawer } from './lib/playwright-lab.mjs';
 import { testAccessibility } from './fwlive-accessibility.mjs';
@@ -571,6 +572,42 @@ async function clearFilters(page) {
 	await page.waitForFunction(() => document.querySelectorAll('.fwlive-chip').length === 0, {
 		timeout: 5000
 	});
+}
+
+async function testFilterAndReload(page) {
+	await page.locator('#fwlive-proto').selectOption('TCP');
+	await page.locator('#fwlive-more-filters summary').click();
+	await page.locator('#fwlive-src').fill('192.0.2.1');
+	await page.locator('#fwlive-dport').fill('443');
+	await page.locator('.fwlive-chip').nth(2).waitFor();
+	const rows = page.locator('#fwlive-table tbody tr');
+	assert.equal(await rows.count(), 1);
+	const labels = await page.locator('.fwlive-chip-label').allTextContents();
+	for (const value of ['TCP', '192.0.2.1', '443'])
+		assert.ok(labels.some(label => label.includes(value)), 'missing filter ' + value);
+	const flow = await rows.locator('.fwlive-flow-cell').textContent();
+	assert.ok(flow.includes('192.0.2.1:1234') && flow.includes('192.0.2.2:443'));
+	await page.locator('#fwlive-view-detail').click();
+	assert.equal(await rows.count(), 1);
+	assert.deepEqual(await rows.locator('.fwlive-addr').allTextContents(), ['192.0.2.1', '192.0.2.2']);
+	assert.deepEqual(await rows.locator('.fwlive-port').allTextContents(), ['1234', '443']);
+	assert.equal(await rows.locator('.fwlive-proto').textContent(), 'TCP');
+	await page.locator('.fwlive-chip-clear').click();
+	await rows.nth(5).waitFor();
+	assert.equal(await rows.count(), 6);
+	assert.equal(await page.locator('.fwlive-chip').count(), 0);
+
+	await page.locator('#fwlive-msg-oneline').click();
+	await openDisplayDrawer(page);
+	await page.locator('#fwlive-limit').selectOption('50');
+	await page.reload();
+	await rows.first().waitFor();
+	await openDisplayDrawer(page);
+	assert.equal(await page.locator('#fwlive-limit').inputValue(), '50');
+	for (const id of ['fwlive-view-detail', 'fwlive-msg-oneline'])
+		assert.equal(await page.locator('#' + id).getAttribute('aria-pressed'), 'true');
+	assert.ok(await page.locator('#fwlive-scroll.fwlive-msg-oneline .fwlive-message').first().isVisible());
+	console.log('OK: combined filters, Detail event fields and saved display preferences');
 }
 
 async function testProtoCustomWins(page) {
@@ -2178,12 +2215,27 @@ async function runSmoke(browser) {
 		await testPauseResume(page);
 		await testDisplayDrawer(page);
 		await testResponsiveView(browser);
-		const accessibilityPage = await browser.newPage();
+		const accessibilityPage = await browser.newPage({ hasTouch: true });
 		try {
 			await waitForHarness(accessibilityPage);
+			// Supply LuCI Bootstrap colors absent from the bare DOM harness.
+			await accessibilityPage.addStyleTag({ content: `
+				.fwlive-map {
+					--text-color-high: #404040;
+					--text-color-medium: #808080;
+					--background-color-low: #f5f5f5;
+				}
+			` });
 			await testAccessibility(accessibilityPage);
 		} finally {
 			await accessibilityPage.close();
+		}
+		const preferencesPage = await browser.newPage();
+		try {
+			await waitForHarness(preferencesPage);
+			await testFilterAndReload(preferencesPage);
+		} finally {
+			await preferencesPage.close();
 		}
 		await testProtoCustomWins(page);
 		await testChipInvert(page);
