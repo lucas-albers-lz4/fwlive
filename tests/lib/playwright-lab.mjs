@@ -31,6 +31,14 @@ export async function waitForFwliveMap(page) {
 	await page.waitForSelector('.fwlive-map', { timeout: 30000 });
 }
 
+export async function openDisplayDrawer(page) {
+	const drawer = page.locator('#fwlive-display-drawer');
+	await drawer.waitFor({ timeout: 15000 });
+	// Older lab packages always show these controls.
+	if (await drawer.evaluate(el => el.matches('details:not([open])')))
+		await drawer.locator('summary').click();
+}
+
 export async function loginFwlive(page) {
 	await gotoFwlive(page);
 	if (await page.locator('input[name="luci_username"]').count()) {

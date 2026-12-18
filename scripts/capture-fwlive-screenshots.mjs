@@ -231,14 +231,12 @@ async function main() {
 		}
 		const filterBox = await page.locator('#fwlive-filter-panel').boundingBox().catch(() => null);
 		const chipsBox = await page.locator('#fwlive-chips').boundingBox().catch(() => null);
-		const hintBox = await page.locator('.fwlive-hint-line').boundingBox().catch(() => null);
 		await assertTableHasRows(page);
 		if (filterBox) {
 			const y = Math.max(0, filterBox.y - 8);
 			const bottom = Math.max(
 				filterBox.y + filterBox.height,
-				chipsBox ? chipsBox.y + chipsBox.height : 0,
-				hintBox ? hintBox.y + hintBox.height : 0
+				chipsBox ? chipsBox.y + chipsBox.height : 0
 			);
 			await page.screenshot({
 				path: path.join(OUT, 'fwlive-filters.png'),

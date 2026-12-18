@@ -261,6 +261,52 @@ function testClearWhilePausedDoesNotResume() {
 	console.log('fwlive-view clear: paused Clear does not resume OK');
 }
 
+function testFilteredEmptyState() {
+	const h = loadFwliveView();
+	const v = h.view;
+	const search = h.document.getElementById('fwlive-q');
+	const empty = h.document.getElementById('fwlive-empty');
+	const noMatches = h.document.getElementById('fwlive-no-matches');
+	const scroll = h.document.getElementById('fwlive-scroll');
+	const clear = h.document.getElementById('fwlive-clear-filters');
+
+	search.value = '203.0.113.2';
+	v.onFilterInput();
+	assert.equal(empty.style.display, 'block', 'empty log keeps logging guidance');
+	assert.equal(noMatches.style.display, 'none');
+
+	applyPoll(v, [logLine(1, '203.0.113.1')]);
+	v.renderRows(true);
+	assert.equal(empty.style.display, 'none');
+	assert.equal(noMatches.style.display, 'block');
+	assert.equal(scroll.style.display, 'none');
+	assert.match(collectText(noMatches), /No events match your filters/);
+
+	v.tablePaused = true;
+	v.pausedEntries = v.entries;
+	applyPoll(v, [logLine(2, '203.0.113.2')]);
+	assert.equal(v.filteredRowsState(true).matchCount, 1);
+	v.enterSummaryMode({});
+	assert.equal(noMatches.style.display, 'none', 'summary hides the filtered panel');
+	v.onSummaryRowsToggle();
+	assert.equal(noMatches.style.display, 'block', 'the frozen snapshot still has no match');
+	v.leaveSummaryMode();
+	v.tablePaused = false;
+	v.pausedEntries = null;
+	v.renderRows(true);
+	assert.equal(noMatches.style.display, 'none', 'resuming reveals a matching event');
+	assert.equal(scroll.style.display, '');
+
+	search.value = 'unmatched';
+	v.onFilterInput();
+	clear.focus();
+	clear._listeners.click[0]({ type: 'click' });
+	assert.equal(search.value, '');
+	assert.equal(h.document.activeElement, search);
+	assert.equal(noMatches.style.display, 'none');
+	assert.equal(v.filteredRowsState().matchCount, 2, 'clearing filters retains events');
+}
+
 function testClearKeepsFiltersAndHelp() {
 	const h = loadFwliveView();
 	const v = h.view;
@@ -879,6 +925,7 @@ async function main() {
 	testClearLeavesSummaryMode();
 	testClearClickHandlerIsWired();
 	testClearWhilePausedDoesNotResume();
+	testFilteredEmptyState();
 	testClearKeepsFiltersAndHelp();
 	testClearSurvivesWiderLookbacksAndRepeatedClear();
 	testClearAdmitsReusedIdsAndTimePrecision();
