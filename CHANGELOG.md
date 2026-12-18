@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.66] — 2026-12-17
+
+### Changed
+
+- Put Help beside the Firewall Live View title. Show the version there on desktop and inside Help on phones (#1646, #1651).
+- Keep filters from overlapping on narrow screens and make the desktop Detail filters more compact. Display options start collapsed, Simple view uses cards on phones, and horizontal scrolling stays inside the Detail table (#1645, #1651).
+
+### Added
+
+- Show when filters hide all events and let users clear the filters directly from that message (#1647, #1651).
+- Run axe-core accessibility checks with Playwright and cover five everyday workflows, including keyboard pause, touch navigation, and saved display options (#1650, #1652, #1651, #1653).
+
+### Fixed
+
+- Increase text contrast in the expanded Message field so log details are easier to read (#1652, #1653).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.65] — 2026-12-16
 
 ### Changed
@@ -1113,3 +1135,4 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.55]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.54...v0.1.55
 [v0.1.54]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.53...v0.1.54
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
+[v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
