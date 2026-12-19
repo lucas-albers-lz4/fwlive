@@ -169,7 +169,12 @@ uci commit rpcd
 /etc/init.d/rpcd restart
 
 system_changed=1
-uci set 'system.@system[0].log_size=1024'
+case "${FWLIVE_PERF_WORKLOAD:-short}" in
+	short) ring=1024; pad=0 ;;
+	long) ring=4096; pad=256 ;;
+	*) exit 2 ;;
+esac
+uci set "system.@system[0].log_size=$ring"
 uci commit system
 /etc/init.d/log restart
 sleep 1
@@ -181,8 +186,8 @@ rpcd_start=$(proc_start "$rpcd_pid")
 logd_start=$(proc_start "$logd_pid")
 [ -n "$rpcd_start" ]
 [ -n "$logd_start" ]
-tr '\000' '\n' <"/proc/$logd_pid/cmdline" | awk '
-	previous == "-S" && $0 == "1024" { expected=1 }
+tr '\000' '\n' <"/proc/$logd_pid/cmdline" | awk -v ring="$ring" '
+	previous == "-S" && $0 == ring { expected=1 }
 	{ previous=$0 }
 	END { exit !expected }
 '
@@ -203,9 +208,11 @@ unset password hash login_reply
 # A fixed printable ASCII row keeps the stock formatter and classifier inputs
 # matched across guests. logd is local and its configured ring remains bounded.
 fixture_rows=2300
-awk -v count="$fixture_rows" 'BEGIN {
+awk -v count="$fixture_rows" -v pad="$pad" 'BEGIN {
+	tail = pad ? " PAD=" : ""
+	for (i = 0; i < pad; i++) tail = tail "0"
 	for (n = 1; n <= count; n++)
-		printf "FWLIVE_MEMORY_%04d: DROP IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP SPT=12345 DPT=443 LEN=52\n", n
+		printf "FWLIVE_MEMORY_%04d: DROP IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP SPT=12345 DPT=443 LEN=52%s\n", n, tail
 }' | logger -t fw4
 sample_raw() {
 	ubus -t 5 call log read "{\"lines\":$1,\"stream\":false}" >"$work/$2"
@@ -236,12 +243,16 @@ verify_rows() {
 	' "$work/$1" "$2" "$fixture_rows" "$3"
 }
 ready_started=$(ticks)
-until sample_raw "$fixture_rows" staged && verify_rows staged "$fixture_rows" raw 2>/dev/null; do
+# Preserve the original 2,300-row probe for existing callers. The installed
+# package matrix only requires the largest RPC window to be present.
+readiness_window=$fixture_rows
+if [ -n "${FWLIVE_PERF_WORKLOAD:-}" ]; then readiness_window=2000; fi
+until sample_raw "$readiness_window" staged && verify_rows staged "$readiness_window" raw 2>/dev/null; do
 	[ "$(( $(ticks) - ready_started ))" -lt 300 ]
 	ucode -e 'sleep(25)'
 done
-printf 'FIXTURE mode=%s rows=%s serialized_bytes=%s ring_kib=1024 cpus=%s\n' \
-	"$mode" "$fixture_rows" "$(wc -c <"$work/staged")" "$(grep -c '^processor.*:' /proc/cpuinfo)"
+printf 'FIXTURE mode=%s rows=%s serialized_bytes=%s ring_kib=%s cpus=%s\n' \
+	"$mode" "$readiness_window" "$(wc -c <"$work/staged")" "$ring" "$(grep -c '^processor.*:' /proc/cpuinfo)"
 owns_adaptive=1
 
 run_lane() {

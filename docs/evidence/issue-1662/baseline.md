@@ -1,0 +1,121 @@
+# C1 reference measurements for #1662
+
+This is the **submitted** [LuCI pair at 689efddd](https://github.com/openwrt/luci/tree/689efdddab66cf4314970decda367eb0a5ff8cd3)
+from fwlive v0.1.67 (`6977ad0`). The executable shell companion still dispatches
+to the ucode workers. These observations precede the C1 dispatcher and
+the library rename. The proposed budgets below need independent review and
+maintainer approval before #1667 uses them.
+
+## Input identities
+
+The SDK source directories matched the submitted app and required
+`fwlive-poll-runtime` including the Spanish catalog. Both 25.12.5 SDKs
+produced the same app APK. The compressed app is 131,048 bytes. The x86
+and ARM runtime APKs are 19,668 and 19,972 bytes respectively.
+
+- [x86 manifest](smoke-x86.sha256) and [ARM manifest](smoke-arm.sha256)
+  pin the actual APKs, private APK index, disposable public key, resolver,
+  base index, guest code and versions. Do not substitute the optional
+  public runtime with the same version. Rebuilding a private index changes
+  the signing identity. Record the new key and index hashes separately.
+- OpenWrt 25.12.5 uncompressed ext4 images match the [runner pins](../../../scripts/qemu-installed-native-smoke.py).
+  x86_64 SHA-256 `c1b1fd769b8c73562b5a12f14bde1593189035c72ace1a8d949eb155a59c2416`,
+  aarch64_generic `1ff8d521a6b72a547d5bb1f2ca47c125500f55aa969ed99f514e2b0435489bb8`.
+- For the prior installation smoke the local adapter to the runner at
+  `6977ad0` selected only the optional-mode test branch, pinned the disposable
+  key and kept the base index and resolver checks from #1623. It wrote the
+  full new manifests above instead of expecting the historical public APKs.
+  The app actually required the runtime. Local runner SHA-256
+  `9aa1420917dae9966b98d695853648bb0695ec4d3eb270216217818cf0f804dc`.
+
+## Installed behavior
+
+The [guest smoke](../../../scripts/lib/installed-native-guest.sh) passed on
+separate networkless x86 Q35 KVM (128 MiB) and ARM virt Cortex-A57 (512 MiB)
+overlays with one vCPU. It verified both signed indexes, installed only the
+app by request and observed the runtime and resolver. It traced all six
+workers via temporary mounts, checked denied permissions, staged edits,
+WAN enable/disable and restoration of configuration and package state.
+The performance boots below used no trace mounts.
+
+The executable registers `poll` and `resolve` with an addresses array,
+plus `rules`, `logging_status`, `enable_wan_logging` and `disable_wan_logging`
+with empty argument objects. The [submitted guard](https://github.com/openwrt/luci/blob/689efdddab66cf4314970decda367eb0a5ff8cd3/libs/fwlive-poll-runtime/src/guard.c)
+checks the parent, arms parent-death handling for the three expensive
+reads and execs the companion. Poll authorization precedes admission.
+The owner retains the slot while the bounded source and filter run.
+This is a source trace. Malformed-request and unknown-method differential
+tests at each transport remain part of #1662.
+
+## Poll workload
+
+[All 54 batches](poll.csv) ran on an AMD Ryzen 7 5800X, Linux 7.0.0-44-generic,
+QEMU 8.2.2, Q35 KVM with host CPU, no NIC and a fresh writable overlay
+per configuration. Each configuration ran three successive trials in one
+boot. No discarded warm-up. Each trial restarted services and exercised
+50, 500 then 2,000 rows, one then two simultaneous authenticated loopback
+HTTP clients at each size. Each pair reached two direct workers on attempt
+one. Every response had the expected rows in order and included a summary.
+The raw window was unchanged across each measurement group.
+
+| Records | RAM (MiB) | vCPUs | Two clients × 2,000 rows, seconds | Median peak summed RSS (KiB) |
+|---|---:|---:|---|---:|
+| Short | 128 | 1 | 0.49, 0.50, 0.50 | 16,552 |
+| Short | 512 | 2 | 0.28, 0.27, 0.28 | 16,544 |
+| Padded | 128 | 1 | 0.68, 0.68, 0.70 | 20,452 |
+
+The RAM configurations also differ in vCPU count. Compare like for like.
+Guest elapsed time runs from opening the client gate to completion of
+all clients in centiseconds. The [sampler](../../../experiments/ucode-rpcd-poll/guest/reply-memory-sampler.c)
+waits 2 ms between scans of rpcd, its descendants and logd. Summed RSS can
+double-count mappings and miss short peaks. Twelve batches had at least
+one partial sample. The CSV retains those counts. No sampler reported a
+failed run. These observations do not quantify forwarding impact.
+
+## Repeating the measurements
+
+Use the app-only install sequence above on disposable, networkless x86
+guests. Check the installed app and runtime versions, resolver availability
+and identical app/runtime poll fingerprints. Restart rpcd and wait for
+the fwlive object. Build the x86 sampler with
+[build-reply-memory.sh](../../../experiments/ucode-rpcd-poll/guest/build-reply-memory.sh)
+in the 25.12.5 SDK. The measured sampler SHA-256 was
+`62a34e2c513d2c97139550e3106dab5d5c567f4c27c7de1b6081ae9ba8bb2552`.
+Put it on the read-only fixture disk at `/mnt/fixture/sampler`.
+Copy [reply-memory.sh](../../../experiments/ucode-rpcd-poll/guest/reply-memory.sh)
+to `/tmp/fw1502`. Run inside the disposable guest only, setting workload
+to `short` or `long` according to the table.
+
+```sh
+cd /tmp/fw1502 || exit 1
+for trial in 1 2 3; do
+	FWLIVE_PERF_WORKLOAD="${workload:?}" sh reply-memory.sh --disposable-qemu stock /mnt/fixture/sampler || exit 1
+done
+```
+
+Here `stock` means use the installed executable with zero replacement
+mounts. The installed guard and runtime are active. The fixture emits
+2,300 sequenced records. Short uses a 1 MiB ring and long uses 4 MiB
+with a space, `PAD=` and 256 zeros appended to each row. Both wait for
+the final 2,000 markers. The measured script had that probe unconditionally
+(SHA-256 `a7aa0d694f5ea9fdb0d87e84fe27de9ec871eac9426b2bb664810753533051ba`).
+The committed version preserves the original 2,300-row readiness probe
+when no workload is requested.
+
+## Proposed comparison rules
+
+- Require the same correctness checks on all 54 batches. Reject missed
+  worker overlap, incomplete replies, changed windows, sampler failures,
+  cleanup failures or permission regressions.
+- Compare each workload, RAM, CPU, row count and concurrency cell separately.
+  Median elapsed time across three trials may increase by at most the
+  larger of 2 centiseconds or 15% of its reference median. Median peak
+  summed RSS may increase by at most 10%. Investigate partial samples
+  and repeat questionable cells on both builds before accepting them.
+- Flag a combined app plus runtime APK size increase above 10% per target.
+  Record changes to included files. Require a documented decision on excess.
+- Capture matched cold startup, process counts beyond direct workers,
+  unrelated RPC latency and forwarding controls separately before
+  accepting C1. These require their own agreed limits and fixtures.
+  The offline guests have no forwarding traffic. Keep ARM functional
+  qualification separate from x86 performance.
