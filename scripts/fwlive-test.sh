@@ -169,6 +169,12 @@ python3 tests/fwlive-jshn-compat.test.py
 echo "== fwlive logging ==" >&2
 FWLIVE_LOGGING_VIA_RUNNER=1 bash tests/fwlive-logging.test.sh
 bash tests/fwlive-logging-zone-baseline.test.sh
+
+echo "== WAN transaction and removal recovery routes (#1664) ==" >&2
+sh tests/fwlive-wan-recovery.test.sh
+if command -v busybox >/dev/null 2>&1; then
+	busybox ash tests/fwlive-wan-recovery.test.sh
+fi
 bash tests/wan-enable-guest-guard.test.sh
 if [[ -n "${FWLIVE_TEST_UCI_NATIVE:-}" ]]; then
 	if [[ -n "${UCODE_BIN:-}" && "$(uname -s)" == Linux ]]; then
