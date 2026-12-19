@@ -317,6 +317,7 @@ async function testPollErrorClasses() {
 		[null, 'Connection lost — retrying…'],
 		['poll_access_denied', 'Live polling requires permission to read the system log.'],
 		['poll_auth_unavailable', 'Could not verify permissions for live polling — retrying…'],
+		['poll_runtime_mismatch<svg/onload=PWNED>', 'The router could not read the firewall log — retrying…'],
 		['log_read_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_failed', 'The router could not read the firewall log — retrying…'],
 		['filter_tempfile_failed', 'The router could not read the firewall log — retrying…'],
@@ -327,10 +328,50 @@ async function testPollErrorClasses() {
 	for (const [code, expected] of cases) {
 		view.lastPollErrorCode = code;
 		view.updateStatus();
+		assert.doesNotMatch(String(status.textContent), /PWNED/);
 		assert.ok(String(status.textContent).startsWith(expected),
 			`${code} must map to "${expected}", got "${status.textContent}"`);
 	}
 	console.log('fwlive-view poll-error: error classes OK');
+}
+
+async function testRuntimeFailureAndRepair() {
+	for (const [code, message] of [
+		['poll_runtime_mismatch', 'Incompatible versions. Reinstall luci-app-fwlive and luci-lib-fwlive from the same feed.'],
+		['poll_runtime_unavailable', 'Installation is incomplete. Reinstall luci-lib-fwlive.']
+	]) {
+		let reply = { log: [SAMPLE_ROW] };
+		const { view, document } = loadFwliveView({
+			rpcMocks: { 'fwlive.poll': async () => reply }
+		});
+		const status = document.getElementById('fwlive-status');
+		const body = document.getElementById('fwlive-table').querySelector('tbody');
+		const poll = async () => {
+			await view.fetchEntries();
+			view.renderRows(true);
+		};
+		await poll();
+		assert.deepStrictEqual(view.entries.map(row => row.id), ['log:1']);
+
+		const displayed = body.childNodes[0];
+		assert.ok(displayed);
+		reply = { log: [], error: code };
+		await poll();
+		assert.strictEqual(view.lastPollErrorCode, code);
+		assert.strictEqual(String(status.textContent), message);
+		assert.deepStrictEqual(view.entries.map(row => row.id), ['log:1'], 'keep buffered events');
+		assert.strictEqual(body.childNodes[0], displayed, 'keep the displayed row');
+
+		reply = { log: [SAMPLE_ROW, { ...SAMPLE_ROW, id: 2, time: SAMPLE_ROW.time + 1 }] };
+		await poll();
+		assert.strictEqual(view.lastPollErrorCode, null);
+		assert.strictEqual(view.lastPollError, false);
+		assert.strictEqual(status.className, 'fwlive-status');
+		assert.notStrictEqual(String(status.textContent), message);
+		assert.deepStrictEqual(view.entries.map(row => row.id), ['log:1', 'log:2']);
+		view.disposeView();
+	}
+	console.log('fwlive-view poll-error: runtime diagnostics, buffer and repair OK');
 }
 
 async function testStartupErrorSurvivesAddFooter() {
@@ -388,6 +429,7 @@ async function testSummaryPollErrorRefreshesStatus() {
 		await testPollNonStringMsgSurvives();
 		await testConstructorHintDoesNotPaintObjectSource();
 		await testPollErrorClasses();
+		await testRuntimeFailureAndRepair();
 		await testStartupErrorSurvivesAddFooter();
 		await testSummaryPollErrorRefreshesStatus();
 		console.log('fwlive-view poll-error tests passed');

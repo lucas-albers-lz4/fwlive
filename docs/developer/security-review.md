@@ -1531,6 +1531,18 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-18 poll runtime diagnostics (#1663)
+
+- `manual` — Only exact runtime error codes select the two translated
+  repair messages. The status line uses `textContent`. Neither message
+  interpolates RPC values. Dispatch, grants and feed fallback are unchanged.
+- `host` — The poll-error test checks a markup-shaped unknown code, retained
+  rows on both runtime failures and recovery after a successful poll. The
+  fetch-budget and layer2 tests exercise rejected rules calls and resolver
+  backoff. The LuCI E() harness covers the existing renderer separately.
+- Next: exercise these responses on an installed upstream pair. Full audit
+  deferred because this UI change exposed no broader issue or release gate.
+
 ### 2026-12-14 installed RPC smoke (#1623)
 
 - `lab` — [Four disposable OpenWrt 25.12.5 boots](../evidence/issue-1623-installed-rpc.md)
