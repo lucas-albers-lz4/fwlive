@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.68] — 2026-12-19
+
+### Changed
+
+- Reduce repeated validation and JSON encoding work when polling firewall logs with the optional OpenWrt 25.12 runtime (`fwlive-poll-runtime` 1-r6, #1689).
+- For maintainers using `--local-native`, export complete RPC sources and a required `luci-lib-fwlive` package. The public feed keeps its optional runtime and existing fallback paths (#1661, #1670, #1675).
+
+### Fixed
+
+- Explain how to repair missing or incompatible runtime packages in the native LuCI build (#1671). Keep rpcd responsive during discovery when that build is incomplete (#1685).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.67] — 2026-12-18
 
 ### Fixed
@@ -1151,3 +1168,4 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.68]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.67...v0.1.68
