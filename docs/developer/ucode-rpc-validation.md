@@ -41,23 +41,49 @@ until a replacement demonstrates equivalent behavior (#1664).
   refuses the operation. A failed preflight or transaction may already have
   committed. Report the failure without trying another writer.
 - **Removal.** The package removal hook sources `/usr/libexec/fwlive-logging.sh`.
-  If the installed adapter is unreadable, it calls `restore_wan_log_baseline`
-  directly. Otherwise it calls `native_wan_restore`. This function uses the
-  native transaction only when `/etc/fwlive/wan-log-baseline-v2` is a regular
-  file and `installed-entry.uc --check restore` succeeds. A failed transaction
-  goes back to the hook for logging. The hook exits successfully so removal
-  can finish.
+  If `/usr/libexec/fwlive-wan-native/toggle.sh` is missing or unreadable, the
+  hook calls `restore_wan_log_baseline` directly. With the adapter present,
+  `native_wan_restore` uses the native transaction only when
+  `/etc/fwlive/wan-log-baseline-v2` is a regular file and
+  `installed-entry.uc --check restore` succeeds. The same shell helper can
+  restore a valid v2 marker when the worker is missing or cannot pass this
+  check. Keep both selections for incomplete native installations. They
+  require the shell helper to be present.
+- **Failed restore.** A failed native transaction returns to the hook for
+  logging. A reload failure can leave the restored mask committed, with
+  the v2 marker and native reload intent available for retry. The hook
+  exits successfully so removal can finish. An explicit retry can reload
+  the verified mask and retire both records.
 - **Legacy marker.** Without a v2 file or after a refused restore check,
   the adapter calls the shell restore helper. The helper refuses to restore
   a legacy `/etc/fwlive/wan-log-baseline` because it lacks a zone identity.
-  It retains the marker for manual recovery.
+  If both marker files exist, the native restore check refuses and the
+  shell helper retains both for manual recovery.
+- **Operator edits.** The native check and shell restore both refuse when
+  firewall changes are staged. A committed mask whose off value differs
+  from the saved mask also blocks restoration. Removal leaves the
+  configuration and saved marker available for recovery.
+- **Package replacement.** The hook skips restore on the opkg `upgrade`
+  action and when `PKG_UPGRADE=1`. APK uses post-upgrade for version changes
+  and same-version reinstall. The earlier 0.1.61 shell-package tests recorded
+  APK keeping the marker on reinstall and opkg running the removal hook on
+  forced reinstall. See the [installed APK](../../experiments/wan-contract/README.md#installed-apk-transitions-1505)
+  and [opkg](../../experiments/wan-contract/README.md#installed-opkg-transitions-1505)
+  transition evidence for those revisions.
 
 Run `sh tests/fwlive-wan-recovery.test.sh` and
 `busybox ash tests/fwlive-wan-recovery.test.sh` for the staged host checks.
 They exercise the prepared adapter and extracted removal hook with stubbed
 workers and UCI. The legacy and malformed-marker cases use the real shell
-restore helper. Qualification in #1664 and #1667 still requires real UCI,
-firewall reload and package lifecycle tests on the proposed pair.
+restore helper. The native host suite also runs
+`tests/fwlive-wan-native-prerm.test.sh` under dash and BusyBox with
+`FWLIVE_NATIVE_UCI`, `UCODE_BIN` and `UCODE_MODULE_DIR`. It runs the prepared
+hook and native restore worker with real UCI in private directories and a
+reload stub. It checks the two upgrade guards, recovery when the worker or
+adapter is missing, refusal with operator changes or unbound markers,
+and a failed reload followed by an explicit retry. Installed qualification
+in #1664 and #1667 still covers package-manager dispatch, actual firewall
+reloads, and cross-version transitions on the proposed pair.
 
 ### Operations to validate
 
