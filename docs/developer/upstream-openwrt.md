@@ -170,12 +170,21 @@ readers are absent. No SDK step parses or assembles RPC code.
 `Build/Prepare/luci-app-fwlive` restores private modes after Git checkout
 for both release and SNAPSHOT builds.
 
-Compare the contents of the cut and extracted APKs with the source commit.
-Check `fwlive`, `dispatcher.uc`, `admission.uc`, `policy.uc` and `wan.sh`
-in the app, and `hot.uc` in the library. Check the ACL, poll fingerprint
-and WAN modules separately. The launcher, dispatcher, WAN adapter and two
-private app directories must be `0700`. Files inside those directories
-other than the dispatcher and adapter must be `0600`.
+Compare each C1 source file with its copy in the cut and the extracted
+APK. Check the installed modes separately.
+
+| C1 source | Package | Installed path | Mode |
+|---|---|---|---|
+| `fwlive` | App | `/usr/libexec/rpcd/fwlive` | `0700` |
+| `dispatcher.uc` | App | `/usr/libexec/fwlive-poll/fwlive.sh` | `0700` |
+| `admission.uc` | App | `/usr/libexec/fwlive-poll/admission.uc` | `0600` |
+| `policy.uc` | App | `/usr/libexec/fwlive-poll/policy.uc` | `0600` |
+| `wan.sh` | App | `/usr/libexec/fwlive-poll/wan.sh` | `0700` |
+| `hot.uc` | Library | `/usr/libexec/fwlive-poll-runtime/hot.uc` | `0600` |
+
+Check the ACL, poll fingerprint and WAN modules separately. Under
+`/usr/libexec`, both `fwlive-poll/` and `fwlive-wan-native/` must be
+`0700`. Their remaining files must be `0600`.
 
 When preparing the two LuCI commits, stage `libs/luci-lib-fwlive` first
 with subject prefix `luci-lib-fwlive:`, then `applications/luci-app-fwlive`
