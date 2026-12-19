@@ -24,6 +24,11 @@ function poll() {
 	if (!matchingFingerprint(app + 'poll-native-1', runtime + 'poll-native-1'))
 		return pollError('poll_runtime_mismatch');
 
+	for (let worker in ['poll-owner.uc', 'poll-filter-worker.uc', 'guarded-reply.uc']) {
+		if (lstat(runtime + worker)?.type != 'file')
+			return pollError('poll_runtime_unavailable');
+	}
+
 	// Run in the guarded PID. Keep the original parent and the slot through
 	// publication. Never retry after a worker may have emitted a reply.
 	let owner;

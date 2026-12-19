@@ -15,7 +15,7 @@ and executes the ucode dispatcher. The lab uses the guard's existing
 - Poll reads at most 128 KiB plus one byte, checks both grants against the
   supplied session and passes the bounded window to the existing owner in
   process. No request argument supplies a command or path. Two private lock
-  slots limit concurrent owners. A marker mismatch and a missing owner give
+  slots limit concurrent owners. A marker mismatch and a missing poll worker give
   different errors. A worker that starts is never retried by the dispatcher.
 - Rules and resolve share a separate two-slot pool. Only fixed reader paths
   reach popen. Resolve keeps stdin and checks adaptive shedding. A missing
