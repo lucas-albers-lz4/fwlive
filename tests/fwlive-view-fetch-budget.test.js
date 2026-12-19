@@ -1008,13 +1008,14 @@ async function testRulesSuccessRefreshesLabelsOnce() {
 	}
 }
 
-async function testRulesRetryBackoffIsCapped() {
+async function testRulesRetryBackoffIsCapped(transportFailure) {
 	let now = 0;
 	let rulesCalls = 0;
 	const h = loadFwliveView({
 		rpcMocks: {
 			'fwlive.rules': async function () {
 				rulesCalls++;
+				if (transportFailure) throw new Error('RPC failed');
 				return { rules: {}, error: 'rules_unavailable' };
 			},
 			'fwlive.poll': async function () {
@@ -1025,6 +1026,7 @@ async function testRulesRetryBackoffIsCapped() {
 	const v = h.view;
 	v.nowMs = function () { return now; };
 	v.lastRulesError = 'rules_unavailable';
+	if (transportFailure) v.rulesMap = { 'wan-drop': 'WAN drop' };
 
 	await v.fetchEntries();
 	assert.strictEqual(rulesCalls, 1, 'the first eligible poll must retry rules');
@@ -1045,7 +1047,9 @@ async function testRulesRetryBackoffIsCapped() {
 	now += 60000;
 	await v.fetchEntries();
 	assert.strictEqual(rulesCalls, 6, 'an exhausted retry budget must not keep probing');
-	console.log('fwlive-view fetch-budget: rules retry backoff and cap OK');
+	assert.strictEqual(v.lastRulesError, 'rules_unavailable');
+	if (transportFailure) assert.deepStrictEqual(v.rulesMap, { 'wan-drop': 'WAN drop' });
+	console.log('fwlive-view fetch-budget: rules retry backoff and cap OK', transportFailure ? 'RPC' : 'reply');
 }
 
 async function testRulesRetrySkipsPausedAndFailedPolls() {
@@ -1103,7 +1107,8 @@ async function main() {
 	await testRulesThrowWipesEmptyMap();
 	await testPollRetriesRulesFailureAndRepaintsLabels();
 	await testRulesSuccessRefreshesLabelsOnce();
-	await testRulesRetryBackoffIsCapped();
+	await testRulesRetryBackoffIsCapped(false);
+	await testRulesRetryBackoffIsCapped(true);
 	await testRulesRetrySkipsPausedAndFailedPolls();
 	console.log('fwlive-view fetch-budget tests passed');
 }

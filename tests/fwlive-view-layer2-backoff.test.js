@@ -1189,7 +1189,7 @@ async function testResolveRpcErrorNoFailMark() {
 }
 
 async function testResolveRpcErrorBacksOff() {
-	for (const failure of ['no_resolver', 'invalid_input', 'throw']) {
+	for (const failure of ['no_resolver', 'resolve_unavailable', 'invalid_input', 'throw']) {
 		let calls = 0;
 		let healthy = false;
 		const h = loadFwliveView({
