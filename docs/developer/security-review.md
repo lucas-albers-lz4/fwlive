@@ -1581,6 +1581,15 @@ before staging and reuses the no-network boot. The overlay is test code outside
 the signed packages. Cancellation, descriptor inheritance and resource limits
 remain review gates before rollout.
 
+**2026-12-19 host follow-up.** The original oversized fixture produced only
+three bytes and passed with the size guard removed. With valid JSON and
+mocked grants, `authorizePoll` accepted 131,072 bytes, connected once and
+checked both grants. It rejected 131,073 bytes before connecting. The revised
+test failed in separate copies that removed the guard, rejected the exact
+limit or connected before rejecting overflow. This test-only change leaves
+the dispatcher, ACL and WAN recovery unchanged. Full audit deferred because
+the gap was confined to the fixture. Next, check transport limits separately.
+
 ### 2026-12-02 scoped review at [`8f997ae8be`](https://github.com/lucas-albers-lz4/fwlive/tree/8f997ae8bef4685ea9ff8e5a350b04e2a4d3e1e7)
 
 | Surface | Evidence | Result |
