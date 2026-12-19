@@ -1603,10 +1603,15 @@ authorization, byte, deadline and process-tree boundaries.
   HTTP calls cannot count as successful replies. In the write probe the
   committed mask, marker and intent survive rpcd stop. The held worker
   finishes one reload before a fresh Disable restores the firewall.
-- `host` — Checked guest syntax, observer compilation, RPC security,
-  both WAN recovery shells and ShellCheck. The no-replay fixtures still
-  distinguish refusal before a transaction from a possible commit.
-- `manual` — Reviewed fixed mount targets, private request files, scoped
+- `host` — PR CI runs `tests/fwlive-rpcd-security.test.js` against the
+  shipped RPC implementation and `tests/fwlive-wan-recovery.test.sh`
+  under Dash and BusyBox ash. The latter distinguishes pre-transaction
+  refusal from failure after a possible commit and checks for replay.
+- `manual` — Checked the assembled guest's shell syntax, ShellCheck
+  results and observer compilation locally. Rejected contradictory
+  error and result fields in the interrupted-response check. To make
+  these checks continuous, exercise the generated fixture in PR CI.
+  Reviewed fixed mount targets, private request files, scoped
   guest process signals and the separation between read cancellation and
   the write adapter. No package or ACL change. Full pass deferred for
   this isolated test delta. The substituted peers prove reader teardown,
