@@ -24,6 +24,12 @@ and executes the ucode dispatcher. The lab uses the guard's existing
   installed WAN transaction through a fixed adapter with enable or disable.
   Preflight and restoration stay with that helper.
 
+The [lifetime probes](../../../docs/developer/ucode-rpc-validation.md#c1-worker-lifetime)
+exercise both pools, hot-state PTR suppression and a WAN reload held
+across rpcd stop. They run after the worker trace is removed. Repeat
+these checks on the final packages before treating the lifetime and
+cancellation requirements as qualified.
+
 ## Replay
 
 From this directory, run `UCODE_BIN=/absolute/path/to/ucode ./test.sh`

@@ -124,6 +124,7 @@ OBSERVE
 
 # Each concurrent request has its own private files. Never print its body.
 start_call() {
+	: > "$work/$3.out"
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","%s",{}]}' \
 		"$1" "$2" > "$work/$3.in"
 	uclient-fetch -T 15 -q -O "$work/$3.out" --header='Content-Type: application/json' \
@@ -147,7 +148,10 @@ observe() {
 await_state() {
 	until observe "$1" > "$work/sample"; do
 		[ "$?" = 2 ] || return 1
-		[ "$(( $(ticks) - start ))" -lt "$budget" ] || return 1
+		[ "$(( $(ticks) - start ))" -lt "$budget" ] || {
+			echo "Timed out checking $pool $1" >&2
+			return 1
+		}
 	done
 }
 busy() {
@@ -156,9 +160,9 @@ busy() {
 		if (ARGV[0] == "rules")
 			assert(r[0] === 5 && length(r) == 1);
 		else if (ARGV[0] == "resolve")
-			assert(r[0] === 0 && r[1].error === "resolve_unavailable" && !length(r[1].names));
+			assert(r[0] === 0 && r[1].error === "resolve_unavailable" && type(r[1].names) == "object" && !length(r[1].names));
 		else
-			assert(r[0] === 0 && r[1].error === "poll_busy" && !length(r[1].log));' "$1" < "$work/reply"
+			assert(r[0] === 0 && r[1].error === "poll_busy" && type(r[1].log) == "array" && !length(r[1].log));' "$1" < "$work/reply"
 }
 # Replace only the two namespace programs. The installed readers, deadlines,
 # dispatcher, guard and rpcd are real. Both substitutes block on one lock.
@@ -206,7 +210,13 @@ for pool in poll peer; do
 	mv "$work/sample" "$work/snapshot"
 	echo "PASS pinned $pool owners, workers and inherited slots"
 	busy "$first"
-	if [ "$pool" = peer ]; then busy resolve; fi
+	if [ "$pool" = peer ]; then
+		busy resolve
+	else
+		# Saturating Poll must not consume the independent peer pool.
+		request "$reader" fwlive rules '{}'
+		[ "$(jsonfilter -i "$work/reply" -e '@.result[1].backend')" = nft ]
+	fi
 	observe active
 	/etc/init.d/rpcd stop
 	await_state gone
@@ -270,6 +280,7 @@ birth=$(awk '{print $22}' "/proc/$worker/stat")
 sha256sum /etc/config/firewall "$marker" "$intent" > "$work/committed"
 /etc/init.d/rpcd stop
 until [ -z "$(pidof rpcd || :)" ]; do [ "$(( $(ticks) - start ))" -lt 800 ] || exit 1; done
+[ -n "$birth" ]
 [ "$(awk '{print $22}' "/proc/$worker/stat")" = "$birth" ]
 sha256sum -c "$work/committed"
 exec 8<&-
@@ -284,6 +295,7 @@ nft list chain inet fw4 forward_wan > "$work/active"
 grep -Fq 'log prefix "reject wan forward: "' "$work/active"
 interrupted "$client" enable
 /etc/init.d/rpcd start
+reader=$(login reader)
 writer=$(login writer)
 request "$writer" fwlive disable_wan_logging '{}'
 ucode -S -e 'import {stdin} from "fs"; const r=json(stdin).result;

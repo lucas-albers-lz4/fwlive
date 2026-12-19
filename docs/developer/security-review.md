@@ -1594,6 +1594,25 @@ guest evidence. At the next `v*` tag, recheck release pins and full usign;
 before packaging experimental RPC methods, prove the documented installed
 authorization, byte, deadline and process-tree boundaries.
 
+### 2026-12-19 C1 read cancellation and WAN completion (#1662–#1664)
+
+- `lab` — The [lifetime probes](ucode-rpc-validation.md#c1-worker-lifetime)
+  run inside the pinned C1 overlay. The read probes identify the rpcd
+  parent, dispatcher, direct worker and peer namespace by procfs. They
+  compare process start times and slot device and inode numbers. Blocked
+  HTTP calls cannot count as successful replies. In the write probe the
+  committed mask, marker and intent survive rpcd stop. The held worker
+  finishes one reload before a fresh Disable restores the firewall.
+- `host` — Checked guest syntax, observer compilation, RPC security,
+  both WAN recovery shells and ShellCheck. The no-replay fixtures still
+  distinguish refusal before a transaction from a possible commit.
+- `manual` — Reviewed fixed mount targets, private request files, scoped
+  guest process signals and the separation between read cancellation and
+  the write adapter. No package or ACL change. Full pass deferred for
+  this isolated test delta. The substituted peers prove reader teardown,
+  not slow DNS or nft behavior. The packaged build and broader #1664
+  recovery matrix still need qualification.
+
 ### 2026-12-18 isolated executable lab (#1662, #1663)
 
 The [C1 lab](../../experiments/ucode-rpcd/c1/README.md) changes only an
