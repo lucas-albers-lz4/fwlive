@@ -1533,17 +1533,25 @@ should carry a note saying what would raise it.
 
 ### 2026-12-19 C1 registration and input boundaries (#1662, #1663)
 
-- `host` — The policy requires two affirmative booleans for one session.
+- `manual` — Running `experiments/ucode-rpcd/c1/test.sh` locally showed
+  that the C1 policy requires two affirmative booleans for one session.
   Missing, malformed and throwing access replies stop at the affected
-  grant. Invalid session shapes never connect. The host RPC security,
-  BusyBox ash self-test, WAN recovery and LuCI retry tests passed.
+  grant. Invalid session shapes never connect. To raise this coverage,
+  add a test under `tests/` that exercises the policy with ucode and
+  run it through `scripts/fwlive-test.sh` in PR CI.
+- `host` — The CI tests for the shipped implementation cover RPC
+  security, WAN recovery and LuCI error handling and retry. See
+  `tests/fwlive-rpcd-security.test.js`, `tests/fwlive-wan-recovery.test.sh`,
+  `tests/fwlive-view-poll-error.test.js` and
+  `tests/fwlive-view-fetch-budget.test.js`.
 - `lab` — [Transport checks](ucode-rpc-validation.md#c1-transport-checks)
   ran on the submitted pair and the C1 overlay in disposable OpenWrt
   25.12.5 boots. The submitted ARM64 guest closed one upload early and
   returned a parse error for another. Both C1 x86 Q35 uploads returned
   parse errors under software emulation. None reached the launcher.
-  Both builds rejected invalid sessions and oversized input. The guest checks the firewall
-  hash, staged changes and WAN markers before exercising real writes.
+  Both builds rejected invalid sessions and oversized input. The guest
+  checks the firewall hash, staged changes and WAN markers before
+  exercising real writes.
   The C1 guard and ABI refusals survived rpcd restart. Peer failures,
   repaired registration and the original six-method smoke passed.
 - `manual` — One temporary launcher maps to a constant unknown method
