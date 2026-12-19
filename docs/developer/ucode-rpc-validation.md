@@ -88,7 +88,8 @@ guest. The feed does not install this instrumentation.
    and the active nft rule. A new writer session disables logging and
    restores mask 2. The fixture never repeats an interrupted Enable.
 
-The teardown timer stops before the fixture waits for either HTTP client.
+In `lifetime.inc`, the fixture checks elapsed ticks immediately after
+`await_state gone`, before waiting for either HTTP client.
 The process and lock probes establish cancellation of the held reads.
 The separate `interrupted()` check rejects a successful reply, but a
 client timeout with no body also passes. It cannot establish the cause
