@@ -1584,6 +1584,25 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
   Full pass deferred for this experiment-only change. The baseline does
   not establish C1 correctness, worker cancellation or forwarding impact.
 
+### 2026-12-19 installed C1 RPC checks (#1667)
+
+- Scope and delta. The [lab driver](../../experiments/ucode-rpcd/c1/smoke.py)
+  accepts the private 1-r6 pair without staging replacement sources.
+  The fixture is read-only and networkless. The existing overlay and
+  submitted profiles keep their own pins. No feed, ACL, shipping code,
+  workflow or signing change.
+- Host. The ACL harness assembles all three guest scripts, checks profile
+  separation and runs syntax and ShellCheck gates. The rpcd security
+  suite passed. Manual staging rejected a changed APK and the old pair.
+  The [index and package checks](../evidence/issue-1667/installed.md#host-checks)
+  cover the disposable key only.
+- Lab. See the [outcomes and initial KVM failure](../evidence/issue-1667/installed.md#functional-observations).
+  Five methods use child traces. Status runs in process and has a reply
+  assertion. Separate read, log and write grants remain enforced on the
+  tested paths. Phase diagnostics print no request bodies or credentials.
+- Next. Keep the unexplained guard-phase exit open under #1667. Defer a
+  full audit because this delta only changes offline verification.
+
 ### 2026-12-19 private C1 source export (#1666)
 
 - `host` — `tests/fwlive-upstream-cut.test.sh` compares selected source
