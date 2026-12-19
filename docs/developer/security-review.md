@@ -1581,19 +1581,21 @@ The `native-host` PR job builds pinned host tools and runs this fixture
 through `native_status` in `scripts/lib/native-contracts.sh`. The general
 host runner also runs that lane when `FWLIVE_NATIVE_UCI` is set.
 
-- `host` — `tests/fwlive-wan-native-prerm.test.sh` runs the extracted package
-  hook, staged adapter and native worker with real libuci and the UCI CLI
-  under dash and BusyBox ash. The APK version-shaped removal path commits
-  mask 2 before a forced reload failure. The hook succeeds and logs the
-  failure. The trace shows a single native restore and zero shell UCI calls.
-  The v2 marker and reload intent survive until an explicitly invoked retry
-  reloads the committed mask. Both shells detected a test mutation that
-  replayed the failed native restore. The shell helper restores a bound v2
-  marker when either the adapter or worker is missing. Upgrade guards preserve
-  the active state. Staged edits, a committed operator mask and legacy markers
-  survive removal attempts, including when both marker versions coexist.
+`tests/fwlive-wan-native-prerm.test.sh` runs the extracted package
+hook, staged adapter and native worker with real libuci and the UCI CLI
+under dash and BusyBox ash. The APK version-shaped removal path commits
+mask 2 before a forced reload failure. The hook succeeds and logs the
+failure. The trace shows a single native restore and zero shell UCI calls.
+The v2 marker and reload intent survive until an explicitly invoked retry
+reloads the committed mask.
+The shell helper restores a bound v2
+marker when either the adapter or worker is missing. Upgrade guards preserve
+the active state. Staged edits, a committed operator mask and legacy markers
+survive removal attempts, including when both marker versions coexist.
+
 - `manual` — Reviewed the private fixture paths, the ambient delta check,
-  the fixed worker arguments and reload substitution. The delta is confined
+  the fixed worker arguments and reload substitution. Both shells detected
+  a test mutation that replayed a failed native restore. The delta is confined
   to host evidence and documentation, so the full audit remains deferred.
   Next, qualify package-manager transitions and actual firewall reloads on
   the proposed C1 pair. The tests exercise hook arguments and simulated
