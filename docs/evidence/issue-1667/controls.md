@@ -49,8 +49,9 @@ trial. The stable second round cannot satisfy the first-attempt requirement.
 
 ### Why the cause is uncertain
 
-Both clients signal readiness before the gate opens.
-Each checks it independently, sleeping 10 ms between checks.
+Each client creates a readiness file and polls for the gate file.
+The driver checks both readiness files before creating the gate file.
+Clients and driver sleep 10 ms between checks.
 The driver records batch time in 10 ms ticks without individual send times.
 
 The [sampler](../../../experiments/ucode-rpcd-poll/guest/reply-memory-sampler.c)
@@ -70,6 +71,7 @@ Do not substitute procfs samples for missing events.
 
 Plan three trials in one fresh short-512 boot per build.
 Keep the sampler, client gate and workload order. Disable retries.
+
 In a diagnostic copy of the driver, record each overlap miss instead
 of exiting on that miss. Continue only if all other checks pass,
 including reply validation, fixed windows and cleanup. Emit no acceptance verdict.
@@ -126,6 +128,7 @@ The 10 ms floor prevents small absolute changes from dominating short calls.
 Preflight the process trace and ubus subscription on a separate boot.
 Require both observers to be ready before rpcd starts on every measured boot.
 Time rpcd exec to the first `fwlive` registration event. Verify all six signatures.
+
 Seed the fixed log window. Issue one authorized 2,000-row Poll before any service restart.
 Time its worker fork to the guarded source's `/bin/ubus` exec.
 Compare five-boot medians separately for registration and dispatch.
@@ -136,8 +139,10 @@ Trace one loaded batch per boot. Check for survivors after a three-second drain.
 Count both Poll workers and every descendant once per PID lifetime.
 Record execs separately. Allow no increase in the median total or
 the highest simultaneous count. Require zero survivors and both slots free.
-The [dispatcher](../../developer/architecture.md) retains the owner PID and
-runs the three child stages sequentially.
+
+The [dispatcher and Poll owner](../../developer/architecture.md) run in
+the same worker process. The owner starts the source, filter and
+publication children in sequence.
 
 ### 3. Unrelated RPC latency
 
@@ -146,8 +151,10 @@ Use a separate LuCI base session for loopback HTTP
 This exercises rpcd without a Poll grant. Verify the firewall entry.
 Time the interval from first byte sent to final byte received.
 
-Per boot, pair 20 idle calls with 20 sent during verified overlap,
-one per loaded batch. Compare idle and loaded p95 separately.
+Run 20 loaded batches per boot. Pair each batch with one idle call.
+Send one additional call during verified Poll overlap in each batch.
+This gives 20 idle and 20 loaded calls per boot.
+Compare idle and loaded p95 separately.
 Use rank 95 of each 100 sorted durations to expose stalls hidden by a median.
 
 ### 4. Forwarding impact
@@ -162,7 +169,9 @@ Use separate groups for `--adaptive on` and `--adaptive off`.
 1. Run the [driver](../../../scripts/qemu-forwarding-slo-run.sh) once per boot with its mode and
    `--pairs 1 --bitrate 100M --streams 1 --duration 10 --ping-count 20`.
    Save each no-viewer and active LuCI viewer pair using a unique `--report-file`.
-   Omit `--enforce` because it would apply the median limits to one pair.
+   Omit `--enforce`. The driver still computes the median checks for
+   each single pair. Omitting the flag prevents a failed single-pair
+   check from setting a nonzero exit status.
 2. Require five distinct boot IDs per build, profile and mode.
    Check each pair for valid traffic, zero ping loss, observed Poll replies and completed drain.
    Flag mismatched viewer cadence or request sizes. Retain every raw report.
