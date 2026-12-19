@@ -31,7 +31,7 @@ with jq and the host ucode build with fs. This exercises the schema, unknown
 method, invalid input, simulated access checks, window and marker policy.
 
 Use Python with pexpect, mkfs.ext4 and QEMU as for
-`scripts/qemu-installed-native-smoke.py`. The x86 host needs KVM. Use the
+`scripts/qemu-installed-native-smoke.py`. The x86 host needs KVM. For C1, use the
 archived private #1665 renamed pair, its signed index and public verification
 key, the matching base index and resolver, and the pinned raw 25.12.5 image.
 The two manifests identify exact inputs. A rebuilt index has different bytes.
@@ -41,14 +41,22 @@ python3 smoke.py x86_64 "$X86_IMAGE" "$X86_BASE" "$FEED" "$NEW_RESULTS"
 python3 smoke.py aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$FEED" "$OTHER_RESULTS"
 ```
 
+To compare with the submitted build, use the same invocation with
+`--submitted`, the private #1662 feed and another new result directory.
+The runner checks the original guest driver and package inputs against
+the [x86](../../../docs/evidence/issue-1662/smoke-x86.sha256) or
+[ARM](../../../docs/evidence/issue-1662/smoke-arm.sha256) reference manifest
+before inserting the common transport probes. It leaves those packages
+unmodified apart from temporary instrumentation in the guest. Only C1
+receives the dispatcher overlay and missing-component tests.
+
 The runner reuses the networkless boot and optional test branch, which allows
 installation of the required library. The disposable guest verifies packages
 before overlaying reviewed source from the read-only fixture. The signature
 covers the archived packages only. The results manifest also records the
 overlay and guest driver. Status is verified by its reply, poll by its filter
-child and reply. The missing rules reader probe checks the executable exit
-directly. Keep serial output private.
+child and reply. The [transport matrix](../../../docs/developer/ucode-rpc-validation.md#c1-transport-checks)
+distinguishes direct, local bus and HTTP replies. Keep serial output private.
 
-This is functional evidence only. Registration failures, cancellation and
-slot lifetime under load, malformed-input parity at each transport, packaged
-export and the proposed #1667 budgets still need separate qualification.
+These are functional checks. Worker cancellation, slot lifetime under load,
+packaged export and the proposed #1667 budgets need separate qualification.

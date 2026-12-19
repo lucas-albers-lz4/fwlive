@@ -1531,6 +1531,26 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-19 C1 registration and input boundaries (#1662, #1663)
+
+- `host` — The policy requires two affirmative booleans for one session.
+  Missing, malformed and throwing access replies stop at the affected
+  grant. Invalid session shapes never connect. The host RPC security,
+  BusyBox ash self-test, WAN recovery and LuCI retry tests passed.
+- `lab` — [Transport checks](ucode-rpc-validation.md#c1-transport-checks)
+  ran on the signed submitted pair (x86 Q35 with software emulation) and
+  C1 overlay (ARM64) in disposable OpenWrt 25.12.5 boots. Both rejected
+  invalid sessions and oversized input. The guest checks the firewall
+  hash, staged changes and WAN markers before exercising real writes.
+  The C1 guard and ABI refusals survived rpcd restart. Peer failures,
+  repaired registration and the original six-method smoke passed.
+- `manual` — The temporary launcher maps to a constant unknown method
+  and preserves the rpcd parent. It is unmounted before further calls.
+  Requests stay in the private guest directory. No shipped ACL, launcher,
+  read fallback or WAN transaction change. Full pass deferred because
+  this test-only change raised no new class of finding. Final package
+  qualification and performance acceptance remain open.
+
 ### 2026-12-18 reference poll workload (#1662)
 
 - `lab` — [Submitted pair](../evidence/issue-1662/baseline.md) in isolated

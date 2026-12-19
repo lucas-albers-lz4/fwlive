@@ -3,6 +3,44 @@
 For the isolated executable prototype, see the [C1 test procedure](../../experiments/ucode-rpcd/c1/README.md).
 Its overlay exercises the mandatory library separately from the feed routes below.
 
+## C1 transport checks
+
+The [offline runner](../../experiments/ucode-rpcd/c1/smoke.py) tests the
+submitted #1662 pair and the C1 overlay in separate boots. Both register
+one object with four argument-free methods and an Array named `addresses`
+on Poll and Resolve. The companion consumes raw stdin. A local call without
+a session cannot authorize Poll. HTTP success below uses both read grants.
+
+| Probe | Companion | Local ubus | HTTP JSON-RPC |
+| --- | --- | --- | --- |
+| Unknown method | Exit 1 and `{"error":"Method not found"}` | CLI exit 253 | Error −32002 |
+| Missing, false or empty addresses | Sessionless Poll denied, Resolve returns empty names | Same, CLI exit 0 | Status 0, Poll defaults to 50, Resolve returns empty names |
+| Incomplete JSON | Poll `poll_auth_unavailable`, Resolve `invalid_input` | CLI exit 244 | Error −32700 |
+| Oversized request | Poll accepts 131,072 bytes, Resolve accepts 16,384. One more byte gives the respective malformed-input reply | Oversized array via the ucode binding gives the same errors | POST over 64 KiB fails at the client |
+| Missing either grant | Poll denies access | Local calls have no implicit System Log grant | App only gets `poll_access_denied`. Without the app grant the transport returns −32002 |
+
+A separate guest-only bind mount maps one known method to a fixed unknown
+call by exec. The launcher retains its rpcd parent and emits the same error
+body. The bus reports CLI exit 251. Only the direct companion test measures
+exit 1. The ordinary unknown-method checks run before this instrumentation.
+
+### C1 component failures
+
+With the object registered, removing the guard or `abi-1` makes the launcher
+refuse listing (125). Rules then fails with local exit 251 and HTTP result
+`[5]`. Restarting rpcd leaves the object absent (local exit 4 and HTTP
+error −32000). Restoring the component and restarting restores the schema
+and an nft reply. The 25.12 feed still selects its stock companion.
+
+Removing `peers-1` disables both peers. Removing just the Rules reader
+gives exit 124 with no output and the same RPC failure `[5]`, while PTR
+still answers. The LuCI Rules declaration uses `reject: true` so a failed
+RPC enters the retry path and retains the previous map. Missing the PTR
+reader or resolver module gives `resolve_unavailable` with empty names
+and leaves Rules available. A missing Poll fingerprint gives
+`poll_runtime_mismatch` only after authorization. Missing Poll workers give
+`poll_runtime_unavailable`. Neither condition enables shell reads in C1.
+
 ## Shipped routes
 
 For OpenWrt 25.12, `current/prepare.sh` installs `current/fwlive-entry` at
