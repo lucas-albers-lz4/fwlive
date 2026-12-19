@@ -136,7 +136,11 @@ interrupted() {
 	wait "$1" || code=$?
 	if [ -s "$work/$2.out" ]; then
 		ucode -S -e 'import {stdin} from "fs"; const r=json(stdin);
-			assert(r.error || (type(r.result[0]) == "int" && r.result[0] != 0));' < "$work/$2.out"
+			assert(type(r) == "object" && exists(r, "error") != exists(r, "result"));
+			if (exists(r, "error"))
+				assert(type(r.error) == "object" && type(r.error.code) == "int");
+			else
+				assert(type(r.result) == "array" && type(r.result[0]) == "int" && r.result[0] != 0);' < "$work/$2.out"
 	else
 		[ "$code" != 0 ]
 	fi
