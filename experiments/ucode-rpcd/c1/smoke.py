@@ -23,11 +23,14 @@ def insert(script, anchor, snippet):
     return "".join(lines)
 
 
-def guest(submitted=False, *, installed=False, services=False):
-    if services and (not installed or submitted):
+def guest(submitted=False, *, installed=False, rebuilt=False, services=False):
+    if sum((submitted, installed, rebuilt)) > 1:
+        raise ValueError("select only one package profile")
+    installed = installed or rebuilt
+    if services and not installed:
         raise ValueError("service checks require the installed C1 pair")
     script = insert(DRIVER.read_text(), 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
-    # Keep the archived driver byte-identical. Gate all three generated profiles
+    # Keep the archived driver byte-identical. Gate all generated profiles
     # on session alone, since some probes require fwlive to be absent.
     script = insert(script, "login() {", "session.inc")
     backoff = '\t\tsleep "$attempt"'
@@ -57,19 +60,24 @@ def guest(submitted=False, *, installed=False, services=False):
                             ('umount "$bin"', "lifetime.inc"),
                             ("neither=$(login neither)", "negative.inc")]:
         script = insert(script, anchor, snippet)
+    if rebuilt:
+        script = insert(script, "echo 'PASS installed C1 paths and modes'", "rebuilt.inc")
     return script
 
 
 def stage(args, work):
     fixture = work / "stage"
     fixture.mkdir()
-    version = "1-r6" if args.installed else "1-r5"
+    installed = args.installed or args.rebuilt
+    version = "1-r6" if installed else "1-r5"
     (fixture / "versions").write_text(f"0.1.67-r1\n{version}\n")
     pins = HERE / f"{args.arch}.sha256"
-    if args.submitted or args.installed:
+    if args.submitted or installed:
         arch = {"x86_64": "x86", "aarch64_generic": "arm"}[args.arch]
         evidence = SCRIPTS.parent / "docs/evidence"
-        if args.installed:
+        if args.rebuilt:
+            pins = evidence / "issue-1667" / f"rebuilt-{arch}.sha256"
+        elif args.installed:
             pins = evidence / "issue-1667" / f"pair-{arch}.sha256"
         else:
             pins = evidence / "issue-1662" / f"smoke-{arch}.sha256"
@@ -89,8 +97,9 @@ def stage(args, work):
             shutil.copyfile(source / target.name, target)
         if digest(target) != expected:
             raise ValueError(name)
-    (fixture / "guest.sh").write_text(guest(args.submitted, installed=args.installed, services=args.services))
-    if not (args.submitted or args.installed):
+    (fixture / "guest.sh").write_text(guest(
+        args.submitted, installed=args.installed, rebuilt=args.rebuilt, services=args.services))
+    if not (args.submitted or installed):
         for name in ["fwlive", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
             shutil.copyfile(HERE / name, fixture / name)
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
@@ -107,12 +116,13 @@ def main():
         parser.add_argument(name, type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--installed", action="store_true", help="use the #1667 C1 pair without the overlay")
+    mode.add_argument("--rebuilt", action="store_true", help="use the #1685 corrected C1 pair without an overlay")
     mode.add_argument("--submitted", action="store_true", help="use the #1662 pair without the overlay")
     parser.add_argument("--tcg", action="store_true", help="software emulation for x86 functional checks")
-    parser.add_argument("--services", action="store_true", help="test service recovery with --installed")
+    parser.add_argument("--services", action="store_true", help="test service recovery with --installed or --rebuilt")
     args = parser.parse_args()
-    if args.services and not args.installed:
-        parser.error("--services requires --installed")
+    if args.services and not (args.installed or args.rebuilt):
+        parser.error("--services requires --installed or --rebuilt")
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)

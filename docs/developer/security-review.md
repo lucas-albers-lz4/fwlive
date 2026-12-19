@@ -3658,3 +3658,18 @@ The shipped ACL, dispatch and publishing workflow are unchanged.
   inspection. The full audit remains deferred. Next, require a pinned
   tracing-enabled image and zero-loss proof on a known process tree before
   attempting event-based diagnosis.
+
+### 2026-12-19 Rebuilt C1 qualification (#1667)
+
+- Scope. Disposable test runners select the corrected private pair by hash.
+  The archived pair keeps its original refusal check. No shipped code,
+  permissions, methods or feed keys changed in this delta.
+- Checks. The ACL harness, rpcd security tests and shell checks passed.
+  Both architectures rejected swapped and modified inputs. Installed
+  guests verified the launcher before component removal and recovered
+  sessions and methods after repair without a source overlay.
+- Evidence. The [rebuilt results](../evidence/issue-1667/rebuilt.md)
+  contain timings and hashes. Raw traces, logs and key material stay
+  private. Keep qualification on hold for loaded latency and the two
+  earlier Poll exceptions. The full audit remains deferred for this
+  test-only change.
