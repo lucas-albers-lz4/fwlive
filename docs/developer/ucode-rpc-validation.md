@@ -1,5 +1,8 @@
 # Validating the native RPC paths
 
+For the isolated executable prototype, see the [C1 test procedure](../../experiments/ucode-rpcd/c1/README.md).
+Its overlay exercises the mandatory library separately from the feed routes below.
+
 ## Shipped routes
 
 For OpenWrt 25.12, `current/prepare.sh` installs `current/fwlive-entry` at

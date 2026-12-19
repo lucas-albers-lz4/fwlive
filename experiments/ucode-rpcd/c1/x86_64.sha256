@@ -1,0 +1,7 @@
+571980a617c4d2ac36fdba2771ceda897f26a8e862692fdd14a9992b167fdc00  base/packages.adb
+7f701dd61fccf6afbec831b93a851d766303c73964cc85f85cb10256c557876b  base/ucode-mod-resolv-2026.07.09~b885dd0f-r5.apk
+1857030c25b89a8fd5916702d726778d1dc6e92dbfb1b18e19a744a8395d36c7  feed/luci-app-fwlive-0.1.67-r1-noarch.apk
+a38430ee13f2cf1d3c484334b53f35ca66d54e34ec5cfa028ecb542ae06752ab  feed/luci-lib-fwlive-1-r5-x86_64.apk
+aa6431ce9dbcffd2e45903a4cbd23c353da9d6caeead1e1364d67edda1da8b68  feed/packages.adb
+80c8b42fc78d7f525339ad1b64ec2aee8f45dc501e6aa2f01721d5e9f9b803c5  fwlive-feed.rsa.pub
+9b151b016a2620a5ad51da084843c7ee6593364ff6517980b660f61852896faa  versions
