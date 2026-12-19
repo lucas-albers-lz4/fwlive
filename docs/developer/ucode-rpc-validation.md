@@ -16,13 +16,20 @@ a session cannot authorize Poll. HTTP success below uses both read grants.
 | Unknown method | Exit 1 and `{"error":"Method not found"}` | CLI exit 253 | Error −32002 |
 | Missing, false or empty addresses | Sessionless Poll denied, Resolve returns empty names | Same, CLI exit 0 | Status 0, Poll defaults to 50, Resolve returns empty names |
 | Incomplete JSON | Poll `poll_auth_unavailable`, Resolve `invalid_input` | CLI exit 244 | Error −32700 |
-| Oversized request | Poll accepts 131,072 bytes, Resolve accepts 16,384. One more byte gives the respective malformed-input reply | Oversized array via the ucode binding gives the same errors | POST over 64 KiB fails at the client |
+| Oversized request | Poll accepts 131,072 bytes, Resolve accepts 16,384. One more byte gives the respective malformed-input reply | Oversized array via the ucode binding gives the same errors | POST over 64 KiB fails before entry |
 | Missing either grant | Poll denies access | Local calls have no implicit System Log grant | App only gets `poll_access_denied`. Without the app grant the transport returns −32002 |
 
 A separate guest-only bind mount maps one known method to a fixed unknown
 call by exec. The launcher retains its rpcd parent and emits the same error
-body. The bus reports CLI exit 251. Only the direct companion test measures
-exit 1. The ordinary unknown-method checks run before this instrumentation.
+body. The shim briefly stops that parent so the guest can read the child's
+wait status from procfs before reaping. It checks normal exit 1, resumes
+rpcd and checks CLI exit 251. Ordinary unknown calls run before this probe.
+
+An oversized POST can yield a JSON parse error (−32700) or close the
+connection during upload. A temporary launcher records entry without
+arguments. It must see no call between two successful requests on the
+same session. A bodyless failure must also report a connection error
+well before the client timeout. No response body or session is printed.
 
 ### C1 component failures
 

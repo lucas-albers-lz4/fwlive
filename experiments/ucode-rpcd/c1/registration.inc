@@ -6,6 +6,13 @@ rpc_failure() {
 		assert(length(r.result) == 1 && r.result[0] === 5);' < "$work/reply"
 }
 
+ptr_ok() {
+	request "$reader" fwlive resolve '{"addresses":["127.0.0.1"]}'
+	ucode -S -e 'import {stdin} from "fs";
+		const r = json(stdin).result;
+		assert(r[0] === 0 && !r[1].error && match(r[1].names["127.0.0.1"], /^localhost([.]lan)?$/));' < "$work/reply"
+}
+
 # A failed Rules RPC must never masquerade as a successful empty map.
 for part in reader-rules peers-1 reader-resolve /usr/lib/ucode/resolv.so; do
 	case "$part" in
@@ -24,16 +31,15 @@ for part in reader-rules peers-1 reader-resolve /usr/lib/ucode/resolv.so; do
 			request "$reader" fwlive rules '{}'
 			[ "$(jsonfilter -i "$work/reply" -e '@.result[1].backend')" = nft ] ;;
 	esac
-	request "$reader" fwlive resolve '{}'
 	if [ "$part" = reader-rules ]; then
-		check_body http resolve < "$work/reply"
+		ptr_ok
 	else
+		request "$reader" fwlive resolve '{}'
 		check_body http resolve resolve_unavailable < "$work/reply"
 	fi
 	mv "$work/saved" "$path"
 done
-request "$reader" fwlive resolve '{}'
-check_body http resolve < "$work/reply"
+ptr_ok
 echo 'PASS independent peer failures and repaired PTR'
 
 # Sessions change on restart. Check absence only after a fresh login.

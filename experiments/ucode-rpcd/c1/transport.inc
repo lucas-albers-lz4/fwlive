@@ -86,13 +86,48 @@ done
 # rpcd filters unknown methods before exec. Redirect one known call in
 # this guest only. exec keeps rpcd as the parent of the real guard.
 cp -p "$entry" "$work/launcher"
-printf '#!/bin/sh\nexec %s/launcher call unknown >%s/guarded\n' "$work" "$work" > "$work/remap"
+# Pause just this guest's rpcd before exec so the parent cannot reap
+# the child before we sample its Linux wait status (stat field 52).
+daemon=$(pidof rpcd)
+[ "$(readlink "/proc/$daemon/exe")" = /sbin/rpcd ]
+{
+	printf '#!/bin/sh\nset -eu\nwork=%s\ndaemon=%s\n' "$work" "$daemon"
+	cat <<'REMAP'
+[ "$PPID" = "$daemon" ]
+echo "$$" > "$work/child"
+kill -STOP "$daemon"
+exec "$work/launcher" call unknown > "$work/guarded"
+REMAP
+} > "$work/remap"
 chmod 0700 "$work/remap"
 mount --bind "$work/remap" "$entry"
-local_status logging_status '{}' 251
+ubus -t 10 call fwlive logging_status '{}' > "$work/local" 2>/dev/null &
+client=$!
+status=0
+ucode -S -e 'import {readfile} from "fs";
+	const start = clock(true)[0];
+	while (clock(true)[0] - start < 5) {
+		const pid = trim(readfile(ARGV[0]) ?? "");
+		if (match(pid, /^[1-9][0-9]*$/)) {
+			const raw = readfile("/proc/" + pid + "/stat") ?? "";
+			const fields = split(substr(raw, rindex(raw, ") ") + 2), " ");
+			if (fields[0] == "Z" && fields[1] === ARGV[1]) {
+				assert(int(fields[49]) === 256);
+				exit(0);
+			}
+		}
+		sleep(10);
+	}
+	exit(1);' "$work/child" "$daemon" || status=$?
+kill -CONT "$daemon"
+[ "$status" = 0 ]
+rc=0
+wait "$client" || rc=$?
+[ "$rc" = 251 ]
+[ ! -s "$work/local" ]
 umount "$entry"
 cmp "$work/guarded" "$work/unknown"
-echo 'PASS unknown method through guard with rpcd parent'
+echo 'PASS guarded unknown body and exit 1 under rpcd'
 
 for sid in "$app_only" "$logs_only" "$neither" 00000000000000000000000000000000 bad; do
 	printf '{"ubus_rpc_session":"%s"}' "$sid" | "$companion" call poll > "$work/direct"
@@ -108,6 +143,10 @@ padded() {
 	awk -v n="$bytes" 'BEGIN { s=" "; while (length(s)<n) s=s s; printf "%s",substr(s,1,n) }' >> "$work/input"
 	[ "$(wc -c < "$work/input")" = "$1" ]
 }
+# Observe entry without logging arguments. Positive controls exercise the
+# same launcher and endpoint on both sides of each oversized request.
+printf '#!/bin/sh\nwork=%s\necho hit >> "$work/hits"\nexec "$work/launcher" "$@"\n' "$work" > "$work/trace-entry"
+chmod 0700 "$work/trace-entry"
 for method in poll resolve; do
 	case "$method" in
 		poll) padded 131072; overflow=poll_auth_unavailable ;;
@@ -128,18 +167,38 @@ for method in poll resolve; do
 		printf("%J", reply);' "$method" > "$work/local"
 	check_body local "$method" "$overflow" < "$work/local"
 
-	# Larger than the HTTP POST limit. Reject even if a partial error
-	# envelope reaches the client before the connection closes.
+	mount --bind "$work/trace-entry" "$entry"
+	: > "$work/hits"
+	request "$reader" fwlive "$method" '{}'
+	check_body http "$method" < "$work/reply"
+	[ "$(cat "$work/hits")" = hit ]
+	: > "$work/hits"
+	# uhttpd may close during the upload. Distinguish a prompt connection
+	# error from a timeout and check any response the client received.
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","%s",{"addresses":["%070000d"]}]}' \
 		"$reader" "$method" 1 > "$work/request"
 	[ "$(wc -c < "$work/request")" -gt 65536 ]
 	rc=0
-	uclient-fetch -T 15 -q -O "$work/big-$method" --header='Content-Type: application/json' \
-		--post-file="$work/request" http://127.0.0.1/ubus 2>/dev/null || rc=$?
-	[ "$rc" = 4 ]
-	if [ -s "$work/big-$method" ]; then
-		[ "$(jsonfilter -i "$work/big-$method" -e '@.error.code')" = -32700 ]
+	start=$(cut -d. -f1 /proc/uptime)
+	uclient-fetch -T 15 -O - --header='Content-Type: application/json' \
+		--post-file="$work/request" http://127.0.0.1/ubus > "$work/big" 2> "$work/upload" || rc=$?
+	[ "$(( $(cut -d. -f1 /proc/uptime) - start ))" -lt 5 ]
+	[ ! -s "$work/hits" ]
+	case "$rc" in 0|4) ;; *) echo "Unexpected upload status $rc" >&2; exit 1 ;; esac
+	if [ -s "$work/big" ]; then
+		ucode -S -e 'import {stdin} from "fs";
+			const r = json(stdin);
+			assert(r.error.code === -32700 && !exists(r, "result"));' < "$work/big"
+		echo "PASS $method oversized HTTP parse error"
+	else
+		[ "$rc" = 4 ]
+		grep -q 'Connection error: Connection failed' "$work/upload"
+		echo "PASS $method oversized HTTP connection closed during upload"
 	fi
+	request "$reader" fwlive "$method" '{}'
+	check_body http "$method" < "$work/reply"
+	[ "$(cat "$work/hits")" = hit ]
+	umount "$entry"
 done
 [ "$before" = "$(sha256sum /etc/config/firewall)" ]
 [ -z "$(uci changes firewall)" ]
