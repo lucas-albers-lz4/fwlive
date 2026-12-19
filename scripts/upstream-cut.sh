@@ -68,7 +68,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	fi
 	NATIVE_ROOT="$OUT"
 	OUT="$NATIVE_ROOT/applications/luci-app-fwlive"
-	NATIVE_RUNTIME="$NATIVE_ROOT/libs/fwlive-poll-runtime"
+	NATIVE_RUNTIME="$NATIVE_ROOT/libs/luci-lib-fwlive"
 	NATIVE_HEAD=$(git rev-parse HEAD)
 fi
 OUT="${OUT:-out/upstream/luci-app-fwlive}"
@@ -188,6 +188,17 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	fi
 	git archive "$NATIVE_HEAD:$RUNTIME" | tar -x -C "$NATIVE_RUNTIME"
 	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
+	# Change only the package identity. Both variants own the same private
+	# executables, so advertise their conflict and keep all guard paths intact.
+	sed -i -e 's/^PKG_NAME:=fwlive-poll-runtime$/PKG_NAME:=luci-lib-fwlive/' \
+		-e 's|^define Package/fwlive-poll-runtime|define Package/luci-lib-fwlive|' \
+		-e 's/BuildPackage,fwlive-poll-runtime/BuildPackage,luci-lib-fwlive/' \
+		-e '/^  CATEGORY:=LuCI$/a\  SUBMENU:=7. Libraries\n  CONFLICTS:=fwlive-poll-runtime' \
+		"$NATIVE_RUNTIME/Makefile"
+	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
+	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
+	[[ "$version" =~ ^[0-9]+([.][0-9]+)*$ && "$release" =~ ^[0-9]+$ ]] || exit 1
+	native_floor="luci-lib-fwlive (>=$version-r$release)"
 else
 	rm -rf "$OUT"
 fi
@@ -213,14 +224,10 @@ rm -f "$OUT/apk-recipe-profile"
 sed -i '/^-include \.\/legacy\/prepare\.mk$/d' "$OUT/Makefile"
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	# The build dependency alone lets apk keep an older installed guard.
-	local version release
-	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
-	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
-	[[ "$version" =~ ^[0-9]+([.][0-9]+)*$ && "$release" =~ ^[0-9]+$ ]] || return 1
 	# Reapply private modes at SDK build time, after the Git checkout.
 	# A SNAPSHOT build must run the same hook without a release check.
-	sed -i -e '/^LUCI_DEPENDS:=/s/$/ +fwlive-poll-runtime/' \
-		-e "/^LUCI_DEPENDS:=/a LUCI_EXTRA_DEPENDS:=fwlive-poll-runtime (>=$version-r$release)" \
+	sed -i -e '/^LUCI_DEPENDS:=/s/$/ +luci-lib-fwlive/' \
+		-e "/^LUCI_DEPENDS:=/a LUCI_EXTRA_DEPENDS:=$native_floor" \
 		-e 's|^-include ./current/prepare.mk$|include ./current/prepare.mk|' \
 		-e '/^# \(End feed\|Feed\) WAN restore route$/d' "$OUT/Makefile"
 	# shellcheck disable=SC2016 # Literal Make variables.
@@ -229,7 +236,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		-e '/^ifneq ($(FWLIVE_CURRENT_SERIES),)$/d' -e '${ /^endif$/d; }' "$OUT/current/prepare.mk"
 	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
 	printf '%s\n' '## Dependencies' '' \
-		'The app requires fwlive-poll-runtime for its compiled guards and readers.' \
+		'The app requires luci-lib-fwlive for its compiled guards and readers.' \
 		'The app owns the RPC entry point, ACL and WAN uninstall restore.' \
 		'Live polling requires both app and system-log read grants on the same session.' >>"$OUT/README.md"
 else
@@ -1154,7 +1161,25 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		exit 1
 	fi
 	grep -Fxq 'include ./current/prepare.mk' "$OUT/Makefile"
-	grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$OUT/Makefile"
+	grep -Fxq 'PKG_NAME:=luci-lib-fwlive' "$NATIVE_RUNTIME/Makefile"
+	grep -Fxq 'define Package/luci-lib-fwlive' "$NATIVE_RUNTIME/Makefile"
+	grep -Fxq 'define Package/luci-lib-fwlive/install' "$NATIVE_RUNTIME/Makefile"
+	# shellcheck disable=SC2016 # Literal Make expression.
+	grep -Fxq '$(eval $(call BuildPackage,luci-lib-fwlive))' "$NATIVE_RUNTIME/Makefile"
+	grep -Fxq '  CONFLICTS:=fwlive-poll-runtime' "$NATIVE_RUNTIME/Makefile"
+	if grep -Eq '(^|[^/])fwlive-poll-runtime' "$OUT/Makefile" "$OUT/README.md"; then
+		echo 'ERROR: stale native package dependency or documentation' >&2
+		exit 1
+	fi
+	awk -v floor_dep="$native_floor" '
+		/^LUCI_DEPENDS:=/ {
+			depends++
+			sub(/^LUCI_DEPENDS:=/, "")
+			for (i = 1; i <= NF; i++) if ($i == "+luci-lib-fwlive") selected++
+		}
+		/^LUCI_EXTRA_DEPENDS:=/ { extra++; if ($0 == "LUCI_EXTRA_DEPENDS:=" floor_dep) valid++ }
+		END { exit !(depends == 1 && selected == 1 && extra == 1 && valid == 1) }
+	' "$OUT/Makefile" || { echo 'ERROR: invalid LuCI library dependency' >&2; exit 1; }
 	grep -q 'native_wan_restore' "$OUT/Makefile"
 	echo "== 5/5 local build fixture only, do not deploy or publish: $NATIVE_ROOT =="
 	exit 0

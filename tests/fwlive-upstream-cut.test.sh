@@ -918,6 +918,8 @@ leftover=$(find "$LOCALE_OUT/po" -mindepth 1 -maxdepth 1 ! -name templates)
 # splitting the full project history again or mutating canonical refs.
 runtime=openwrt-feed/fwlive-poll-runtime
 cp -a "$ROOT/$runtime" "$LOCALE_REPO/openwrt-feed/"
+# Use a different floor from the public recipe to catch a hard-coded revision.
+sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=42/' "$LOCALE_REPO/$runtime/Makefile"
 git -C "$LOCALE_REPO" add "$runtime"
 git -C "$LOCALE_REPO" commit -q -m 'native runtime fixture'
 native="$CUT_WORK/native"
@@ -963,11 +965,19 @@ node "$harness/tests/fwlive-view-clear-entries.test.js" --logd-cut
 FWLIVE_LOGGING_VIA_RUNNER=1 node "$harness/tests/fwlive-rpcd-security.test.js" --logd-cut
 cmp "$app/po/templates/luci-app-fwlive.pot" "$LOCALE_OUT/po/templates/luci-app-fwlive.pot"
 ok "both exports use logd only and retain poll authorization, Pause and Clear"
-lib="$native/libs/fwlive-poll-runtime"
+lib="$native/libs/luci-lib-fwlive"
+[[ ! -e "$native/libs/fwlive-poll-runtime" ]]
+grep -Fxq 'PKG_NAME:=fwlive-poll-runtime' "$ROOT/$runtime/Makefile"
+grep -Fxq 'PKG_NAME:=luci-lib-fwlive' "$lib/Makefile"
+grep -Fxq '  SUBMENU:=7. Libraries' "$lib/Makefile"
+grep -Fxq '  CONFLICTS:=fwlive-poll-runtime' "$lib/Makefile"
+grep -Fq 'requires luci-lib-fwlive' "$app/README.md"
+! grep -Eq '(^|[^/])fwlive-poll-runtime' "$app/Makefile" "$app/README.md" || die "stale public dependency"
+! grep -Eq 'PKGARCH.*all' "$lib/Makefile" || die "compiled library must be target-specific"
 [[ -f "$native/LOCAL-ONLY" && ! -e "$app/legacy" && ! -e "$app/apk-recipe-profile" ]]
 [[ $(find "$app/po" -type f -printf '%P\n') == templates/luci-app-fwlive.pot ]]
 grep -Fxq 'LUCI_PKGARCH:=all' "$app/Makefile"
-grep -q '^LUCI_DEPENDS:=.* +fwlive-poll-runtime$' "$app/Makefile"
+[[ $(sed -n 's/^LUCI_DEPENDS:=//p' "$app/Makefile" | tr ' ' '\n' | grep -Fxc '+luci-lib-fwlive') == 1 ]]
 grep -q 'native_wan_restore' "$app/Makefile"
 grep -q '+ucode-mod-resolv' "$lib/Makefile"
 grep -Fxq "PKG_LICENSE:=Apache-2.0" "$lib/Makefile"
@@ -979,9 +989,37 @@ done
 cmp "$app/current/poll-native-1" "$lib/files/poll-native-1"
 cmp "$lib/files/poll-native-1" "$ROOT/$runtime/files/poll-native-1"
 diff <(tail -n +3 "$lib/files/classify-spec.uc") <(tail -n +3 "$ROOT/$runtime/files/classify-spec.uc")
-version=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/$runtime/Makefile")
-release=$(sed -n 's/^PKG_RELEASE:=//p' "$ROOT/$runtime/Makefile")
-grep -Fxq "LUCI_EXTRA_DEPENDS:=fwlive-poll-runtime (>=$version-r$release)" "$app/Makefile"
+version=$(sed -n 's/^PKG_VERSION:=//p' "$lib/Makefile")
+release=$(sed -n 's/^PKG_RELEASE:=//p' "$lib/Makefile")
+[[ "$release" == 42 ]]
+[[ $(grep '^LUCI_EXTRA_DEPENDS:=' "$app/Makefile") == "LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=$version-r$release)" ]]
+
+# Invoke the exported install recipe using placeholder compiler outputs.
+# This checks the registered package and private paths independently of SDK builds.
+mkdir "$CUT_WORK/build"
+touch "$CUT_WORK/rules.mk" "$CUT_WORK/build/"{guard,reader-rules,reader-resolve}
+cat >"$CUT_WORK/package.mk" <<'MAKE'
+INSTALL_BIN := install -m 0755
+INSTALL_DIR := install -d
+INSTALL_DATA := install -m 0644
+define BuildPackage
+check:
+	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
+	$$(call Package/$(1)/install,$$(DESTDIR))
+endef
+MAKE
+make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
+	PKG_BUILD_DIR="$CUT_WORK/build" DESTDIR="$CUT_WORK/installed" check
+private="$CUT_WORK/installed/usr/libexec/fwlive-poll-runtime"
+[[ $(stat -c %a "$private") == 700 && $(stat -c %a "$private/guard") == 700 ]]
+for reader in reader-rules reader-resolve rules.uc resolve-peer; do
+	[[ -x "$private/$reader" ]] || die "library missing executable $reader"
+done
+for marker in abi-1 peers-1 poll-native-1; do
+	[[ $(stat -c %a "$private/$marker") == 600 ]]
+done
+cmp "$private/poll-native-1" "$app/current/poll-native-1"
+ok "LuCI library selection, version floor, install recipe and private guard paths"
 
 # Exercise the post-prepare hook under a SNAPSHOT version. Git does not
 # preserve private modes, so these must be set during SDK preparation.
@@ -1003,6 +1041,14 @@ grep -q 'native_wan_toggle enable' "$exec_dir/fwlive-poll/fwlive.sh"
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture overwrote an existing directory"
 fi
+# Feed drift must fail the export instead of silently shipping both names.
+sed -i '/^LUCI_DEPENDS:=/s/$/ +fwlive-poll-runtime/' "$LOCALE_REPO/$PKG/Makefile"
+git -C "$LOCALE_REPO" commit -qam 'stale public dependency probe'
+if "$cut" --local-native "$CUT_WORK/stale" >"$CUT_WORK/stale.log" 2>&1; then
+	die "native fixture accepted the public runtime dependency"
+fi
+grep -q 'stale native package' "$CUT_WORK/stale.log"
+git -C "$LOCALE_REPO" restore --source=HEAD^ -- "$PKG/Makefile"
 printf '\n// scripts/gen-all.sh\n' >>"$LOCALE_REPO/$runtime/src/guard.c"
 git -C "$LOCALE_REPO" commit -qam 'runtime scanner probe'
 if "$cut" --local-native "$CUT_WORK/leak" >"$CUT_WORK/leak.log" 2>&1; then

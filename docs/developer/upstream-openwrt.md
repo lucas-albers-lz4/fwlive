@@ -126,31 +126,44 @@ work=$(mktemp -d)
 ./scripts/upstream-cut.sh --local-native "$work/pair"
 ```
 
-The fixture records the source commit in `LOCAL-ONLY`. Copy `applications/luci-app-fwlive`
-into a separate LuCI feed. Copy `libs/fwlive-poll-runtime` into the same feed.
+The fixture records the source commit in `LOCAL-ONLY`. Copy both directories
+into the same isolated LuCI feed.
 
-The noarch app needs the runtime package. `LUCI_DEPENDS` specifies this
-dependency. `LUCI_EXTRA_DEPENDS` specifies the minimum runtime version.
-The cut script reads the version from the runtime recipe. The
-[LuCI NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15)
-uses the same version mechanism.
+| Directory | Package | Architecture |
+|---|---|---|
+| `applications/luci-app-fwlive` | `luci-app-fwlive` | `noarch` |
+| `libs/luci-lib-fwlive` | `luci-lib-fwlive` | Target CPU, for example `x86_64` or `aarch64_generic` |
 
-The runtime contains the compiled guards and readers. It needs
-`ucode-mod-resolv` for PTR. The package solver installs the runtime and
-resolver module when the user requests the app. The preparation step sets
-private file modes after checkout. It also operates on SNAPSHOT builds.
+The exporter copies the public `openwrt-feed/fwlive-poll-runtime` source.
+The private library uses section `luci` and menu **LuCI → 7. Libraries**.
+It retains the explicit `package.mk` recipe, target compiler and install modes.
+The alternative [LuCI library build](https://github.com/openwrt/luci/blob/2420aa5d4469984edd7ffa942c58e01c1b4eabe4/luci.mk)
+requires a `src/Makefile` for target compilation, stages the install through
+`PKG_INSTALL_DIR` and adds a default post-install hook to reload rpcd.
+The app already owns RPC registration and the library needs only the private
+guard, readers and modules under `/usr/libexec/fwlive-poll-runtime/`.
+
+The app selects `+luci-lib-fwlive` once in `LUCI_DEPENDS`. The exporter reads
+`PKG_VERSION` and `PKG_RELEASE` from the exported library recipe to generate
+the minimum version, for example `LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r5)`.
+The [LuCI NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15)
+uses the same version mechanism. The library needs `ucode-mod-resolv` for PTR.
+Requesting the app should install the compatible library and resolver module.
+The preparation step sets private file modes after checkout, including SNAPSHOT builds.
 
 The app contains one executable RPC entry point, the ACL, and the WAN
 removal hook. The cut script does a check of the classifier fingerprint
 before it changes the generator comment. Both packages contain the
-fingerprint. A runtime from the same feed revision can recognize the app.
+fingerprint.
 
 To do the package check:
 
-1. Select the app in an isolated SDK.
+1. Repeat the check in isolated x86/64 and ARM64 SDKs. Select the app alone.
 2. Make sure that the SDK selects the runtime.
 3. Build both packages.
-4. Examine the APKs before you repack the feed.
+4. Inspect the original APK metadata for the two architectures, dependency
+   floor, resolver and package conflict. Check the guard and its directory
+   have mode `0700`, the readers are executable and the markers have mode `0600`.
 5. Index the two original packages and the resolver module in a local feed.
 6. Request only the app in a disposable copy of the target package database.
 7. Remove the runtime from the index.
@@ -163,7 +176,28 @@ To do the package check:
 A newer runtime can have a different classifier fingerprint. Do a separate
 check of different marker values and the compatibility path.
 
-The x86/64 test on 2026-12-14 used OpenWrt 25.12.5, the pinned LuCI Makefile,
+### Switching package sources
+
+Use a clean disposable root for each package source. The public feed keeps
+the optional `fwlive-poll-runtime` name. Both runtime packages own the same
+private files, so the exported library declares `CONFLICTS:=fwlive-poll-runtime`.
+In-place cross-feed upgrades and downgrades are unsupported. The two apps
+can also have identical package names and versions. Keep the indexes separate.
+
+For migration tests, take a snapshot and simulate each direction. Check
+whether the solver rejects the conflict or proposes removals. Stop before
+applying any unintended removals or file replacements. Never force an overwrite.
+For a clean switch, remove the app first so its WAN restore hook can use the
+installed runtime. Verify the restore result and retain any recovery marker.
+Remove the old companion if still installed, check for stale helpers, then
+select the destination repository and install the app. Verify one owner for
+each private executable, one `fwlive` RPC registration, all six methods and
+unchanged unrelated packages. Repeat in reverse before claiming migration support.
+
+### Previous package evidence
+
+The x86/64 test on 2026-12-14 used the earlier `fwlive-poll-runtime` name.
+It used OpenWrt 25.12.5, the pinned LuCI Makefile,
 and apk-tools 3.0.5. The test used disposable package roots with scripts
 disabled. Without a minimum version, the solver kept runtime `1-r4`.
 With `>=1-r5`, it upgraded the runtime before it installed the app. It also
