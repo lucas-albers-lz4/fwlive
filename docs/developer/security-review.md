@@ -3576,3 +3576,17 @@ The shipped ACL, dispatch and publishing workflow are unchanged.
   reboot. Interrupted transactions, in-place replacement and forwarding are
   separate qualification work. The full audit remains deferred for this
   test and documentation delta.
+
+### 2026-12-19 stock guest process trace preflight (#1667)
+
+- `lab` — The [pinned short-512 probe](../evidence/issue-1667/controls.md#process-trace-preflight)
+  completed on a networkless Q35 overlay with a read-only fixture. The stock
+  kernel refused a read-only tracefs mount, and the debugfs tracing paths
+  lacked the three scheduler events and per-CPU trace stats. The observer
+  prerequisite remains blocked. The probe ends at interface availability.
+- `manual` — Reviewed the stock-image pin, guest guards, fixed probes, private
+  temporary mount and cleanup. Extracting the exact stock kernel offline
+  found no embedded kernel config. The delta is limited to disposable guest
+  inspection. The full audit remains deferred. Next, require a pinned
+  tracing-enabled image and zero-loss proof on a known process tree before
+  attempting event-based diagnosis.

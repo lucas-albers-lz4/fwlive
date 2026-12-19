@@ -65,9 +65,10 @@ Both a missed observation and sequential workers fit the data.
 
 ## Proposed diagnosis only
 
-First verify that the pinned guest exposes kernel process events and loss counters.
-If a test process tree cannot be reconstructed without gaps, stop.
-Do not substitute procfs samples for missing events.
+The [process trace preflight](#process-trace-preflight) is blocked on the
+pinned stock guest. Resume diagnosis only after the observer can reconstruct
+a known test process tree without gaps and report trace loss. Require kernel
+events and their loss counters throughout this diagnosis.
 
 Plan three trials in one fresh short-512 boot per build.
 Keep the sampler, client gate and workload order. Disable retries.
@@ -91,6 +92,96 @@ Record every attempt with one guest monotonic clock across CPUs.
 
 The trace can explain only a reproduced miss. Keep diagnostic observations
 out of the acceptance CSVs.
+
+### Process trace preflight
+
+**Blocked on the pinned stock image.** The 2026-12-19 preflight booted
+OpenWrt 25.12.5 `r33051-f5dae5ece4`, Linux 6.12.94, using the reference
+Q35 KVM short-512 profile with two vCPUs and no NIC. It exposed these interfaces.
+
+| Check | Observation |
+|---|---|
+| `tracefs` | Absent from `/proc/filesystems`. The read-only mount returned `No such device`. |
+| `debugfs` | Registered and mounted read-only. The tracing tree exposed none of the `sched_process_fork`, `sched_process_exec` or `sched_process_exit` event IDs and neither CPU's trace buffer stats. |
+| Other indicators | `/proc/config.gz`, `perf` and `trace-cmd` were absent. `/proc/sys/kernel/perf_event_paranoid` was readable. |
+
+The guest ran the stock package set. The probe recorded only interface
+availability. Startup and process-count controls that require the trace
+stay blocked, and the qualification hold stays in force.
+
+**Replay.** Use the [pinned raw ext4 image](../issue-1662/baseline.md#input-identities),
+QEMU/KVM, `qemu-img`, `mkfs.ext4`, Python 3.11 or newer and `pexpect`. From the
+repository root, pass the image and a new private results directory. The
+[guest script](../../../experiments/ucode-rpcd/c1/trace-preflight.sh) is the
+only file staged alongside its checksum.
+
+```sh
+python3 - "$IMAGE" "$NEW_RESULTS" <<'PY'
+from pathlib import Path
+import runpy, shutil, subprocess, sys, tempfile
+
+image, results = map(Path, sys.argv[1:])
+runner_path = Path("scripts/qemu-installed-native-smoke.py")
+runner = runpy.run_path(runner_path)
+digest = runner["digest"]
+boot = runner["boot"]
+results.mkdir(mode=0o700)
+with tempfile.TemporaryDirectory(prefix="fwlive-trace-preflight-") as tmp:
+    work = Path(tmp)
+    shutil.copyfile(image, work / "base.img")
+    image_hash = digest(work / "base.img")
+    if image_hash != runner["IMAGES"]["x86_64"]:
+        raise SystemExit("unexpected stock image")
+    stage = work / "stage"
+    stage.mkdir()
+    shutil.copyfile("experiments/ucode-rpcd/c1/trace-preflight.sh", stage / "poll.sh")
+    manifest = f"{digest(stage / 'poll.sh')}  poll.sh\n"
+    (stage / "SHA256SUMS").write_text(manifest)
+    (results / "SHA256SUMS").write_text(manifest)
+    (results / "inputs.txt").write_text(f"image {image_hash}\nrunner {digest(runner_path)}\n")
+    subprocess.run(["mkfs.ext4", "-q", "-d", "stage", "fixture.ext4", "16M"], cwd=work, check=True)
+    boot("x86_64", "short-512", work, results)
+PY
+```
+
+The runner's success line records that the inspection completed and the guest
+powered down. The serial log and boot command are retained in the results.
+
+**Offline check.** The image's partition table places the boot filesystem at
+sector 512 for 32,768 sectors of 512 bytes. Copy that partition from the pinned
+image and extract the stock kernel with read-only `debugfs`. Use
+`scripts/extract-vmlinux` from a Linux source tree as `EXTRACT_VMLINUX`.
+
+```sh
+(
+    set -eu
+    printf 'c1b1fd769b8c73562b5a12f14bde1593189035c72ace1a8d949eb155a59c2416  %s\n' "$IMAGE" | sha256sum -c -
+    work=$(mktemp -d /tmp/fwlive-stock-kernel.XXXXXX)
+    trap 'rm -rf "$work"' EXIT
+    dd if="$IMAGE" of="$work/boot.ext4" bs=512 skip=512 count=32768 status=none
+    debugfs -R "dump /boot/vmlinuz $work/vmlinuz" "$work/boot.ext4"
+    sh "$EXTRACT_VMLINUX" "$work/vmlinuz" > "$work/vmlinux"
+    file "$work/vmlinux"
+    sha256sum "$work/vmlinuz" "$work/vmlinux"
+    grep -acE 'IKCFG_(ST|ED)' "$work/vmlinux" || [ "$?" -eq 1 ]
+)
+```
+
+The decompressed x86-64 ELF contained neither embedded config marker, so
+the exact kernel `.config` could not be recovered from the image.
+
+```text
+e440f082d59550072b1421f10d1a83449c6a4cf356eea5bfa9ac1306978d649b  vmlinuz
+ea488a2627888b01669a26f8eae2d520d893fe3fa6200d8f0518e4e578d9d3a8  vmlinux
+f2d95d6d576edc3bfc2f6f405cbab04efae33d0bf147df17a67e8d2b67a68511  short-512.log
+```
+
+**Prerequisite.** Supply a separately pinned, tracing-enabled guest kernel
+that exposes all three scheduler events and loss counters for both CPUs.
+On a separate diagnostic boot, reconstruct a known fork, exec and exit sequence
+and verify the loss counters before collecting any Poll process data. A changed
+image used for acceptance requires a matched submitted baseline and renewed
+maintainer approval.
 
 ## Four proposals for maintainer decision
 
