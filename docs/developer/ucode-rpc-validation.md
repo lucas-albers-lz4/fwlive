@@ -130,9 +130,17 @@ restore helper. The native host suite also runs
 hook and native restore worker with real UCI in private directories and a
 reload stub. It checks the two upgrade guards, recovery when the worker or
 adapter is missing, refusal with operator changes or unbound markers,
-and a failed reload followed by an explicit retry. Installed qualification
-in #1664 and #1667 still covers package-manager dispatch, actual firewall
-reloads, and cross-version transitions on the proposed pair.
+and a failed reload followed by an explicit retry.
+
+The [installed C1 transition test](../evidence/issue-1664/wan-transitions.md)
+uses two private APK pairs with different versions and the same recovery
+code. It checks actual hook dispatch on upgrade, same-version reinstall,
+downgrade and removal, including removal with a staged edit or a committed
+operator mask. It compares UCI state to the live nftables rule before and
+after a failed restore reload and an explicit retry. This complements the
+host traces that distinguish shell fallback from replay. Keep both shell
+recovery routes for incomplete installations. The package tests use
+working adapters and workers.
 
 ### C1 worker lifetime
 
