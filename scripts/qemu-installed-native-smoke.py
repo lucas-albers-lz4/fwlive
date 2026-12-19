@@ -82,13 +82,14 @@ def next_resolver(base):
     return resolver.name
 
 
-def boot(arch, mode, work, results):
+def boot(arch, mode, work, results, *, tcg=False):
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
                     "-b", "base.img", "guest.qcow2"], cwd=work, check=True)
     ram, cpus = CELLS.get(mode, ("128", "1"))
     script = "poll.sh" if mode in CELLS else "guest.sh"
     if arch == "x86_64":
-        command = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", ram,
+        machine, cpu = ("q35,accel=tcg", "max") if tcg else ("q35,accel=kvm", "host")
+        command = ["qemu-system-x86_64", "-machine", machine, "-cpu", cpu, "-m", ram,
                    "-drive", "file=guest.qcow2,if=virtio,format=qcow2",
                    "-drive", "file=fixture.ext4,if=virtio,format=raw,readonly=on"]
     else:
