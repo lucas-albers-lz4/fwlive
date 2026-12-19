@@ -163,7 +163,8 @@ The separate app-only export still specializes its shell reader.
 The app owns the ACL, WAN removal hook and only RPC entry point.
 `root/usr/libexec/rpcd/fwlive` starts the library guard. Its fixed
 companion path is `/usr/libexec/fwlive-poll/fwlive.sh`. Despite the
-historical suffix, this is the complete executable `dispatcher.uc`.
+historical suffix, this is a ucode entry point. It loads `dispatcher.uc`
+in the guarded process and returns an empty discovery object on load failure.
 The app also installs the policy, admission, window, fingerprint,
 WAN adapter and transaction helpers. The stock companion and shell
 readers are absent. No SDK step parses or assembles RPC code.
@@ -176,7 +177,8 @@ APK. Check the installed modes separately.
 | C1 source | Package | Installed path | Mode |
 |---|---|---|---|
 | `fwlive` | App | `/usr/libexec/rpcd/fwlive` | `0700` |
-| `dispatcher.uc` | App | `/usr/libexec/fwlive-poll/fwlive.sh` | `0700` |
+| `entry.uc` | App | `/usr/libexec/fwlive-poll/fwlive.sh` | `0700` |
+| `dispatcher.uc` | App | `/usr/libexec/fwlive-poll/dispatcher.uc` | `0600` |
 | `admission.uc` | App | `/usr/libexec/fwlive-poll/admission.uc` | `0600` |
 | `policy.uc` | App | `/usr/libexec/fwlive-poll/policy.uc` | `0600` |
 | `wan.sh` | App | `/usr/libexec/fwlive-poll/wan.sh` | `0700` |

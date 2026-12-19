@@ -9,7 +9,9 @@ selection into one ucode process. The private LuCI cut packages the same
 files used in the disposable guest overlay.
 
 In C1, rpcd starts the launcher, which execs the guard. The guard verifies
-the rpcd parent and execs the dispatcher in the same PID. A Poll owner
+the rpcd parent and execs a ucode entry point. It loads the dispatcher in
+the same PID. The loader handles the discovery error path so a broken
+import cannot leave rpcd waiting for a method signature. A Poll owner
 runs inside it and starts guarded source, filter and publication children
 in sequence. Rules and PTR each start a bounded reader whose worker is
 PID 1 in a private PID namespace. Poll has two slots. Both peers share

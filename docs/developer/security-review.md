@@ -1531,6 +1531,32 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### C1 discovery failures during dispatcher loading (#1690)
+
+- Source. The launcher checks the fixed interpreter and companion for
+  discovery. The guard still verifies rpcd as the direct parent. Its
+  ucode entry loads one adjacent dispatcher. Only discovery executes
+  inside the handler. It emits an empty object on load or initialization
+  error. Calls execute once outside the handler with the same PID, stdin
+  and arguments. There is no alternate worker or ACL change.
+- Host. The entry returned exit 125 and exactly `{}\n` on discovery
+  with missing files, a throwing module initializer, an empty file or
+  an invalid schema return value. The entry prints the single signature
+  only after verifying a nonempty object. Missing files
+  yielded no call output. Repair restored all six signatures. The export
+  test compares the two files to their sources and checks their modes.
+- Lab. A disposable x86_64 overlay tested missing companion, absent
+  dispatcher and malformed policy import separately. A further probe
+  installed an empty dispatcher before restart. Each gave a cached
+  Rules failure, a fresh login without fwlive after restart and working
+  nft Rules after repair. The first harness stopped before injection
+  checks completed because it used a helper before definition. The host
+  assembly test now checks probe order.
+- Limits. The entry cannot answer for arbitrary damage to itself, the
+  interpreter or guard, or a concurrent replacement during exec.
+  Check the signed package pair separately and defer the full audit to
+  the release gate.
+
 ### 2026-12-19 C1 registration and input boundaries (#1662, #1663)
 
 The `native-host` PR job builds pinned ucode and runs
@@ -1960,6 +1986,7 @@ change. This scoped smoke review is not a full security audit.
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
 | Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |
+| C1 discovery loader (#1690) | 2026-12-19 | Scoped source, host and lab | [Loader failure and repair](#c1-discovery-failures-during-dispatcher-loading-1690) on the C1 overlay. |
 | Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
