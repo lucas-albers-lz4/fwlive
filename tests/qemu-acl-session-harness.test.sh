@@ -195,6 +195,7 @@ echo "C1 refusal keeps discovery complete and calls silent"
 # Assemble each C1 script without starting a guest or importing pexpect.
 python3 - "$ROOT" "$work" <<'PY'
 from pathlib import Path
+import csv
 import runpy
 import sys
 from types import ModuleType
@@ -202,10 +203,43 @@ from types import ModuleType
 root, work = map(Path, sys.argv[1:])
 sys.modules["pexpect"] = ModuleType("pexpect")
 c1 = root / "experiments/ucode-rpcd/c1"
+# Reproduce the stopped comparison. A complete prefix can report results
+# but must never satisfy the full qualification gate.
+controls = runpy.run_path(str(c1 / "compare-controls.py"))
+records = root / "docs/evidence/issue-1667/rebuilt-controls.csv"
+with records.open() as source:
+    rows = list(csv.DictReader(source))
+assert controls["validate"](rows) == ("short-128", "short-512")
+assert controls["main"](records) == 1
+assert controls["metrics"]([r for r in rows if r["profile"] == "short-512"
+                            and r["build"] == "c1"])[-1] == 20.452962
+for invalid in (rows[:-1], rows[::-1], [dict(rows[0], boot=rows[1]["boot"]), *rows[1:]],
+                [dict(rows[0], loaded_1_ms="nan"), *rows[1:]]):
+    try:
+        controls["validate"](invalid)
+    except ValueError:
+        continue
+    raise AssertionError("accepted invalid control records")
+
 guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
 installed = guest(installed=True)
+rebuilt = guest(rebuilt=True)
+rebuilt_probe = (c1 / "rebuilt.inc").read_text()
+assert rebuilt.count(rebuilt_probe) == 1 and rebuilt.replace(rebuilt_probe, "") == installed
+assert rebuilt.index(rebuilt_probe) < rebuilt.index("CHECK $part direct refusal")
+assert "cp fwlive /usr/libexec/rpcd/fwlive" not in rebuilt
+for other in ("submitted", "installed"):
+    try:
+        guest(rebuilt=True, **{other: True})
+    except ValueError:
+        continue
+    raise AssertionError("accepted mixed rebuilt profile")
+
 services = guest(installed=True, services=True)
 probe = (c1 / "services.inc").read_text()
+assert guest(rebuilt=True, services=True).replace(rebuilt_probe, "") == services
+(work / "rebuilt").write_text(rebuilt)
+(work / "rebuilt-services").write_text(guest(rebuilt=True, services=True))
 assert services.count(probe) == 1 and services.replace(probe, "") == installed
 assert services.index("PASS missing $part") < services.index(probe) < services.index("pkg del luci-app-fwlive")
 for submitted in (True, False):
@@ -221,7 +255,7 @@ for name, script in [("submitted", guest(True)), ("overlay", guest()), ("install
     assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
     (work / name).write_text(script)
 PY
-for mode in submitted overlay installed services; do
+for mode in submitted overlay installed services rebuilt rebuilt-services; do
 	sh -n "$work/$mode"
 	shellcheck -s sh --severity=warning "$work/$mode"
 done
@@ -231,6 +265,13 @@ for arch in arm x86; do
 	manifest="$evidence/pair-$arch.sha256"
 	[[ $(wc -l < "$manifest") == 7 ]]
 	grep -Fxq "$(printf '0.1.67-r1\n1-r6\n' | sha256sum | cut -d ' ' -f1)  versions" "$manifest"
+done
+for arch in arm x86; do
+	manifest="$evidence/rebuilt-$arch.sha256"
+	[[ $(wc -l < "$manifest") == 7 ]]
+	head -n 2 "$evidence/pair-$arch.sha256" | cmp - <(head -n 2 "$manifest")
+	tail -n 1 "$evidence/pair-$arch.sha256" | cmp - <(tail -n 1 "$manifest")
+	! cmp -s "$manifest" "$evidence/pair-$arch.sha256" || exit 1
 done
 echo "C1 guest assembly and installed pair pins passed"
 

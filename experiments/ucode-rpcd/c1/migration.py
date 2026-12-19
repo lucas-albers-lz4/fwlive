@@ -42,8 +42,12 @@ def stage(args, work):
     fixture.mkdir()
     # Both private pairs use the same base archive. Load the installed packages only.
     sources = {fixture: args.private, fixture / "base": args.base, fixture / "feed": args.private / "25.12/all"}
-    runtime = "1-r6" if args.c1 else "1-r5"
-    for line in (HERE / f"{args.arch}.sha256").read_text().splitlines():
+    runtime = "1-r6" if args.c1 or args.rebuilt else "1-r5"
+    pins = HERE / f"{args.arch}.sha256"
+    if args.rebuilt:
+        arch = {"x86_64": "x86", "aarch64_generic": "arm"}[args.arch]
+        pins = HERE.parents[2] / "docs/evidence/issue-1667" / f"rebuilt-{arch}.sha256"
+    for line in pins.read_text().splitlines():
         expected, name = line.split()
         if args.c1 and not name.startswith("base/"):
             name = name.replace("1-r5", runtime)
@@ -76,7 +80,9 @@ def main():
     parser.add_argument("public", type=Path, help="archived v0.1.67 feed root")
     parser.add_argument("private", type=Path, help="archived private feed root")
     parser.add_argument("results", type=Path, help="new private results directory")
-    parser.add_argument("--c1", action="store_true", help="use the installed 1-r6 pair and reboot before removal")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--rebuilt", action="store_true", help="use the #1685 rebuild and reboot before removal")
+    profile.add_argument("--c1", action="store_true", help="use the installed 1-r6 pair and reboot before removal")
     parser.add_argument("--kvm", action="store_true", help="use KVM for the x86 guest")
     args = parser.parse_args()
     if args.kvm and args.arch != "x86_64":
@@ -88,7 +94,7 @@ def main():
         (args.results / "inputs.txt").write_text(
             f"OpenWrt 25.12.5 {args.arch} {runner['IMAGES'][args.arch]}\n"
             f"driver {digest(Path(__file__))}\nrunner {digest(RUNNER)}\n")
-        if args.c1:
+        if args.c1 or args.rebuilt:
             runner["boot"](args.arch, "migration-prepare", work, args.results, tcg=not args.kvm, reboot=True)
             runner["boot"](args.arch, "migration-resume", work, args.results, tcg=not args.kvm, reuse_overlay=True)
         else:

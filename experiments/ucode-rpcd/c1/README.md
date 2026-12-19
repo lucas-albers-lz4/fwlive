@@ -53,11 +53,17 @@ python3 smoke.py aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$FEED" "$OTHER_RESULT
 For the [installed C1 checks](../../../docs/evidence/issue-1667/installed.md),
 add `--installed`, point `FEED` at the archived #1667 private 1-r6 feed
 and choose fresh result directories. Only the default mode stages the
-six source files. Both C1 modes exercise missing components.
+six source files. All C1 modes exercise missing components.
 
-Add `--services` to `--installed` for the
+For the [#1685 rebuild](../../../docs/evidence/issue-1667/rebuilt.md),
+use `--rebuilt` with its private feed in either `smoke.py` or `migration.py`.
+It shares version strings with the archived installed pair. The runner
+checks distinct package, index and key hashes. The smoke also checks the
+installed launcher before exercising the corrected discovery response.
+
+Add `--services` to `--installed` or `--rebuilt` for the
 [service recovery checks](../../../docs/evidence/issue-1667/installed.md#service-recovery).
-Only this combination adds the temporary nft command and daemon pauses.
+This adds the temporary nft command and daemon pauses.
 The probes keep rpcd and one authenticated reader session running.
 
 To compare with the submitted build, use the same invocation with
@@ -68,12 +74,12 @@ the [x86](../../../docs/evidence/issue-1662/smoke-x86.sha256) or
 before inserting the common transport probes. It leaves those packages
 unmodified apart from temporary instrumentation in the guest.
 
-All three profiles [wait for session registration](../../../docs/evidence/issue-1667/installed.md#bounded-login-check)
+All profiles [wait for session registration](../../../docs/evidence/issue-1667/installed.md#bounded-login-check)
 before starting the HTTP login attempts. The missing-guard check still
-requires the fwlive object to disappear. The source overlay expects
+requires the fwlive object to disappear. The source overlay and rebuilt pair expect
 `{}\n` on a refused list, so rpcd can finish discovery without registering
 any methods. The archived installed pair expects its original zero bytes.
-Both must exit 125 and keep calls silent. Registration failures and HTTP
+All C1 profiles must exit 125 and keep calls silent. Registration failures and HTTP
 login failures have separate diagnostics.
 
 The runner reuses the networkless boot and optional test branch, which allows
