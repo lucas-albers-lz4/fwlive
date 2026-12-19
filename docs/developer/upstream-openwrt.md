@@ -214,10 +214,10 @@ check of different marker values and the compatibility path.
 
 ### Switching package sources
 
-Use a clean disposable root for each package source. The public feed keeps
-the optional `fwlive-poll-runtime` name. Both runtime packages own the same
-private files. The exported library declares `CONFLICTS:=fwlive-poll-runtime`
-for IPK. OpenWrt 25.12.5 omits that field from APK metadata. Its
+The public feed keeps the optional `fwlive-poll-runtime` name. Both runtime
+packages own the same private files. The exported library declares
+`CONFLICTS:=fwlive-poll-runtime` for IPK. OpenWrt 25.12.5 omits that field
+from APK metadata. Its
 [`FormatDepends` helper](https://github.com/openwrt/openwrt/blob/v25.12.5/include/package-pack.mk#L93-L127)
 requires a version constraint, so the library adds the negative dependency
 `!fwlive-poll-runtime (>=0)` for APK builds. Verify that the built APK lists
@@ -225,15 +225,61 @@ requires a version constraint, so the library adds the negative dependency
 In-place cross-feed upgrades and downgrades are unsupported. The two apps
 can also have identical package names and versions. Keep the indexes separate.
 
-For migration tests, take a snapshot and simulate each direction. Check
-whether the solver rejects the conflict or proposes removals. Stop before
-applying any unintended removals or file replacements. Never force an overwrite.
-For a clean switch, remove the app first so its WAN restore hook can use the
-installed runtime. Verify the restore result and retain any recovery marker.
-Remove the old companion if still installed, check for stale helpers, then
-select the destination repository and install the app. Verify one owner for
-each private executable, one `fwlive` RPC registration, all six methods and
-unchanged unrelated packages. Repeat in reverse before claiming migration support.
+Test only clean switches in a disposable snapshot. Keep one fwlive index
+active at a time. Simulate the transaction and stop on unexpected removals
+or replacements. Never force an overwrite.
+
+1. Simulate app removal. With the public feed on both architectures, APK
+   planned to purge the optional runtime and resolver first. Explicitly
+   request the installed companion with `apk add` to retain it in APK world.
+   Require this step to leave installed packages unchanged. Simulate app
+   removal again and require that only the app will be removed.
+2. Remove the app. Verify the saved WAN logging setting, applied firewall rules
+   and marker cleanup before removing the companion. The best-effort hook can
+   report success even when restore fails. On failure, stop, keep any recovery
+   marker and recover with matching helpers or revert the snapshot.
+3. Remove the old companion and check for stale helpers. Restart rpcd and
+   verify that the object is gone. Check the installed package list and APK
+   world against the clean snapshot before selecting the destination index.
+4. Request just the destination app. Check its dependency metadata, file
+   owners, one `fwlive` registration and all six methods after restarting
+   rpcd. Repeat in reverse.
+
+#### Replaying the 1-r5 switch
+
+The [migration runner](../../experiments/ucode-rpcd/c1/migration.py) uses a
+networkless OpenWrt 25.12.5 guest with a temporary disk overlay. Run from the
+repository root with Python 3.11 or newer, pexpect, mkfs.ext4, qemu-img, the
+two QEMU system emulators and ARM virt EFI firmware. x86 uses TCG. Supply
+the pinned raw ext4 combined images, the matching base index and resolver
+directories, and these two archived feed roots. Each root contains its
+public verification key and `25.12/all/` with signed index and APKs.
+
+- `PUBLIC` is the public v0.1.67 feed with optional `fwlive-poll-runtime`.
+  The earlier required pair in #1662 has the same package names but different
+  bytes and installation semantics.
+- `PRIVATE` is the #1665 lab feed with required `luci-lib-fwlive` from
+  `11a8394`. The lab uses the [x86](../../experiments/ucode-rpcd/c1/x86_64.sha256)
+  and [ARM64](../../experiments/ucode-rpcd/c1/aarch64_generic.sha256) pins.
+
+```sh
+lab=experiments/ucode-rpcd/c1/migration.py
+python3 "$lab" x86_64 "$X86_IMAGE" "$X86_BASE" "$PUBLIC" "$PRIVATE" "$NEW_X86_RESULTS"
+python3 "$lab" aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$PUBLIC" "$PRIVATE" "$NEW_ARM_RESULTS"
+```
+
+Keep the new results directories private. They contain input digests,
+the boot command and serial log. The runner rejects changed inputs before
+boot. A newly signed index can have different bytes. The guest requests
+`luci-app-fwlive=0.1.67-r1` in the sequence public → private → public,
+with clean removal after each step. It simulates explicit co-installation
+against the opposite index and requires the package conflict each time.
+
+On 2026-12-19, each removal returned the guest to its initial inventory of
+182 packages on x86-64 and 205 on ARM64. This evidence covers the installed
+1-r5 companions and original dispatchers. The 1-r6 library with `hot.uc`
+needs a separate run. In-place replacement, concurrent calls during removal,
+interrupted upgrades, IPKs and live router migration remain outside this test.
 
 ### Previous package evidence
 

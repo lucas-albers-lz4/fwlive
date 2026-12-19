@@ -1722,6 +1722,35 @@ limit or connected before rejecting overflow. This test-only change leaves
 the dispatcher, ACL and WAN recovery unchanged. Full audit deferred because
 the gap was confined to the fixture. Next, check transport limits separately.
 
+### 2026-12-19 archived package switches (#1665)
+
+The [migration lab](upstream-openwrt.md#replaying-the-1-r5-switch) runs the
+installed hooks on disposable 25.12.5 overlays with `-nic none` and a read-only
+fixture. Only pinned public verification keys enter the guest. No signing,
+release, ACL, exporter or shipped code changed.
+
+- `manual` — The runner rejected the #1662 pair in either feed position and
+  a modified public APK before boot. The guest script refused a host launch.
+  Reviewed fixed commands, quoting, read-only fixture checks, private
+  temporary directories and loopback requests. ShellCheck and the existing
+  rpcd security tests passed. The runner records the actual emulator command
+  and input hashes.
+- `lab` — On x86-64 and ARM64, the private index failed verification without
+  the lab key. The public v0.1.67 → private #1665 → public sequence used
+  separate signed indexes. Both co-install directions failed simulation on
+  the declared conflict. App-only selection, file owners, private modes,
+  plugin inventory, one visible object after restart and all six HTTP methods
+  passed. Explicitly retaining the companion kept it available through app
+  removal. Each pre-deinstall restored the firewall hash and WAN mask, cleared
+  the marker and removed the applied nft logging rule. Removing the companion
+  then restored the original package inventory and APK world, with no stale
+  helpers or registration after restart.
+
+Full audit deferred because this lab delta exposed no broader issue or
+release gate. Next, repeat on the new dispatcher package. This proof covers
+only the archived 1-r5 companions and orderly removal without concurrent
+requests. It does not establish recovery after an interrupted transaction.
+
 ### 2026-12-02 scoped review at [`8f997ae8be`](https://github.com/lucas-albers-lz4/fwlive/tree/8f997ae8bef4685ea9ff8e5a350b04e2a4d3e1e7)
 
 | Surface | Evidence | Result |
