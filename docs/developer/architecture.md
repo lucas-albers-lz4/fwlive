@@ -7,6 +7,20 @@ The [C1 experiment](../../experiments/ucode-rpcd/c1/README.md) keeps the
 rpcd executable boundary and the compiled parent guard. It moves method
 selection into one ucode process in a disposable guest only.
 
+In C1, rpcd starts the launcher, which execs the guard. The guard verifies
+the rpcd parent and execs the dispatcher in the same PID. A Poll owner
+runs inside it and starts guarded source, filter and publication children
+in sequence. Rules and PTR each start a bounded reader whose worker is
+PID 1 in a private PID namespace. Poll has two slots. Both peers share
+two other slots. Each child inherits its owner's open slot descriptor.
+
+The guard couples the three read chains to rpcd lifetime. Status runs in
+process without that death signal. Each authorized WAN write runs a fixed
+adapter and the existing transaction worker. A disconnected client cannot
+tell from its reply alone whether the change committed. The
+[offline lifetime tests](ucode-rpc-validation.md#c1-worker-lifetime)
+check cancellation and post-commit reload separately.
+
 ## Data path
 
 This diagram shows the shell Poll path. The

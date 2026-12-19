@@ -41,6 +41,7 @@ def guest(submitted=False):
             raise ValueError(old)
         script = script.replace(old, new)
     for anchor, snippet in [("revision luci-app-fwlive", "overlay.inc"),
+                            ('umount "$bin"', "lifetime.inc"),
                             ("neither=$(login neither)", "negative.inc")]:
         script = insert(script, anchor, snippet)
     return script

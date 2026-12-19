@@ -1631,6 +1631,33 @@ guest evidence. At the next `v*` tag, recheck release pins and full usign;
 before packaging experimental RPC methods, prove the documented installed
 authorization, byte, deadline and process-tree boundaries.
 
+### 2026-12-19 C1 read cancellation and WAN completion (#1662–#1664)
+
+- `lab` — The [lifetime probes](ucode-rpc-validation.md#c1-worker-lifetime)
+  run inside the pinned C1 overlay. The read probes identify the rpcd
+  parent, dispatcher, direct worker and peer namespace by procfs. They
+  compare process start times and slot device and inode numbers. Blocked
+  HTTP calls cannot count as successful replies. In the write probe the
+  committed mask, marker and intent survive rpcd stop. The held worker
+  finishes one reload before a fresh Disable restores the firewall.
+- `host` — PR CI runs `tests/fwlive-rpcd-security.test.js` against the
+  shipped RPC implementation and `tests/fwlive-wan-recovery.test.sh`
+  under Dash and BusyBox ash. The latter distinguishes pre-transaction
+  refusal from failure after a possible commit and checks for replay.
+- `manual` — Checked the assembled guest's shell syntax, ShellCheck
+  results and observer compilation locally. Rejected contradictory
+  error and result fields in the interrupted-response check. The
+  host-only PR job does not boot QEMU. The host-runnable subset for
+  #1667 is fixture generation, shell syntax, observer compilation and
+  synthetic reply checks. Process and lock observations still require
+  the isolated guests in the #1667 qualification run.
+  Reviewed fixed mount targets, private request files, scoped
+  guest process signals and the separation between read cancellation and
+  the write adapter. No package or ACL change. Full pass deferred for
+  this isolated test delta. The substituted peers prove reader teardown,
+  not slow DNS or nft behavior. The packaged build and broader #1664
+  recovery matrix still need qualification.
+
 ### 2026-12-18 isolated executable lab (#1662, #1663)
 
 The [C1 lab](../../experiments/ucode-rpcd/c1/README.md) changes only an

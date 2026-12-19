@@ -104,6 +104,45 @@ workers and UCI. The legacy and malformed-marker cases use the real shell
 restore helper. Qualification in #1664 and #1667 still requires real UCI,
 firewall reload and package lifecycle tests on the proposed pair.
 
+### C1 worker lifetime
+
+The [guest fixture](../../experiments/ucode-rpcd/c1/lifetime.inc) runs
+inside the [C1 smoke](../../experiments/ucode-rpcd/c1/README.md) after
+the worker trace is removed. It checks the following in a networkless
+guest. The feed does not install this instrumentation.
+
+1. Bind a synthetic hot state over the guest's normal state, check PTR
+   returns `disabled: load` with no names, then remove the mount.
+2. Pause logd and admit two authenticated Poll requests. A third returns
+   `poll_busy` while Rules still returns nft data. In a separate round,
+   block both peer namespace programs on a private lock. Keep the installed
+   readers. A further Rules call returns status 5 and PTR returns
+   `resolve_unavailable`.
+3. Before and after the extra calls, check process identities, inherited
+   slot descriptors and contention. Stop rpcd with the work held. Check
+   that the original processes and peer namespaces disappear and both
+   original slot inodes accept a lock. Finish within 450 centiseconds
+   for Poll and 270 for the peers, measured from before the requests.
+   These bounds distinguish cancellation from the five-second source
+   timeout and the three-second PTR deadline. They are fixture guards,
+   separate from the proposed performance budgets. Restart, log in again
+   and check all three reads.
+4. Hold the guest firewall reload after Enable commits mask 3. Stop rpcd
+   and check the same transaction worker, firewall hash, baseline and
+   reload intent. Release the lock. Check one reload, intent retirement
+   and the active nft rule. A new writer session disables logging and
+   restores mask 2. The fixture never repeats an interrupted Enable.
+
+In `lifetime.inc`, the fixture checks elapsed ticks immediately after
+`await_state gone`, before waiting for either HTTP client.
+The process and lock probes establish cancellation of the held reads.
+The separate `interrupted()` check rejects a successful reply, but a
+client timeout with no body also passes. It cannot establish the cause
+of the interruption or bound client completion time.
+
+This covers one post-commit point. Reload failures, package transitions,
+other interruption points and resource qualification remain open.
+
 ### Operations to validate
 
 | RPC | Checks |
