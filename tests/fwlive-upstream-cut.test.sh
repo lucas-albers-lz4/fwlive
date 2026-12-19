@@ -1003,12 +1003,18 @@ INSTALL_BIN := install -m 0755
 INSTALL_DIR := install -d
 INSTALL_DATA := install -m 0644
 define BuildPackage
-check:
+$$(eval $$(Package/$(1)))
+check-conflict:
+	@test '$$(CONFLICTS)' = 'fwlive-poll-runtime'
+	@test '$$(EXTRA_DEPENDS)' = '$$(expected_extra)'
+check: check-conflict
 	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
 	$$(call Package/$(1)/install,$$(DESTDIR))
 endef
 MAKE
+make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" CONFIG_USE_APK= check-conflict
 make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
+	CONFIG_USE_APK=y expected_extra='!fwlive-poll-runtime (>=0)' \
 	PKG_BUILD_DIR="$CUT_WORK/build" DESTDIR="$CUT_WORK/installed" check
 private="$CUT_WORK/installed/usr/libexec/fwlive-poll-runtime"
 [[ $(stat -c %a "$private") == 700 && $(stat -c %a "$private/guard") == 700 ]]

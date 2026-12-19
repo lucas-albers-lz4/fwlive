@@ -180,7 +180,12 @@ check of different marker values and the compatibility path.
 
 Use a clean disposable root for each package source. The public feed keeps
 the optional `fwlive-poll-runtime` name. Both runtime packages own the same
-private files, so the exported library declares `CONFLICTS:=fwlive-poll-runtime`.
+private files. The exported library declares `CONFLICTS:=fwlive-poll-runtime`
+for IPK. OpenWrt 25.12.5 omits that field from APK metadata. Its
+[`FormatDepends` helper](https://github.com/openwrt/openwrt/blob/v25.12.5/include/package-pack.mk#L93-L127)
+requires a version constraint, so the library adds the negative dependency
+`!fwlive-poll-runtime (>=0)` for APK builds. Verify that the built APK lists
+`!fwlive-poll-runtime>=0` in its dependencies.
 In-place cross-feed upgrades and downgrades are unsupported. The two apps
 can also have identical package names and versions. Keep the indexes separate.
 

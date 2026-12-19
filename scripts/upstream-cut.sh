@@ -190,10 +190,13 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
 	# Change only the package identity. Both variants own the same private
 	# executables, so advertise their conflict and keep all guard paths intact.
+	# APK omits CONFLICTS. Its FormatDepends requires a version on every
+	# EXTRA_DEPENDS item, so cover every published runtime starting at 0.
+	# shellcheck disable=SC2016 # Literal Make expressions.
 	sed -i -e 's/^PKG_NAME:=fwlive-poll-runtime$/PKG_NAME:=luci-lib-fwlive/' \
 		-e 's|^define Package/fwlive-poll-runtime|define Package/luci-lib-fwlive|' \
 		-e 's/BuildPackage,fwlive-poll-runtime/BuildPackage,luci-lib-fwlive/' \
-		-e '/^  CATEGORY:=LuCI$/a\  SUBMENU:=7. Libraries\n  CONFLICTS:=fwlive-poll-runtime' \
+		-e '/^  CATEGORY:=LuCI$/a\  SUBMENU:=7. Libraries\n  CONFLICTS:=fwlive-poll-runtime\n  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!fwlive-poll-runtime (>=0))' \
 		"$NATIVE_RUNTIME/Makefile"
 	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
 	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
@@ -1167,6 +1170,8 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	# shellcheck disable=SC2016 # Literal Make expression.
 	grep -Fxq '$(eval $(call BuildPackage,luci-lib-fwlive))' "$NATIVE_RUNTIME/Makefile"
 	grep -Fxq '  CONFLICTS:=fwlive-poll-runtime' "$NATIVE_RUNTIME/Makefile"
+	# shellcheck disable=SC2016 # Literal Make expressions.
+	grep -Fxq '  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!fwlive-poll-runtime (>=0))' "$NATIVE_RUNTIME/Makefile"
 	if grep -Eq '(^|[^/])fwlive-poll-runtime' "$OUT/Makefile" "$OUT/README.md"; then
 		echo 'ERROR: stale native package dependency or documentation' >&2
 		exit 1
