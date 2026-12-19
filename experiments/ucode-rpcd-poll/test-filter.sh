@@ -10,6 +10,7 @@ filter=( "${worker[@]}" "$work/spec.json" )
 fixtures="$root/tests/fixtures"
 libexec="$root/openwrt-feed/luci-app-fwlive/root/usr/libexec"
 installed=( "$@" -S "$root/openwrt-feed/fwlive-poll-runtime/files/poll-filter-worker.uc" )
+python3 "$here/test-filter-rows.py" "${installed[@]}"
 classify=( env LC_ALL=C awk -v MODE=json_reply -f "$libexec/fwlive-is-firewall-event.awk" )
 failure='{"log":[],"error":"filter_failed"}'
 export FWLIVE_SUMMARY
