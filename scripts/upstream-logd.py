@@ -157,17 +157,10 @@ def template(path, js):
     path.write_text(ref.sub(remap, "\n\n".join(blocks)))
 
 
-def main(root):
+def main(root, native=False):
     resources = root / "htdocs/luci-static/resources"
-    rpcd(root / "root/usr/libexec")
-    # Keep the guarded collector substitution aligned with read_poll_source.
-    prepare = root / "current/prepare.sh"
-    if prepare.exists():
-        hook = Source(prepare)
-        hook.edit(r"\t\tubus -t 5 call log read", r"\tubus -t 5 call log read")
-        hook.edit(r'lines\\\":$3', r'lines\\\":$1')
-        hook.edit(r'collector \"$$\" \"$3\"', r'collector \"$$\" \"$1\"')
-        hook.save()
+    if not native:
+        rpcd(root / "root/usr/libexec")
     buffer(resources / "fwlive/buffer.js")
     js = view(resources / "view/status/fwlive.js")
     template(root / "po/templates/luci-app-fwlive.pot", js)
@@ -182,4 +175,6 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--native"]):
+        sys.exit("expected ROOT [--native]")
+    main(Path(sys.argv[1]), native=bool(sys.argv[2:]))

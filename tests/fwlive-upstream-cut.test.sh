@@ -920,7 +920,12 @@ runtime=openwrt-feed/fwlive-poll-runtime
 cp -a "$ROOT/$runtime" "$LOCALE_REPO/openwrt-feed/"
 # Use a different floor from the public recipe to catch a hard-coded revision.
 sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=42/' "$LOCALE_REPO/$runtime/Makefile"
-git -C "$LOCALE_REPO" add "$runtime"
+c1=experiments/ucode-rpcd/c1
+mkdir -p "$LOCALE_REPO/$c1"
+cp "$ROOT/$c1/"{dispatcher.uc,policy.uc,admission.uc,fwlive,wan.sh,hot.uc} "$LOCALE_REPO/$c1/"
+# Harmless source formatting must survive checkout and SDK preparation.
+printf '\n// Preserve this spacing.  \n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
+git -C "$LOCALE_REPO" add "$runtime" "$c1"
 git -C "$LOCALE_REPO" commit -q -m 'native runtime fixture'
 native="$CUT_WORK/native"
 cut="$LOCALE_REPO/scripts/upstream-cut.sh"
@@ -930,6 +935,11 @@ for option in --replace --allow-dirty; do
 	fi
 done
 git -C "$LOCALE_REPO" config status.showUntrackedFiles no
+touch "$LOCALE_REPO/$c1/uncommitted"
+if "$cut" --local-native "$native" >/dev/null 2>&1; then
+	die "native fixture accepted dirty C1 sources"
+fi
+rm "$LOCALE_REPO/$c1/uncommitted"
 touch "$LOCALE_REPO/$runtime/uncommitted"
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture accepted a dirty runtime"
@@ -953,7 +963,10 @@ verify_logd_cut() {
 	awk '/^include \.\.\/\.\.\/luci.mk$/ { exit !(prev == "" && prior != "") } {prior=prev;prev=$0}' "$out/Makefile"
 }
 app="$native/applications/luci-app-fwlive"
-verify_logd_cut "$app"
+verify_logd_cut "$LOCALE_OUT"
+if grep -REn 'LEGACY_POLL_SERIES|poll-legacy|file_snapshot|file_byte_limited|log:file:' "$app"; then
+	die "legacy polling in native cut"
+fi
 # Exercise the actual exported modules with the same stubs as the feed.
 harness="$CUT_WORK/logd-harness"
 mkdir -p "$harness/openwrt-feed" "$harness/tests/fixtures"
@@ -962,6 +975,9 @@ cp -r "$ROOT/tests/lib" "$ROOT/tests/fwlive-view-clear-entries.test.js" \
 	"$ROOT/tests/fwlive-rpcd-security.test.js" "$harness/tests/"
 cp "$ROOT/tests/fixtures/logread-mixed.json" "$harness/tests/fixtures/"
 node "$harness/tests/fwlive-view-clear-entries.test.js" --logd-cut
+# The shell-specific harness must run against the app-only export.
+rm "$harness/$PKG"
+ln -s "$LOCALE_OUT" "$harness/$PKG"
 FWLIVE_LOGGING_VIA_RUNNER=1 node "$harness/tests/fwlive-rpcd-security.test.js" --logd-cut
 cmp "$app/po/templates/luci-app-fwlive.pot" "$LOCALE_OUT/po/templates/luci-app-fwlive.pot"
 ok "both exports use logd only and retain poll authorization, Pause and Clear"
@@ -986,12 +1002,12 @@ grep -qE '^PKG_MAINTAINER:=[^[:space:]].+' "$lib/Makefile"
 for source in guard.c read-peer.c; do
 	cmp "$lib/src/$source" "$ROOT/$runtime/src/$source"
 done
-cmp "$app/current/poll-native-1" "$lib/files/poll-native-1"
+cmp "$app/root/usr/libexec/fwlive-poll/poll-native-1" "$lib/files/poll-native-1"
 cmp "$lib/files/poll-native-1" "$ROOT/$runtime/files/poll-native-1"
 diff <(tail -n +3 "$lib/files/classify-spec.uc") <(tail -n +3 "$ROOT/$runtime/files/classify-spec.uc")
 version=$(sed -n 's/^PKG_VERSION:=//p' "$lib/Makefile")
 release=$(sed -n 's/^PKG_RELEASE:=//p' "$lib/Makefile")
-[[ "$release" == 42 ]]
+[[ "$release" == 43 ]]
 [[ $(grep '^LUCI_EXTRA_DEPENDS:=' "$app/Makefile") == "LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=$version-r$release)" ]]
 
 # Invoke the exported install recipe using placeholder compiler outputs.
@@ -1024,26 +1040,55 @@ done
 for marker in abi-1 peers-1 poll-native-1; do
 	[[ $(stat -c %a "$private/$marker") == 600 ]]
 done
-cmp "$private/poll-native-1" "$app/current/poll-native-1"
+cmp "$private/poll-native-1" "$app/root/usr/libexec/fwlive-poll/poll-native-1"
 ok "LuCI library selection, version floor, install recipe and private guard paths"
 
-# Exercise the post-prepare hook under a SNAPSHOT version. Git does not
-# preserve private modes, so these must be set during SDK preparation.
+cmp "$private/hot.uc" "$ROOT/$c1/hot.uc"
+[[ $(stat -c %a "$private/hot.uc") == 600 ]]
+[[ ! -e "$app/current" ]]
+! grep -Eq 'current/prepare|PrepareCurrentPoll' "$app/Makefile" || die "native cut retained the feed hook"
+# luci.mk invokes Build/Prepare/$(LUCI_NAME) after copying root.
 mkdir "$CUT_WORK/prepared"
 cp -a "$app/root" "$CUT_WORK/prepared/"
-make -s -C "$app" -f - VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$CUT_WORK/prepared" <<'MAKE'
-include current/prepare.mk
+cat >"$native/luci.mk" <<'MAKE'
 all:
-	$(foreach hook,$(Hooks/Prepare/Post),$(call $(hook)))
+	$(call Build/Prepare/luci-app-fwlive)
 MAKE
+make -s -C "$app" TOPDIR="$CUT_WORK" VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$CUT_WORK/prepared"
 exec_dir="$CUT_WORK/prepared/root/usr/libexec"
+poll="$exec_dir/fwlive-poll"
 [[ $(find "$exec_dir/rpcd" -type f -printf '%f\n') == fwlive ]]
-cmp "$exec_dir/rpcd/fwlive" "$app/current/fwlive-entry"
+cmp "$exec_dir/rpcd/fwlive" "$ROOT/$c1/fwlive"
 cmp "$app/root/usr/share/rpcd/acl.d/luci-app-fwlive.json" "$ROOT/$PKG/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
-[[ $(stat -c %a "$exec_dir/rpcd/fwlive") == 700 ]]
-[[ $(stat -c %a "$exec_dir/fwlive-wan-native/toggle.sh") == 600 ]]
-grep -q 'poll_admitted_fetch guarded' "$exec_dir/fwlive-poll/fwlive.sh"
-grep -q 'native_wan_toggle enable' "$exec_dir/fwlive-poll/fwlive.sh"
+cmp "$poll/fwlive.sh" "$LOCALE_REPO/$c1/dispatcher.uc"
+for file in policy.uc admission.uc wan.sh; do cmp "$poll/$file" "$ROOT/$c1/$file"; done
+diff -r "$exec_dir/fwlive-wan-native" "$ROOT/$PKG/current/wan"
+for path in "$exec_dir/rpcd/fwlive" "$poll" "$poll/fwlive.sh" "$poll/wan.sh" "$exec_dir/fwlive-wan-native"; do
+	[[ $(stat -c %a "$path") == 700 ]] || die "wrong executable mode for $path"
+done
+for path in "$poll/"*.uc "$poll/poll-native-1" "$exec_dir/fwlive-wan-native/"*; do
+	[[ $(stat -c %a "$path") == 600 ]] || die "wrong private data mode for $path"
+done
+for removed in fwlive-adaptive-cap.sh fwlive-log-filter.sh fwlive-is-firewall-event.{sh,awk} \
+	fwlive-poll/{fwlive-stock.sh,admission.sh,peer-dispatch.sh}; do
+	[[ ! -e "$exec_dir/$removed" ]] || die "unexpected shell reader $removed"
+done
+printf '\n// issue #56789\n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
+git -C "$LOCALE_REPO" commit -qam 'dispatcher tracker probe'
+if "$cut" --local-native "$CUT_WORK/tracker" >"$CUT_WORK/tracker.log" 2>&1; then
+	die "native fixture accepted C1 tracker reference"
+fi
+grep -Fq 'fwlive-poll/fwlive.sh' "$CUT_WORK/tracker.log"
+git -C "$LOCALE_REPO" restore --source=HEAD^ -- "$c1/dispatcher.uc"
+rm "$LOCALE_REPO/$c1/policy.uc"
+ln -s dispatcher.uc "$LOCALE_REPO/$c1/policy.uc"
+git -C "$LOCALE_REPO" commit -qam 'C1 symlink probe'
+if "$cut" --local-native "$CUT_WORK/link" >"$CUT_WORK/link.log" 2>&1; then
+	die "native fixture accepted a C1 symlink"
+fi
+grep -q 'symlink.*policy.uc' "$CUT_WORK/link.log"
+git -C "$LOCALE_REPO" restore --source=HEAD^ -- "$c1/policy.uc"
+git -C "$LOCALE_REPO" commit -qam 'restore regular C1 file'
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture overwrote an existing directory"
 fi
