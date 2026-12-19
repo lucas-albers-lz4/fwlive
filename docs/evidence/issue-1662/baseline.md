@@ -109,9 +109,17 @@ when no workload is requested.
   cleanup failures or permission regressions.
 - Compare each workload, RAM, CPU, row count and concurrency cell separately.
   Median elapsed time across three trials may increase by at most the
-  larger of 2 centiseconds or 15% of its reference median. Median peak
-  summed RSS may increase by at most 10%. Investigate partial samples
-  and repeat questionable cells on both builds before accepting them.
+  larger of one clock tick (1 centisecond) or 15% of its reference median.
+  Median peak summed RSS may increase by at most 10%.
+- Repeat a cell on **both** builds if more than 5% of a trial's samples
+  are partial, the three-trial elapsed range exceeds the larger of two
+  ticks or 25% of its median, or the RSS range exceeds 20% of its median.
+  This already calls for a repeat of the short 512 MiB single-client
+  50-row reference (1 partial scan out of 17). Retain all observations.
+  Repeat the full configuration in the same order with three more trials.
+  Compare pooled six-trial medians. If the new triplet triggers a repeat
+  again, report the cell as inconclusive. Do not retry a failed correctness
+  check or a stable over-budget result into a pass.
 - Flag a combined app plus runtime APK size increase above 10% per target.
   Record changes to included files. Require a documented decision on excess.
 - Capture matched cold startup, process counts beyond direct workers,
