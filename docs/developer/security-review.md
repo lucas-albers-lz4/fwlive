@@ -1609,8 +1609,11 @@ authorization, byte, deadline and process-tree boundaries.
   refusal from failure after a possible commit and checks for replay.
 - `manual` — Checked the assembled guest's shell syntax, ShellCheck
   results and observer compilation locally. Rejected contradictory
-  error and result fields in the interrupted-response check. To make
-  these checks continuous, exercise the generated fixture in PR CI.
+  error and result fields in the interrupted-response check. The
+  host-only PR job does not boot QEMU. The host-runnable subset for
+  #1667 is fixture generation, shell syntax, observer compilation and
+  synthetic reply checks. Process and lock observations still require
+  the isolated guests in the #1667 qualification run.
   Reviewed fixed mount targets, private request files, scoped
   guest process signals and the separation between read cancellation and
   the write adapter. No package or ACL change. Full pass deferred for

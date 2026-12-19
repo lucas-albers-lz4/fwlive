@@ -88,6 +88,12 @@ guest. The feed does not install this instrumentation.
    and the active nft rule. A new writer session disables logging and
    restores mask 2. The fixture never repeats an interrupted Enable.
 
+The teardown timer stops before the fixture waits for either HTTP client.
+The process and lock probes establish cancellation of the held reads.
+The separate `interrupted()` check rejects a successful reply, but a
+client timeout with no body also passes. It cannot establish the cause
+of the interruption or bound client completion time.
+
 This covers one post-commit point. Reload failures, package transitions,
 other interruption points and resource qualification remain open.
 
