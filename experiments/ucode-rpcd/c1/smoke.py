@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Compare the offline C1 overlay with the pinned #1662 submitted packages."""
+"""Exercise the C1 overlay, installed C1 pair or submitted #1662 pair offline."""
 
 import argparse
 from pathlib import Path
@@ -23,8 +23,15 @@ def insert(script, anchor, snippet):
     return "".join(lines)
 
 
-def guest(submitted=False):
+def guest(submitted=False, *, installed=False):
     script = insert(DRIVER.read_text(), 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
+    # Keep the archived driver byte-identical. Gate all three generated profiles
+    # on session alone, since some probes require fwlive to be absent.
+    script = insert(script, "login() {", "session.inc")
+    backoff = '\t\tsleep "$attempt"'
+    if script.count(backoff) != 1:
+        raise ValueError("expected one login backoff")
+    script = script.replace(backoff, '\t\tlogin_failure "$attempt"\n' + backoff)
     if submitted:
         return script
     script = insert(script, 'sha256sum -c "$work/installed"', "registration.inc")
@@ -40,7 +47,7 @@ def guest(submitted=False):
         if old not in script:
             raise ValueError(old)
         script = script.replace(old, new)
-    for anchor, snippet in [("revision luci-app-fwlive", "overlay.inc"),
+    for anchor, snippet in [("revision luci-app-fwlive", "installed.inc" if installed else "overlay.inc"),
                             ('umount "$bin"', "lifetime.inc"),
                             ("neither=$(login neither)", "negative.inc")]:
         script = insert(script, anchor, snippet)
@@ -50,11 +57,16 @@ def guest(submitted=False):
 def stage(args, work):
     fixture = work / "stage"
     fixture.mkdir()
-    (fixture / "versions").write_text("0.1.67-r1\n1-r5\n")
+    version = "1-r6" if args.installed else "1-r5"
+    (fixture / "versions").write_text(f"0.1.67-r1\n{version}\n")
     pins = HERE / f"{args.arch}.sha256"
-    if args.submitted:
+    if args.submitted or args.installed:
         arch = {"x86_64": "x86", "aarch64_generic": "arm"}[args.arch]
-        pins = SCRIPTS.parent / "docs/evidence/issue-1662" / f"smoke-{arch}.sha256"
+        evidence = SCRIPTS.parent / "docs/evidence"
+        if args.installed:
+            pins = evidence / "issue-1667" / f"pair-{arch}.sha256"
+        else:
+            pins = evidence / "issue-1662" / f"smoke-{arch}.sha256"
     for line in pins.read_text().splitlines():
         expected, name = line.split()
         target = fixture / name
@@ -71,8 +83,8 @@ def stage(args, work):
             shutil.copyfile(source / target.name, target)
         if digest(target) != expected:
             raise ValueError(name)
-    (fixture / "guest.sh").write_text(guest(args.submitted))
-    if not args.submitted:
+    (fixture / "guest.sh").write_text(guest(args.submitted, installed=args.installed))
+    if not (args.submitted or args.installed):
         for name in ["fwlive", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
             shutil.copyfile(HERE / name, fixture / name)
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
@@ -87,7 +99,10 @@ def main():
     parser.add_argument("arch", choices=runner["IMAGES"])
     for name in ["image", "base", "feed", "results"]:
         parser.add_argument(name, type=Path)
-    parser.add_argument("--submitted", action="store_true", help="use the #1662 pair without the overlay")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--installed", action="store_true", help="use the #1667 C1 pair without the overlay")
+    mode.add_argument("--submitted", action="store_true", help="use the #1662 pair without the overlay")
+    parser.add_argument("--tcg", action="store_true", help="software emulation for x86 functional checks")
     args = parser.parse_args()
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as tmp:
@@ -97,7 +112,7 @@ def main():
         if digest(image) != runner["IMAGES"][args.arch]:
             raise ValueError("unexpected image")
         stage(args, work)
-        runner["boot"](args.arch, "optional", work, args.results)
+        runner["boot"](args.arch, "optional", work, args.results, tcg=args.tcg)
 
 
 if __name__ == "__main__":

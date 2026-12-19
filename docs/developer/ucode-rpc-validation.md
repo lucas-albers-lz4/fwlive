@@ -1,12 +1,12 @@
 # Validating the native RPC paths
 
 For the isolated executable prototype, see the [C1 test procedure](../../experiments/ucode-rpcd/c1/README.md).
-Its overlay exercises the mandatory library separately from the feed routes below.
+Its [installed mode](../evidence/issue-1667/installed.md) checks the private 1-r6 pair without a source overlay.
 
 ## C1 transport checks
 
 The [offline runner](../../experiments/ucode-rpcd/c1/smoke.py) tests the
-submitted #1662 pair and the C1 overlay in separate boots. Both register
+submitted #1662 pair, C1 overlay and installed C1 pair in separate boots. All register
 one object with four argument-free methods and an Array named `addresses`
 on Poll and Resolve. The companion consumes raw stdin. A local call without
 a session cannot authorize Poll. HTTP success below uses both read grants.

@@ -162,3 +162,83 @@ status=0
 FWLIVE_PERF_WORKLOAD=unknown sh "$poll/reply-memory.sh" --disposable-qemu stock "$work/missing" || status=$?
 [[ "$status" == 2 ]]
 echo "submitted pair pins and poll workload validation passed"
+
+# Assemble each C1 script without starting a guest or importing pexpect.
+python3 - "$ROOT" "$work" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+from types import ModuleType
+
+root, work = map(Path, sys.argv[1:])
+sys.modules["pexpect"] = ModuleType("pexpect")
+c1 = root / "experiments/ucode-rpcd/c1"
+guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
+for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", guest(installed=True))]:
+    assert ((c1 / "overlay.inc").read_text() in script) == (name == "overlay")
+    assert ((c1 / "installed.inc").read_text() in script) == (name == "installed")
+    assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
+    (work / name).write_text(script)
+PY
+for mode in submitted overlay installed; do
+	sh -n "$work/$mode"
+	shellcheck -s sh --severity=warning "$work/$mode"
+done
+evidence="$ROOT/docs/evidence/issue-1667"
+head -n 7 "$evidence/poll-x86.sha256" | cmp - "$evidence/pair-x86.sha256"
+for arch in arm x86; do
+	manifest="$evidence/pair-$arch.sha256"
+	[[ $(wc -l < "$manifest") == 7 ]]
+	grep -Fxq "$(printf '0.1.67-r1\n1-r6\n' | sha256sum | cut -d ' ' -f1)  versions" "$manifest"
+done
+echo "C1 guest assembly and installed pair pins passed"
+
+# Run the actual login helper with stubbed ubus and HTTP. The captured
+# stdout becomes a session ID in the guest, so diagnostics must use stderr.
+for mode in submitted overlay installed; do
+	sed -n '/^login() {$/,/^}$/p' "$work/$mode" > "$work/$mode.login"
+done
+cmp "$work/submitted.login" "$work/overlay.login"
+cmp "$work/submitted.login" "$work/installed.login"
+sh -eu -s "$work/installed.login" > "$work/scenarios" <<'LOGIN'
+. "$1"
+password=test-only
+token=11111111111111111111111111111111
+ubus() {
+	echo "ubus $*" >> "$work/events"
+	echo 'probe output'
+	[ "$scenario" != unavailable ]
+}
+request() {
+	echo request >> "$work/events"
+	[ "$scenario" = recover ] && [ "$attempt" = 2 ]
+}
+jsonfilter() { echo "$token"; }
+sleep() { echo "sleep $1" >> "$work/events"; }
+for scenario in unavailable recover exhausted; do
+	: > "$work/events"
+	rc=0
+	result=$(login reader 2>"$work/errors") || rc=$?
+	[ "$(head -1 "$work/events")" = 'ubus -t 3 wait_for session' ]
+	case "$scenario" in
+		unavailable)
+			[ "$rc" = 1 ] && [ -z "$result" ] || exit 1
+			[ "$(wc -l < "$work/events")" = 1 ]
+			grep -q 'FAIL session registration' "$work/errors" ;;
+		recover)
+			[ "$rc" = 0 ] && [ "$result" = "$token" ] || exit 1
+			[ "$(grep -c '^request$' "$work/events")" = 2 ]
+			grep -q 'attempt 1 failed' "$work/errors" ;;
+		exhausted)
+			[ "$rc" = 1 ] && [ -z "$result" ] || exit 1
+			[ "$(grep -c '^request$' "$work/events")" = 5 ]
+			[ "$(sed -n 's/^sleep //p' "$work/events" | tr -d '\n')" = 12345 ]
+			[ "$(grep -c 'HTTP login attempt' "$work/errors")" = 5 ] ;;
+	esac
+	if grep -Fq -e "$password" -e "$token" -e 'probe output' "$work/errors"; then exit 1; fi
+	printf '%s\n' "$scenario"
+done
+LOGIN
+# A shell that skips the heredoc can exit successfully after defining login.
+printf '%s\n' unavailable recover exhausted | cmp - "$work/scenarios"
+echo "C1 session readiness, retry and diagnostic checks passed"
