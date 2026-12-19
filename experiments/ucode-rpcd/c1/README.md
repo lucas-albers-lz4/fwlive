@@ -29,6 +29,8 @@ and executes the ucode dispatcher. The lab uses the guard's existing
 From this directory, run `UCODE_BIN=/absolute/path/to/ucode ./test.sh`
 with jq and the host ucode build with fs. This exercises the schema, unknown
 method, invalid input, simulated access checks, window and marker policy.
+Set `UCODE_MODULE_DIR` if fs is outside the default module path.
+PR CI runs this suite in `native-host` with the pinned interpreter.
 
 Use Python with pexpect, mkfs.ext4 and QEMU as for
 `scripts/qemu-installed-native-smoke.py`. The x86 host needs KVM. For C1, use the

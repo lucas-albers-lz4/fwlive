@@ -63,7 +63,7 @@ assert(check(overLimit, [yes, yes]).error == 'poll_auth_unavailable');
 assert(connections == 0 && length(calls) == 0);
 
 for (let bad in [null, 1, [], {}, '', '00000000000000000000000000000000', 'bad', uc(sid),
-                 substr(sid, 1) + chr(0), substr(sid, 1) + '\n']) {
+                 substr(sid, 1) + chr(0), substr(sid, 1) + '\n', '\n' + substr(sid, 1), substr(sid, 1) + 'g']) {
 	assert(check(sprintf('%J', { ubus_rpc_session: bad }), [yes, yes]).error == 'poll_access_denied');
 	assert(connections == 0);
 }
