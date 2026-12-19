@@ -25,6 +25,13 @@ def insert(script, anchor, snippet):
 
 def guest(submitted=False, *, installed=False):
     script = insert(DRIVER.read_text(), 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
+    # Keep the archived driver byte-identical. Gate all three generated profiles
+    # on session alone, since some probes require fwlive to be absent.
+    script = insert(script, "login() {", "session.inc")
+    backoff = '\t\tsleep "$attempt"'
+    if script.count(backoff) != 1:
+        raise ValueError("expected one login backoff")
+    script = script.replace(backoff, '\t\tlogin_failure "$attempt"\n' + backoff)
     if submitted:
         return script
     script = insert(script, 'sha256sum -c "$work/installed"', "registration.inc")

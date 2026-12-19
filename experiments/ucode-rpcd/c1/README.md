@@ -63,6 +63,11 @@ the [x86](../../../docs/evidence/issue-1662/smoke-x86.sha256) or
 before inserting the common transport probes. It leaves those packages
 unmodified apart from temporary instrumentation in the guest.
 
+All three profiles [wait for session registration](../../../docs/evidence/issue-1667/installed.md#bounded-login-check)
+before starting the HTTP login attempts. The missing-guard check still
+requires the fwlive object to disappear. Registration failures and HTTP
+login failures have separate diagnostics.
+
 The runner reuses the networkless boot and optional test branch, which allows
 installation of the required library. The disposable guest verifies packages
 before applying any instrumentation. The signed index covers the archived

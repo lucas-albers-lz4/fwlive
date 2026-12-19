@@ -1593,13 +1593,17 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
   workflow or signing change.
 - Host. The ACL harness assembles all three guest scripts, checks profile
   separation and runs syntax and ShellCheck gates. The rpcd security
-  suite passed. Manual staging rejected a changed APK and the old pair.
+  suite passed. Stubbed login tests cover missing registration, recovery,
+  five failed attempts and separation of diagnostics from the session ID.
+  Manual staging rejected a changed APK and the old pair.
   The [index and package checks](../evidence/issue-1667/installed.md#host-checks)
   cover the disposable key only.
 - Lab. See the [outcomes and initial KVM failure](../evidence/issue-1667/installed.md#functional-observations).
   Five methods use child traces. Status runs in process and has a reply
   assertion. Separate read, log and write grants remain enforced on the
-  tested paths. Phase diagnostics print no request bodies or credentials.
+  tested paths. The [session wait](../evidence/issue-1667/installed.md#bounded-login-check)
+  permits an absent fwlive object. Diagnostics print no request bodies,
+  session IDs or credentials.
 - Next. Keep the unexplained guard-phase exit open under #1667. Defer a
   full audit because this delta only changes offline verification.
 

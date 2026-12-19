@@ -192,3 +192,50 @@ for arch in arm x86; do
 	grep -Fxq "$(printf '0.1.67-r1\n1-r6\n' | sha256sum | cut -d ' ' -f1)  versions" "$manifest"
 done
 echo "C1 guest assembly and installed pair pins passed"
+
+# Run the actual login helper with stubbed ubus and HTTP. The captured
+# stdout becomes a session ID in the guest, so diagnostics must use stderr.
+for mode in submitted overlay installed; do
+	sed -n '/^login() {$/,/^}$/p' "$work/$mode" > "$work/$mode.login"
+done
+cmp "$work/submitted.login" "$work/overlay.login"
+cmp "$work/submitted.login" "$work/installed.login"
+sh -eu - "$work/installed.login" <<'LOGIN'
+. "$1"
+password=test-only
+token=11111111111111111111111111111111
+ubus() {
+	echo "ubus $*" >> "$work/events"
+	echo 'probe output'
+	[ "$scenario" != unavailable ]
+}
+request() {
+	echo request >> "$work/events"
+	[ "$scenario" = recover ] && [ "$attempt" = 2 ]
+}
+jsonfilter() { echo "$token"; }
+sleep() { echo "sleep $1" >> "$work/events"; }
+for scenario in unavailable recover exhausted; do
+	: > "$work/events"
+	rc=0
+	result=$(login reader 2>"$work/errors") || rc=$?
+	[ "$(head -1 "$work/events")" = 'ubus -t 3 wait_for session' ]
+	case "$scenario" in
+		unavailable)
+			[ "$rc" = 1 ] && [ -z "$result" ] || exit 1
+			[ "$(wc -l < "$work/events")" = 1 ]
+			grep -q 'FAIL session registration' "$work/errors" ;;
+		recover)
+			[ "$rc" = 0 ] && [ "$result" = "$token" ] || exit 1
+			[ "$(grep -c '^request$' "$work/events")" = 2 ]
+			grep -q 'attempt 1 failed' "$work/errors" ;;
+		exhausted)
+			[ "$rc" = 1 ] && [ -z "$result" ] || exit 1
+			[ "$(grep -c '^request$' "$work/events")" = 5 ]
+			[ "$(sed -n 's/^sleep //p' "$work/events" | tr -d '\n')" = 12345 ]
+			[ "$(grep -c 'HTTP login attempt' "$work/errors")" = 5 ] ;;
+	esac
+	if grep -Fq -e "$password" -e "$token" -e 'probe output' "$work/errors"; then exit 1; fi
+done
+LOGIN
+echo "C1 session readiness, retry and diagnostic checks passed"
