@@ -200,7 +200,7 @@ for mode in submitted overlay installed; do
 done
 cmp "$work/submitted.login" "$work/overlay.login"
 cmp "$work/submitted.login" "$work/installed.login"
-sh -eu - "$work/installed.login" <<'LOGIN'
+sh -eu -s "$work/installed.login" > "$work/scenarios" <<'LOGIN'
 . "$1"
 password=test-only
 token=11111111111111111111111111111111
@@ -236,6 +236,9 @@ for scenario in unavailable recover exhausted; do
 			[ "$(grep -c 'HTTP login attempt' "$work/errors")" = 5 ] ;;
 	esac
 	if grep -Fq -e "$password" -e "$token" -e 'probe output' "$work/errors"; then exit 1; fi
+	printf '%s\n' "$scenario"
 done
 LOGIN
+# A shell that skips the heredoc can exit successfully after defining login.
+printf '%s\n' unavailable recover exhausted | cmp - "$work/scenarios"
 echo "C1 session readiness, retry and diagnostic checks passed"
