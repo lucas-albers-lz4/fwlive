@@ -55,6 +55,11 @@ add `--installed`, point `FEED` at the archived #1667 private 1-r6 feed
 and choose fresh result directories. Only the default mode stages the
 six source files. All C1 modes exercise missing components.
 
+For the [fallback comparison](../../../docs/developer/ucode-rpc-validation.md#installed-fallback-comparison),
+use `--public` with the archived public v0.1.67 feed. This runs standalone
+and optional-runtime guests. Use `--skew` with `--installed` or `--rebuilt`
+to test present but incorrect Poll fingerprints in a separate C1 guest.
+
 For the [#1685 rebuild](../../../docs/evidence/issue-1667/rebuilt.md),
 use `--rebuilt` with its private feed in either `smoke.py` or `migration.py`.
 It shares version strings with the archived installed pair. The runner

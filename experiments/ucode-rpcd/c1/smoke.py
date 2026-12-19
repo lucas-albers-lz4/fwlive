@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Exercise the C1 overlay, installed C1 pair or submitted #1662 pair offline."""
+"""Exercise the C1 overlay, installed pair, submitted pair or public feed offline."""
 
 import argparse
 from pathlib import Path
@@ -23,13 +23,16 @@ def insert(script, anchor, snippet):
     return "".join(lines)
 
 
-def guest(submitted=False, *, installed=False, rebuilt=False, services=False):
-    if sum((submitted, installed, rebuilt)) > 1:
+def guest(submitted=False, *, installed=False, rebuilt=False, services=False, public=False, skew=False):
+    if sum((submitted, installed, rebuilt, public)) > 1:
         raise ValueError("select only one package profile")
     installed = installed or rebuilt
-    if services and not installed:
-        raise ValueError("service checks require the installed C1 pair")
-    script = insert(DRIVER.read_text(), 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
+    if (services or skew) and not installed:
+        raise ValueError("service and skew checks require the installed C1 pair")
+    traced = 'echo "PASS $mode Poll, Rules and PTR worker selection and replies"'
+    script = DRIVER.read_text()
+    if not public:
+        script = insert(script, 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
     # Keep the archived driver byte-identical. Gate all generated profiles
     # on session alone, since some probes require fwlive to be absent.
     script = insert(script, "login() {", "session.inc")
@@ -37,6 +40,8 @@ def guest(submitted=False, *, installed=False, rebuilt=False, services=False):
     if script.count(backoff) != 1:
         raise ValueError("expected one login backoff")
     script = script.replace(backoff, '\t\tlogin_failure "$attempt"\n' + backoff)
+    if public:
+        return insert(script, traced, "feed-fallback.inc")
     if submitted:
         return script
     # Both inserts follow the same anchor. The service checks run after
@@ -62,6 +67,8 @@ def guest(submitted=False, *, installed=False, rebuilt=False, services=False):
         script = insert(script, anchor, snippet)
     if rebuilt:
         script = insert(script, "echo 'PASS installed C1 paths and modes'", "rebuilt.inc")
+    if skew:
+        script = insert(script, traced, "fingerprint.inc")
     return script
 
 
@@ -81,8 +88,17 @@ def stage(args, work):
             pins = evidence / "issue-1667" / f"pair-{arch}.sha256"
         else:
             pins = evidence / "issue-1662" / f"smoke-{arch}.sha256"
+    if args.public:
+        # Reuse the migration's public v0.1.67 pins. Only the base archive
+        # and version strings are common to the two 1-r5 profiles.
+        public = runpy.run_path(str(HERE / "migration.py"))["PUBLIC"]
     for line in pins.read_text().splitlines():
         expected, name = line.split()
+        if args.public and name.startswith("feed/"):
+            name = name.replace("luci-lib-fwlive", "fwlive-poll-runtime")
+            expected = public[Path(name).name]
+        if args.public and name == "fwlive-feed.rsa.pub":
+            expected = runner["FEED_KEY"]
         target = fixture / name
         if name == "guest.sh":
             # Check the original reference driver before adding the common probes.
@@ -98,8 +114,9 @@ def stage(args, work):
         if digest(target) != expected:
             raise ValueError(name)
     (fixture / "guest.sh").write_text(guest(
-        args.submitted, installed=args.installed, rebuilt=args.rebuilt, services=args.services))
-    if not (args.submitted or installed):
+        args.submitted, installed=args.installed, rebuilt=args.rebuilt, services=args.services,
+        public=args.public, skew=args.skew))
+    if not (args.submitted or installed or args.public):
         for name in ["fwlive", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
             shutil.copyfile(HERE / name, fixture / name)
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
@@ -118,11 +135,13 @@ def main():
     mode.add_argument("--installed", action="store_true", help="use the #1667 C1 pair without the overlay")
     mode.add_argument("--rebuilt", action="store_true", help="use the #1685 corrected C1 pair without an overlay")
     mode.add_argument("--submitted", action="store_true", help="use the #1662 pair without the overlay")
+    mode.add_argument("--public", action="store_true", help="test v0.1.67 standalone and optional feed fallbacks")
+    parser.add_argument("--skew", action="store_true", help="inject a mismatched fingerprint in installed C1")
     parser.add_argument("--tcg", action="store_true", help="software emulation for x86 functional checks")
     parser.add_argument("--services", action="store_true", help="test service recovery with --installed or --rebuilt")
     args = parser.parse_args()
-    if args.services and not (args.installed or args.rebuilt):
-        parser.error("--services requires --installed or --rebuilt")
+    if (args.services or args.skew) and not (args.installed or args.rebuilt):
+        parser.error("--services and --skew require --installed or --rebuilt")
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -131,6 +150,9 @@ def main():
         if digest(image) != runner["IMAGES"][args.arch]:
             raise ValueError("unexpected image")
         stage(args, work)
+        if args.public:
+            runner["boot"](args.arch, "standalone", work, args.results, tcg=args.tcg)
+            (work / "guest.qcow2").unlink()
         runner["boot"](args.arch, "optional", work, args.results, tcg=args.tcg)
 
 

@@ -1694,6 +1694,23 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
 - Next: exercise these responses on an installed upstream pair. Full audit
   deferred because this UI change exposed no broader issue or release gate.
 
+### Installed read fallback checks (#1663)
+
+- Host. The [guest assembly tests](../../tests/qemu-acl-session-harness.test.sh)
+  verify separate public and C1 probes within the worker trace and reject
+  mixed profiles. Both generated scripts passed shell syntax and ShellCheck
+  0.11.0. All six pre-existing guest variants matched their previous bytes.
+  The archived v0.1.67 app passed its package payload check.
+- Manual. On each architecture the public and rebuilt profiles rejected
+  each other's app before creating the fixture disk. The public run reuses
+  the migration pins and published key digest. The [two probes](ucode-rpc-validation.md#installed-fallback-comparison)
+  use fixed paths and labels inside disposable networkless guests.
+  The worker trace omits credentials, arguments and reply bodies. Removal
+  follows the restored-file hash check. The shipped launcher, helpers and
+  ACL are unchanged.
+- Next. Run the installed comparison on both targets. Defer the full audit
+  because this lab-only change raised no broader finding.
+
 ### 2026-12-19 WAN removal with real UCI (#1664)
 
 The `native-host` PR job builds pinned host tools and runs this fixture
@@ -1959,6 +1976,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Optional and required runtime behavior (#1663) | 2026-12-19 | Scoped host and manual | [Installed fallback checks](#installed-read-fallback-checks-1663) cover fixture separation and input pins. |
 | Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |
 | Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
