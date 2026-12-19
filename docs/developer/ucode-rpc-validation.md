@@ -24,12 +24,37 @@ separate System Log grant.
 | `enable_wan_logging` | Both companions use `toggle.sh` and `preflight-entry.uc` with the enable action. | The WAN fallback rules below apply. |
 | `disable_wan_logging` | Both companions use the same scripts with the disable action. | The same WAN fallback rules apply. |
 
-Both WAN actions use the same native transaction modules. Only an explicit
-preflight fallback can start the compatibility capture procedure. This
-procedure can try `installed-entry.uc`. If the compatibility check refuses
-the operation before a transaction starts, the script can use the shell
-writer. If a worker fails after a possible write, the script reports the
-failure. It does not repeat the operation.
+### WAN recovery boundaries for the next LuCI cut
+
+The submitted LuCI pair at `689efdddab66` and the 25.12 feed at `6977ad0`
+install `current/wan/toggle.sh` as `/usr/libexec/fwlive-wan-native/toggle.sh`.
+The C1 dispatcher work in #1662 must preserve the following recovery routes
+until a replacement demonstrates equivalent behavior (#1664).
+
+- **Enable and disable.** Only a successful, explicit `fallback` from
+  `preflight-entry.uc` starts shell capture. A capture error or refusal by
+  `installed-entry.uc --check` can select the shell writer with the captured
+  state. If the firewall snapshot changes after the check, the adapter
+  refuses the operation. A failed preflight or transaction may already have
+  committed. Report the failure without trying another writer.
+- **Removal.** The package removal hook sources `/usr/libexec/fwlive-logging.sh`.
+  If the installed adapter is unreadable, it calls `restore_wan_log_baseline`
+  directly. Otherwise it calls `native_wan_restore`. This function uses the
+  native transaction only when `/etc/fwlive/wan-log-baseline-v2` is a regular
+  file and `installed-entry.uc --check restore` succeeds. A failed transaction
+  goes back to the hook for logging. The hook exits successfully so removal
+  can finish.
+- **Legacy marker.** Without a v2 file or after a refused restore check,
+  the adapter calls the shell restore helper. The helper refuses to restore
+  a legacy `/etc/fwlive/wan-log-baseline` because it lacks a zone identity.
+  It retains the marker for manual recovery.
+
+Run `sh tests/fwlive-wan-recovery.test.sh` and
+`busybox ash tests/fwlive-wan-recovery.test.sh` for the staged host checks.
+They exercise the prepared adapter and extracted removal hook with stubbed
+workers and UCI. The legacy and malformed-marker cases use the real shell
+restore helper. Qualification in #1664 and #1667 still requires real UCI,
+firewall reload and package lifecycle tests on the proposed pair.
 
 ### Operations to validate
 
