@@ -23,7 +23,9 @@ def insert(script, anchor, snippet):
     return "".join(lines)
 
 
-def guest(submitted=False, *, installed=False):
+def guest(submitted=False, *, installed=False, services=False):
+    if services and (not installed or submitted):
+        raise ValueError("service checks require the installed C1 pair")
     script = insert(DRIVER.read_text(), 'before=$(sha256sum /etc/config/firewall)', "transport.inc")
     # Keep the archived driver byte-identical. Gate all three generated profiles
     # on session alone, since some probes require fwlive to be absent.
@@ -34,6 +36,10 @@ def guest(submitted=False, *, installed=False):
     script = script.replace(backoff, '\t\tlogin_failure "$attempt"\n' + backoff)
     if submitted:
         return script
+    # Both inserts follow the same anchor. The service checks run after
+    # registration has restored the guard and obtained a fresh reader.
+    if services:
+        script = insert(script, 'sha256sum -c "$work/installed"', "services.inc")
     script = insert(script, 'sha256sum -c "$work/installed"', "registration.inc")
 
     # Change APK identity only. The libexec directory is unchanged.
@@ -83,7 +89,7 @@ def stage(args, work):
             shutil.copyfile(source / target.name, target)
         if digest(target) != expected:
             raise ValueError(name)
-    (fixture / "guest.sh").write_text(guest(args.submitted, installed=args.installed))
+    (fixture / "guest.sh").write_text(guest(args.submitted, installed=args.installed, services=args.services))
     if not (args.submitted or args.installed):
         for name in ["fwlive", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
             shutil.copyfile(HERE / name, fixture / name)
@@ -103,7 +109,10 @@ def main():
     mode.add_argument("--installed", action="store_true", help="use the #1667 C1 pair without the overlay")
     mode.add_argument("--submitted", action="store_true", help="use the #1662 pair without the overlay")
     parser.add_argument("--tcg", action="store_true", help="software emulation for x86 functional checks")
+    parser.add_argument("--services", action="store_true", help="test service recovery with --installed")
     args = parser.parse_args()
+    if args.services and not args.installed:
+        parser.error("--services requires --installed")
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)

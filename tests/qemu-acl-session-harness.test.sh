@@ -174,13 +174,25 @@ root, work = map(Path, sys.argv[1:])
 sys.modules["pexpect"] = ModuleType("pexpect")
 c1 = root / "experiments/ucode-rpcd/c1"
 guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
-for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", guest(installed=True))]:
+installed = guest(installed=True)
+services = guest(installed=True, services=True)
+probe = (c1 / "services.inc").read_text()
+assert services.count(probe) == 1 and services.replace(probe, "") == installed
+assert services.index("PASS missing $part") < services.index(probe) < services.index("pkg del luci-app-fwlive")
+for submitted in (True, False):
+    try:
+        guest(submitted, services=True)
+    except ValueError:
+        continue
+    raise AssertionError("accepted service checks outside the installed profile")
+for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", installed), ("services", services)]:
+    assert (probe in script) == (name == "services")
     assert ((c1 / "overlay.inc").read_text() in script) == (name == "overlay")
-    assert ((c1 / "installed.inc").read_text() in script) == (name == "installed")
+    assert ((c1 / "installed.inc").read_text() in script) == (name in ("installed", "services"))
     assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
     (work / name).write_text(script)
 PY
-for mode in submitted overlay installed; do
+for mode in submitted overlay installed services; do
 	sh -n "$work/$mode"
 	shellcheck -s sh --severity=warning "$work/$mode"
 done
