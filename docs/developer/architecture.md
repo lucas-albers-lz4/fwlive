@@ -5,7 +5,8 @@ rpcd object receives read requests and WAN logging requests.
 
 The [C1 experiment](../../experiments/ucode-rpcd/c1/README.md) keeps the
 rpcd executable boundary and the compiled parent guard. It moves method
-selection into one ucode process in a disposable guest only.
+selection into one ucode process. The private LuCI cut packages the same
+files used in the disposable guest overlay.
 
 ## Data path
 

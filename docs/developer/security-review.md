@@ -1547,6 +1547,20 @@ should carry a note saying what would raise it.
   Full pass deferred for this experiment-only change. The baseline does
   not establish C1 correctness, worker cancellation or forwarding impact.
 
+### 2026-12-19 private C1 source export (#1666)
+
+- `host` — `tests/fwlive-upstream-cut.test.sh` compares selected source
+  bytes, ACL and private modes after the simulated LuCI preparation.
+  The fixture preserves a dispatcher formatting change, rejects a tracker
+  reference and a C1 symlink, checks the private library version floor
+  and excludes stock readers. The app-only cut retains its shell checks.
+- `manual` — Built the private pair in isolated x86-64 and ARM64 SDKs
+  from the C1 files at `ab94f82e`. The extracted launcher, dispatcher,
+  policy, admission, WAN adapter, load helper, WAN modules and ACL matched
+  their sources. Verified private modes and the `1-r6` dependency.
+  Repeat the byte and mode checks on the combined release candidate
+  under #1667. These builds do not qualify runtime behavior or upgrades.
+
 ### 2026-12-14 installed RPC smoke (#1623)
 
 - `lab` — [Four disposable OpenWrt 25.12.5 boots](../evidence/issue-1623-installed-rpc.md)

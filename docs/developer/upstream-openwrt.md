@@ -115,7 +115,7 @@ OpenWrt uses that repository as the LuCI feed.
 
 ## Private native package experiment
 
-Use a clean checkout of both feed packages. Give the command a new
+Use a clean checkout of both feed packages and `experiments/ucode-rpcd/c1/`. Give the command a new
 destination directory. This mode refuses `--replace` and `--allow-dirty`.
 
 The command creates a private fixture. Use the fixture only for local tests.
@@ -143,18 +143,45 @@ requires a `src/Makefile` for target compilation, stages the install through
 The app already owns RPC registration and the library needs only the private
 guard, readers and modules under `/usr/libexec/fwlive-poll-runtime/`.
 
-The app selects `+luci-lib-fwlive` once in `LUCI_DEPENDS`. The exporter reads
-`PKG_VERSION` and `PKG_RELEASE` from the exported library recipe to generate
-the minimum version, for example `LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r5)`.
+The private library includes `hot.uc` beside `adaptive-state.uc`. The
+exporter increments the feed recipe's release by one for this additional
+file. The previous private `1-r5` library lacks it. The app selects
+`+luci-lib-fwlive` once in `LUCI_DEPENDS` and requires the resulting
+version, currently `LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r6)`.
 The [LuCI NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15)
 uses the same version mechanism. The library needs `ucode-mod-resolv` for PTR.
 Requesting the app should install the compatible library and resolver module.
-The preparation step sets private file modes after checkout, including SNAPSHOT builds.
 
-The app contains one executable RPC entry point, the ACL, and the WAN
-removal hook. The cut script does a check of the classifier fingerprint
-before it changes the generator comment. Both packages contain the
-fingerprint.
+### Complete C1 files in the private cut
+
+The cut takes the app, library and [C1 sources](../../experiments/ucode-rpcd/c1/README.md)
+from the commit in `LOCAL-ONLY`. Only the private cut selects C1. It
+retains the browser logd cleanup, gettext reference mapping, locale and
+CSS pruning, classifier fingerprint check and LuCI include normalization.
+The separate app-only export still specializes its shell reader.
+
+The app owns the ACL, WAN removal hook and only RPC entry point.
+`root/usr/libexec/rpcd/fwlive` starts the library guard. Its fixed
+companion path is `/usr/libexec/fwlive-poll/fwlive.sh`. Despite the
+historical suffix, this is the complete executable `dispatcher.uc`.
+The app also installs the policy, admission, window, fingerprint,
+WAN adapter and transaction helpers. The stock companion and shell
+readers are absent. No SDK step parses or assembles RPC code.
+`Build/Prepare/luci-app-fwlive` restores private modes after Git checkout
+for both release and SNAPSHOT builds.
+
+Compare the contents of the cut and extracted APKs with the source commit.
+Check `fwlive`, `dispatcher.uc`, `admission.uc`, `policy.uc` and `wan.sh`
+in the app, and `hot.uc` in the library. Check the ACL, poll fingerprint
+and WAN modules separately. The launcher, dispatcher, WAN adapter and two
+private app directories must be `0700`. Files inside those directories
+other than the dispatcher and adapter must be `0600`.
+
+When preparing the two LuCI commits, stage `libs/luci-lib-fwlive` first
+with subject prefix `luci-lib-fwlive:`, then `applications/luci-app-fwlive`
+with prefix `luci-app-fwlive:`. Check both diffs separately. The cut
+contains only the POT. Preserve the Spanish Weblate seed byte for byte
+as a separate copy step after verifying the template.
 
 To do the package check:
 

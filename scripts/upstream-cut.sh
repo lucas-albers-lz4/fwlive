@@ -33,6 +33,7 @@ ALLOW_DIRTY=0
 LOCAL_NATIVE=0
 NATIVE_HEAD=HEAD
 RUNTIME=openwrt-feed/fwlive-poll-runtime
+C1=experiments/ucode-rpcd/c1
 OUT=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -64,6 +65,10 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	fi
 	if [[ -n "$(git status --porcelain --untracked-files=all -- "$RUNTIME")" ]]; then
 		echo "ERROR: uncommitted changes under $RUNTIME" >&2
+		exit 1
+	fi
+	if [[ -n "$(git status --porcelain --untracked-files=all -- "$C1")" ]]; then
+		echo "ERROR: uncommitted changes under $C1" >&2
 		exit 1
 	fi
 	NATIVE_ROOT="$OUT"
@@ -188,12 +193,22 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	fi
 	git archive "$NATIVE_HEAD:$RUNTIME" | tar -x -C "$NATIVE_RUNTIME"
 	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
-	# Change only the package identity. Both variants own the same private
-	# executables, so advertise their conflict and keep all guard paths intact.
+	# The app and library must come from the same commit as the C1 sources.
+	# Stage only the six selected files. Reject links before reading any file.
+	mkdir "$NATIVE_ROOT/c1"
+	sources=(fwlive dispatcher.uc policy.uc admission.uc wan.sh hot.uc)
+	git archive "$NATIVE_HEAD:$C1" "${sources[@]}" | tar -x -C "$NATIVE_ROOT/c1"
+	upstream_cut_verify_no_symlinks "$NATIVE_ROOT/c1"
+	for file in "${sources[@]}"; do
+		[[ -f "$NATIVE_ROOT/c1/$file" ]] || { echo "ERROR: missing C1 file $file" >&2; exit 1; }
+	done
+	mv "$NATIVE_ROOT/c1/hot.uc" "$NATIVE_RUNTIME/files/"
+	# Both variants own the same private executables. Keep guard paths intact.
 	# APK omits CONFLICTS. Its FormatDepends requires a version on every
 	# EXTRA_DEPENDS item, so cover every published runtime starting at 0.
 	# shellcheck disable=SC2016 # Literal Make expressions.
 	sed -i -e 's/^PKG_NAME:=fwlive-poll-runtime$/PKG_NAME:=luci-lib-fwlive/' \
+		-e 's| ./files/poll-owner\.uc | ./files/hot.uc ./files/poll-owner.uc |' \
 		-e 's|^define Package/fwlive-poll-runtime|define Package/luci-lib-fwlive|' \
 		-e 's/BuildPackage,fwlive-poll-runtime/BuildPackage,luci-lib-fwlive/' \
 		-e '/^  CATEGORY:=LuCI$/a\  SUBMENU:=7. Libraries\n  CONFLICTS:=fwlive-poll-runtime\n  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!fwlive-poll-runtime (>=0))' \
@@ -201,6 +216,10 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
 	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
 	[[ "$version" =~ ^[0-9]+([.][0-9]+)*$ && "$release" =~ ^[0-9]+$ ]] || exit 1
+	# The previous private library lacks hot.uc. Do not let apk keep it.
+	release=$((10#$release + 1))
+	sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$release/" "$NATIVE_RUNTIME/Makefile"
+	grep -Fq './files/hot.uc' "$NATIVE_RUNTIME/Makefile"
 	native_floor="luci-lib-fwlive (>=$version-r$release)"
 else
 	rm -rf "$OUT"
@@ -227,16 +246,22 @@ rm -f "$OUT/apk-recipe-profile"
 sed -i '/^-include \.\/legacy\/prepare\.mk$/d' "$OUT/Makefile"
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	# The build dependency alone lets apk keep an older installed guard.
-	# Reapply private modes at SDK build time, after the Git checkout.
-	# A SNAPSHOT build must run the same hook without a release check.
 	sed -i -e '/^LUCI_DEPENDS:=/s/$/ +luci-lib-fwlive/' \
 		-e "/^LUCI_DEPENDS:=/a LUCI_EXTRA_DEPENDS:=$native_floor" \
-		-e 's|^-include ./current/prepare.mk$|include ./current/prepare.mk|' \
 		-e '/^# \(End feed\|Feed\) WAN restore route$/d' "$OUT/Makefile"
-	# shellcheck disable=SC2016 # Literal Make variables.
-	sed -i -e '/^include $(INCLUDE_DIR)\/version.mk$/d' \
-		-e '/^FWLIVE_CURRENT_SERIES:=/d' \
-		-e '/^ifneq ($(FWLIVE_CURRENT_SERIES),)$/d' -e '${ /^endif$/d; }' "$OUT/current/prepare.mk"
+	# Only permissions need restoring after Git checkout. Use luci.mk's
+	# per-package preparation step after it copies the complete root tree.
+	# shellcheck disable=SC2016
+	sed -i '/^-include \.\/current\/prepare\.mk$/c\
+define Build/Prepare/luci-app-fwlive\
+	chmod 0700 $(PKG_BUILD_DIR)/root/usr/libexec/rpcd/fwlive\
+	cd $(PKG_BUILD_DIR)/root/usr/libexec && \\\
+		chmod 0700 fwlive-poll fwlive-wan-native && \\\
+		chmod 0600 fwlive-poll/* fwlive-wan-native/* && \\\
+		chmod 0700 fwlive-poll/fwlive.sh fwlive-poll/wan.sh\
+endef' "$OUT/Makefile"
+	sed -i -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
+		-e '/fwlive-is-firewall-event\./d' "$OUT/README.md"
 	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
 	printf '%s\n' '## Dependencies' '' \
 		'The app requires luci-lib-fwlive for its compiled guards and readers.' \
@@ -363,6 +388,9 @@ def clean(s):
 
 root = Path(sys.argv[1])
 for path in root.rglob('*'):
+    # Current WAN workers and the poll window must pass through verbatim.
+    if path.relative_to(root).parts[0] == 'current':
+        continue
     if not path.is_file() or path.suffix in {'.pot', '.json'}:
         continue
     try:
@@ -395,7 +423,26 @@ fi
 
 }
 upstream_cut_guarded_rewrite "$OUT"
-python3 "$ROOT/scripts/upstream-logd.py" "$OUT"
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	# Copy C1 after comment cleanup. The artifact scanner rejects tracker
+	# references in these files instead of modifying the sources.
+	libexec="$OUT/root/usr/libexec"
+	poll="$libexec/fwlive-poll"
+	mkdir "$poll"
+	mv "$NATIVE_ROOT/c1/fwlive" "$libexec/rpcd/fwlive"
+	# The compiled guard uses this private pathname for its ucode companion.
+	mv "$NATIVE_ROOT/c1/dispatcher.uc" "$poll/fwlive.sh"
+	mv "$NATIVE_ROOT/c1/"{admission.uc,policy.uc,wan.sh} "$poll/"
+	rmdir "$NATIVE_ROOT/c1"
+	mv "$OUT/current/"{poll-window.uc,poll-native-1} "$poll/"
+	mv "$OUT/current/wan" "$libexec/fwlive-wan-native"
+	rm "$OUT/current/"{admission.sh,peer-dispatch.sh,fwlive-entry,prepare.sh,prepare.mk}
+	rmdir "$OUT/current"
+	rm "$libexec/"{fwlive-adaptive-cap.sh,fwlive-log-filter.sh,fwlive-is-firewall-event.sh,fwlive-is-firewall-event.awk}
+	python3 "$ROOT/scripts/upstream-logd.py" "$OUT" --native
+else
+	python3 "$ROOT/scripts/upstream-logd.py" "$OUT"
+fi
 
 # The logd export remaps view references. All other referenced files retain line counts.
 upstream_cut_verify_pot_refs() {
@@ -1010,6 +1057,11 @@ drop_count=$(git ls-tree -r --name-only "HEAD:$PKG" | awk -v native="$LOCAL_NATI
 if [ "$DROP_CSS" -eq 1 ]; then
 	drop_count=$((drop_count + 1))
 fi
+if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	# Five feed hook files removed. Four private C1 files replace the
+	# four shell read helpers. All other app files move or stay in place.
+	drop_count=$((drop_count + 5))
+fi
 expected=$((src_count - drop_count))
 out_count=$(find "$OUT" -type f | wc -l)
 if [ "$out_count" -ne "$expected" ]; then
@@ -1155,7 +1207,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	# compatible with an installed feed runtime of the same revision.
 	spec="$NATIVE_RUNTIME/files/classify-spec.uc"
 	fingerprint="$NATIVE_RUNTIME/files/poll-native-1"
-	cmp "$OUT/current/poll-native-1" "$fingerprint"
+	cmp "$poll/poll-native-1" "$fingerprint"
 	sha256sum "$spec" | cut -d' ' -f1 | cmp - "$fingerprint"
 	sed -i '2s|^// Generated from CLASSIFY_SPEC .*|// Generated classifier snapshot.|' "$spec"
 	upstream_cut_verify_artifacts "$NATIVE_RUNTIME"
@@ -1163,7 +1215,11 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		echo "ERROR: URL in local package pair" >&2
 		exit 1
 	fi
-	grep -Fxq 'include ./current/prepare.mk' "$OUT/Makefile"
+	grep -Fxq 'define Build/Prepare/luci-app-fwlive' "$OUT/Makefile"
+	if grep -Eq 'current/prepare|Fwlive/PrepareCurrentPoll' "$OUT/Makefile"; then
+		echo 'ERROR: feed preparation hook remains in native package' >&2
+		exit 1
+	fi
 	grep -Fxq 'PKG_NAME:=luci-lib-fwlive' "$NATIVE_RUNTIME/Makefile"
 	grep -Fxq 'define Package/luci-lib-fwlive' "$NATIVE_RUNTIME/Makefile"
 	grep -Fxq 'define Package/luci-lib-fwlive/install' "$NATIVE_RUNTIME/Makefile"

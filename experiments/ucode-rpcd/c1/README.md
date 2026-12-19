@@ -1,8 +1,9 @@
 # C1 executable dispatcher lab (#1662, #1663)
 
-This directory is outside the feed. No package installs these files. Keep the
-legacy implementation as a recovery baseline until qualification. Do not copy
-these files to a live router.
+The [private native cut](../../../docs/developer/upstream-openwrt.md#complete-c1-files-in-the-private-cut)
+selects six files from this directory. The public feed does not install
+them. Keep the proven recovery implementation until qualification.
+Use only disposable guests for the tests below.
 
 ## Process and trust boundaries
 
