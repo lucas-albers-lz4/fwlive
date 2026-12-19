@@ -194,10 +194,9 @@
 				throw new Error('fetch failed: ' + url + ' (' + r.status + ')');
 			return r.text();
 		});
-		const body = "'use strict';\n" + src
-			.replace(/^'use strict';\s*/m, '')
-			.replace(/^\/\*[\s\S]*?\*\/\s*/m, '')
-			.replace(/^'require [^']+';[^\n]*\n/gm, '');
+		/* Dependencies are passed below. The require directives are harmless
+		 * string literals, and packaged code can start on the same line. */
+		const body = "'use strict';\n" + src;
 		const fn = new Function('baseclass', ...depNames, body);
 		return fn(baseclass, ...depValues);
 	}
@@ -221,10 +220,7 @@
 		const viewSrc = await fetch(RES + '/view/status/fwlive.js').then(function(r) {
 			return r.text();
 		});
-		const viewBody = "'use strict';\n" + viewSrc
-			.replace(/^'use strict';\s*/m, '')
-			.replace(/^\/\*[\s\S]*?\*\/\s*/m, '')
-			.replace(/^'require [^']+';[^\n]*\n/gm, '');
+		const viewBody = "'use strict';\n" + viewSrc;
 		const viewFn = new Function(
 			'view', 'poll', 'rpc', 'log', 'constants', 'css', 'tint', 'chips', 'logging',
 			'table', 'links', 'buffer', 'hostname', 'proto', 'pollCoordinator', 'renderPolicy', 'renderScheduler', 'E', '_', 'document', 'window', 'localStorage',
