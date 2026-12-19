@@ -4,6 +4,7 @@
 limits. Both packages together shrank by about 28% on each target.
 One of 18 comparisons remains inconclusive. Another required a worker
 overlap retry, which needs review before accepting the result.
+See the [log analysis and proposed controls](controls.md).
 
 ## What ran
 
