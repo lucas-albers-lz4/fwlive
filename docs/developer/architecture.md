@@ -3,6 +3,10 @@
 The LuCI view uses JavaScript in the browser. On the router, one `fwlive`
 rpcd object receives read requests and WAN logging requests.
 
+The [C1 experiment](../../experiments/ucode-rpcd/c1/README.md) keeps the
+rpcd executable boundary and the compiled parent guard. It moves method
+selection into one ucode process in a disposable guest only.
+
 ## Data path
 
 This diagram shows the shell Poll path. The

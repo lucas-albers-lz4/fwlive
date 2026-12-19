@@ -1594,6 +1594,30 @@ guest evidence. At the next `v*` tag, recheck release pins and full usign;
 before packaging experimental RPC methods, prove the documented installed
 authorization, byte, deadline and process-tree boundaries.
 
+### 2026-12-18 isolated executable lab (#1662, #1663)
+
+The [C1 lab](../../experiments/ucode-rpcd/c1/README.md) changes only an
+offline guest overlay. The launcher execs the installed guard. The dispatcher
+binds both poll grants to one session, bounds input, validates the fingerprint
+and holds a private slot through the owner call. Peer commands are constants.
+Only the two write methods select the WAN adapter. No ACL or package change.
+
+Host checks cover schema, invalid input, grant ordering and marker rejection.
+The guest checks both missing readers, missing poll workers, marker failure, separate
+grants, all six replies and WAN restoration. The harness verifies pinned inputs
+before staging and reuses the no-network boot. The overlay is test code outside
+the signed packages. Cancellation, descriptor inheritance and resource limits
+remain review gates before rollout.
+
+**2026-12-19 host follow-up.** The original oversized fixture produced only
+three bytes and passed with the size guard removed. With valid JSON and
+mocked grants, `authorizePoll` accepted 131,072 bytes, connected once and
+checked both grants. It rejected 131,073 bytes before connecting. The revised
+test failed in separate copies that removed the guard, rejected the exact
+limit or connected before rejecting overflow. This test-only change leaves
+the dispatcher, ACL and WAN recovery unchanged. Full audit deferred because
+the gap was confined to the fixture. Next, check transport limits separately.
+
 ### 2026-12-02 scoped review at [`8f997ae8be`](https://github.com/lucas-albers-lz4/fwlive/tree/8f997ae8bef4685ea9ff8e5a350b04e2a4d3e1e7)
 
 | Surface | Evidence | Result |
