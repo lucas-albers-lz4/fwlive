@@ -64,8 +64,15 @@ Both a missed observation and sequential workers fit the data.
 
 ## Proposed diagnosis only
 
+First verify that the pinned guest exposes kernel process events and loss counters.
+If a test process tree cannot be reconstructed without gaps, stop.
+Do not substitute procfs samples for missing events.
+
 Plan three trials in one fresh short-512 boot per build.
 Keep the sampler, client gate and workload order. Disable retries.
+In a diagnostic copy of the driver, record each overlap miss instead
+of exiting on that miss. Continue only if all other checks pass,
+including reply validation, fixed windows and cleanup. Emit no acceptance verdict.
 Record every attempt with one guest monotonic clock across CPUs.
 
 - Timestamp gate release, each request send and each final response byte.
@@ -93,7 +100,13 @@ Use the [reference host](../issue-1662/baseline.md#poll-workload),
 [pinned x86 image](../issue-1662/baseline.md#input-identities) and Q35 KVM.
 Verify the [submitted](../issue-1662/smoke-x86.sha256) and
 [C1](poll-x86.sha256) package hashes and signed indexes offline.
-Alternate build order across five fresh boot pairs per configuration.
+Preinstall each pair offline in its own disposable VM.
+Stage identical observers, test accounts and log settings.
+Shut down cleanly and pin each disk snapshot by hash.
+
+For each trial, start a new VM with a fresh overlay on its build's snapshot.
+Never resume VM memory. Record the guest boot ID.
+Alternate build order across five boot pairs per configuration.
 Keep the host otherwise idle. Discard no warm-up samples.
 
 Compare the three original networkless profiles separately for controls 1–3.
@@ -110,9 +123,10 @@ The 10 ms floor prevents small absolute changes from dominating short calls.
 
 ### 1. Cold startup
 
-Before rpcd starts, subscribe to ubus registration events and start the trace.
-Time rpcd exec to registration of `fwlive` after reboot. Verify all six signatures.
-Before restarting any service, issue one authorized 2,000-row Poll.
+Preflight the process trace and ubus subscription on a separate boot.
+Require both observers to be ready before rpcd starts on every measured boot.
+Time rpcd exec to the first `fwlive` registration event. Verify all six signatures.
+Seed the fixed log window. Issue one authorized 2,000-row Poll before any service restart.
 Time its worker fork to the guarded source's `/bin/ubus` exec.
 Compare five-boot medians separately for registration and dispatch.
 
@@ -140,15 +154,22 @@ Use rank 95 of each 100 sorted durations to expose stalls hidden by a median.
 
 Use the [routed harness](../../developer/qemu-lab.md#forwarding-slo-topology-306--344)
 with isolated LAN and WAN virtio TAPs on both memory and CPU profiles.
-Keep management traffic separate. Use one 100 Mbit/s TCP stream, 10-second
-windows, 20 pings, console level 4 and 25 logged packets/s per direction.
-Run one no-viewer window then one active LuCI viewer window per boot.
-Test adaptive on and off separately.
+Keep management traffic separate. Use console level 4 and an
+[nft logging rate limit](../../../scripts/qemu-forwarding-slo-guest.sh)
+of 25 packets/s per direction.
+Use separate groups for `--adaptive on` and `--adaptive off`.
 
-Require five valid window pairs per build, profile and mode.
-Retain [all report checks](../../developer/qemu-lab.md#reusing-the-harness),
-including zero ping loss, observed Poll replies and completed drain.
-Keep raw reports. Flag mismatched viewer cadence or request sizes before comparison.
+1. Run the [driver](../../../scripts/qemu-forwarding-slo-run.sh) once per boot with its mode and
+   `--pairs 1 --bitrate 100M --streams 1 --duration 10 --ping-count 20`.
+   Save each no-viewer and active LuCI viewer pair using a unique `--report-file`.
+   Omit `--enforce` because it would apply the median limits to one pair.
+2. Require five distinct boot IDs per build, profile and mode.
+   Check each pair for valid traffic, zero ping loss, observed Poll replies and completed drain.
+   Flag mismatched viewer cadence or request sizes. Retain every raw report.
+3. Pool copies of the ten `samples` records per group.
+   Renumber both records from each boot together, from 1 through 5.
+   Call `buildReport` with `expectedPairs: 5` and matching settings.
+   Require [all aggregate checks](../../developer/qemu-lab.md#reusing-the-harness) before comparing build medians.
 
 | Per-pair measure | [Existing median limit](../../../tests/lib/fwlive-forwarding-slo-report.mjs) on each build | Maximum C1 median increase over submitted |
 |---|---|---|
