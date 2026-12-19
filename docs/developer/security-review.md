@@ -1625,7 +1625,7 @@ installed hooks on disposable 25.12.5 overlays with `-nic none` and a read-only
 fixture. Only pinned public verification keys enter the guest. No signing,
 release, ACL, exporter or shipped code changed.
 
-- `host` — The runner rejected the #1662 pair in either feed position and
+- `manual` — The runner rejected the #1662 pair in either feed position and
   a modified public APK before boot. The guest script refused a host launch.
   Reviewed fixed commands, quoting, read-only fixture checks, private
   temporary directories and loopback requests. ShellCheck and the existing
