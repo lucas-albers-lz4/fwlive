@@ -1577,6 +1577,10 @@ should carry a note saying what would raise it.
 
 ### 2026-12-19 WAN removal with real UCI (#1664)
 
+The `native-host` PR job builds pinned host tools and runs this fixture
+through `native_status` in `scripts/lib/native-contracts.sh`. The general
+host runner also runs that lane when `FWLIVE_NATIVE_UCI` is set.
+
 - `host` — `tests/fwlive-wan-native-prerm.test.sh` runs the extracted package
   hook, staged adapter and native worker with real libuci and the UCI CLI
   under dash and BusyBox ash. The APK version-shaped removal path commits

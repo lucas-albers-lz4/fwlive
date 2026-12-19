@@ -5,6 +5,11 @@ set -eu
 : "${FWLIVE_NATIVE_UCI:?set to an absolute native UCI executable}"
 case "$FWLIVE_NATIVE_UCI" in /*) ;; *) exit 2 ;; esac
 [ -x "$FWLIVE_NATIVE_UCI" ] || exit 2
+module_dir=${UCODE_MODULE_DIR:-}
+case "$module_dir" in
+	''|/*) ;;
+	*) module_dir=$PWD/$module_dir ;;
+esac
 pkg=$(CDPATH='' cd -- "$(dirname "$0")/../openwrt-feed/luci-app-fwlive" && pwd)
 umask 077
 fixture=$(mktemp -d /tmp/fwlive-prerm.XXXXXXXX)
@@ -14,14 +19,19 @@ mkdir "$fixture/config" "$fixture/overrides" "$fixture/delta" "$fixture/state" "
 scenario=setup
 fail() { echo "FAIL native prerm $scenario: $*" >&2; exit 1; }
 guard_uci() (
+	# A package hook can catch a worker's exit status and continue.
+	[ ! -e "$fixture/ambient-uci-refused" ] || fail 'earlier call refused ambient UCI state'
 	# libuci can also read from its built-in delta directory.
 	for path in /tmp/.uci/firewall /var/run/uci/firewall; do
-		[ ! -e "$path" ] && [ ! -L "$path" ] || fail "ambient UCI state: $path"
+		if [ -e "$path" ] || [ -L "$path" ]; then
+			: >"$fixture/ambient-uci-refused"
+			fail "ambient UCI state: $path"
+		fi
 	done
 )
 guard_uci
 native() {
-	guard_uci
+	guard_uci || return 1
 	"$FWLIVE_NATIVE_UCI" -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" "$@"
 }
 
@@ -97,11 +107,11 @@ ucode() {
 		restore) echo restore >>"$fixture/workers" ;;
 		*) fail 'unexpected worker action' ;;
 	esac
-	guard_uci
+	guard_uci || return 1
 	[ -f "$staged_worker" ] || return 1
 	set -- -S -- "$staged_worker" "$@"
-	if [ -n "${UCODE_MODULE_DIR:-}" ]; then set -- -L "$UCODE_MODULE_DIR" "$@"; fi
-	"${UCODE_BIN:-ucode}" "$@" 2>>"$fixture/worker-errors"
+	if [ -n "$module_dir" ]; then set -- -L "$module_dir" "$@"; fi
+	command "${UCODE_BIN:-ucode}" "$@" 2>>"$fixture/worker-errors"
 }
 
 run_hook() (
