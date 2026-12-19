@@ -82,9 +82,13 @@ def next_resolver(base):
     return resolver.name
 
 
-def boot(arch, mode, work, results, *, tcg=False):
-    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
-                    "-b", "base.img", "guest.qcow2"], cwd=work, check=True)
+def boot(arch, mode, work, results, *, tcg=False, reuse_overlay=False, reboot=False):
+    if reuse_overlay:
+        if not (work / "guest.qcow2").is_file():
+            raise ValueError("no guest overlay to reboot")
+    else:
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
+                        "-b", "base.img", "guest.qcow2"], cwd=work, check=True)
     ram, cpus = CELLS.get(mode, ("128", "1"))
     script = "poll.sh" if mode in CELLS else "guest.sh"
     if arch == "x86_64":
@@ -109,16 +113,17 @@ def boot(arch, mode, work, results, *, tcg=False):
         guest.expect_exact("Please press Enter to activate this console")
         guest.sendline("")
         guest.expect(r"root@[^\r\n]+:[^#\r\n]*# ")
+        shutdown = 'if [ "$value" = 0 ]; then reboot; else poweroff; fi' if reboot else 'poweroff'
         guest.sendline(
             'for dev in vda vdb; do [ "$(cat /sys/block/$dev/ro)" = 1 ] && break; done; '
             '[ "$(cat /sys/block/$dev/ro)" = 1 ] && mkdir -p /mnt/fixture && '
             'mount -o ro "/dev/$dev" /mnt/fixture && '
             f"cd /mnt/fixture && sh ./{script} --disposable-qemu {arch} {mode}; "
-            r'value=$?; printf "\nSIX_RPC:%s\n" "$value"; poweroff'
+            f'value=$?; printf "\\nSIX_RPC:%s\\n" "$value"; {shutdown}'
         )
         guest.expect(r"\r*\nSIX_RPC:(\d+)\r*\n", timeout=300)
         status = int(guest.match.group(1))
-        guest.expect_exact("reboot: Power down")
+        guest.expect_exact("reboot: Restarting system" if reboot and status == 0 else "reboot: Power down")
         guest.expect(pexpect.EOF)
         guest.close()
         if status != 0 or guest.exitstatus != 0:

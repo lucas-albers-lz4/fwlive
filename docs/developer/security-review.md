@@ -3553,3 +3553,26 @@ compatibility paths, and the authorization and privileged operations that
 require runtime evidence. The comparison covers extracted `.uc` files only.
 It excludes capability markers, ELF binaries, signatures and execution.
 The shipped ACL, dispatch and publishing workflow are unchanged.
+
+### 2026-12-19 installed C1 package switches across reboot (#1667)
+
+- `lab` — The [installed 1-r6 switch](upstream-openwrt.md#replaying-the-installed-c1-switch-across-a-reboot)
+  ran public → private → public on networkless 25.12.5 overlays. The first
+  boot verified both signed fwlive indexes with pinned public keys, checked
+  that the untrusted lab index failed, required the declared package conflict and
+  exercised all six methods with the installed files. The second boot used
+  the same disk and a different kernel boot ID. It preserved APK world, the
+  installed package set, WAN configuration and marker bytes. The volatile
+  WAN generation was absent and the applied nft rule was present before an
+  explicit reload. A new HTTP session reached all four read methods. The
+  app's removal hook then restored WAN before the companion was removed.
+  Returning to the public packages and removing them restored the original
+  package inventory, APK world and configuration.
+- `manual` — Reviewed fixed reboot phase arguments, pinned inputs, the
+  read-only fixture, the 0700 checkpoint directory and the temporary
+  verification keys. Both directions rejected a private feed for the wrong
+  profile before guest boot. The boot command used no NIC and a temporary
+  writable overlay. The test covers a completed WAN transaction and clean
+  reboot. Interrupted transactions, in-place replacement and forwarding are
+  separate qualification work. The full audit remains deferred for this
+  test and documentation delta.
