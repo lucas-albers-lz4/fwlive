@@ -49,7 +49,11 @@ for part in abi-1 guard; do
 	rc=0
 	"$entry" list > "$work/list" || rc=$?
 	[ "$rc" = 125 ]
-	[ ! -s "$work/list" ]
+	cmp "$work/refused-list" "$work/list"
+	rc=0
+	"$entry" call rules </dev/null > "$work/direct" || rc=$?
+	[ "$rc" = 125 ]
+	[ ! -s "$work/direct" ]
 	schema
 	echo "CHECK $part cached RPC failure"
 	rpc_failure rules

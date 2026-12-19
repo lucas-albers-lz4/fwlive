@@ -1626,6 +1626,32 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
 - Next, retain the earlier restart exception. The full audit remains
   deferred because this delta only adds disposable guest tests and evidence.
 
+### 2026-12-19 C1 discovery during incomplete installation (#1667)
+
+- Scope. The private C1 launcher returns a literal empty method object on
+  refused discovery. The guard and ABI checks, exit 125, normal dispatch,
+  status limit and ACL are unchanged. Calls still produce no output on
+  refusal. No new method, shell input, log permission or fallback.
+- Host. The ACL harness compares the exact list bytes and silent Rules
+  refusal with the guard absent, the ABI marker absent or the marker a
+  symlink. Guest assembly keeps the pinned 1-r6 behavior separate. The
+  rpcd security suite and shipped shell checks passed.
+- Lab. In a disposable x86 guest the archived launcher could leave rpcd
+  waiting for a signature after the launcher exited. The session object was
+  visible while local and HTTP logins timed out. With the source launcher
+  mounted over the installed entry, 128 restarts per missing component
+  kept fwlive absent and 16 per repair restored it. Both login paths worked
+  after session registration in all 288 cases.
+- Lab. Four further removal and repair cycles per component on each of
+  x86 and ARM64 checked cached RPC failure, absent registration and repaired
+  nft Rules. The overlay changed only the launcher in the installed pair.
+  Guest driver SHA-256 was
+  `4e959e2b787cbdec5cf32135c91bde63cd2327da43d6653017b3d21a67712a37`.
+- Next. Verify the rebuilt pair without an overlay before qualification.
+  A silent failure later in the exec chain remains outside these checks.
+  Defer the full pass to the release gate. This change addresses the two
+  launcher preconditions without changing the authorization boundary.
+
 ### 2026-12-19 private C1 source export (#1666)
 
 - `host` — `tests/fwlive-upstream-cut.test.sh` compares selected source
