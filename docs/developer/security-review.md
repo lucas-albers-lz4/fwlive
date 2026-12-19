@@ -1607,6 +1607,25 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
 - Next. Keep the unexplained guard-phase exit open under #1667. Defer a
   full audit because this delta only changes offline verification.
 
+### 2026-12-19 installed C1 service recovery (#1667)
+
+- `host` — The ACL harness checks that the service probes appear only
+  in the requested installed profile. Removing the probes reproduces
+  the original installed script. The assembled scripts passed syntax
+  and ShellCheck checks. The rpcd security suite passed.
+- `manual` — Reviewed the read-only fixture and networkless guest guards,
+  fixed nft arguments, PID and executable selection, process start times
+  and exit cleanup. The probe uses fixed requests over loopback HTTP.
+  It prints no credentials, session IDs or reply bodies. The ACL, shipped
+  helpers and package pins are unchanged.
+- `lab` — On the [installed 1-r6 pair](../evidence/issue-1667/installed.md#service-recovery),
+  x86 and ARM64 rejected partial nft data and recovered loopback PTR.
+  Delayed logd triggered load shedding. A failed read preserved adaptive
+  state. Healthy reads restored PTR and raised the cap. Both pools
+  released their original slots without restarting rpcd.
+- Next, retain the earlier restart exception. The full audit remains
+  deferred because this delta only adds disposable guest tests and evidence.
+
 ### 2026-12-19 private C1 source export (#1666)
 
 - `host` — `tests/fwlive-upstream-cut.test.sh` compares selected source

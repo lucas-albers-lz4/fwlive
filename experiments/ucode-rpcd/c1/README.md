@@ -55,6 +55,11 @@ add `--installed`, point `FEED` at the archived #1667 private 1-r6 feed
 and choose fresh result directories. Only the default mode stages the
 six source files. Both C1 modes exercise missing components.
 
+Add `--services` to `--installed` for the
+[service recovery checks](../../../docs/evidence/issue-1667/installed.md#service-recovery).
+Only this combination adds the temporary nft command and daemon pauses.
+The probes keep rpcd and one authenticated reader session running.
+
 To compare with the submitted build, use the same invocation with
 `--submitted`, the private #1662 feed and another new result directory.
 The runner checks the original guest driver and package inputs against

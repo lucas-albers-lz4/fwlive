@@ -151,3 +151,39 @@ session object. Keep this exception open before promotion.
 These checks do not measure performance or establish upgrade, reboot or
 forwarding behavior. The two [poll exceptions](poll.md#matched-medians)
 remain open.
+
+## Service recovery
+
+Use the [replay inputs](#replay) and new private results directories.
+Add `--services` to both `--installed` commands. The
+[service probe](../../../experiments/ucode-rpcd/c1/services.inc)
+runs after guard repair and before package removal.
+It keeps the same rpcd process and authenticated reader session.
+The [lifetime checks](../../developer/ucode-rpc-validation.md#c1-worker-lifetime)
+separately exercise rpcd interruption.
+
+Both pilots stopped during the DNS check. A separate x86 probe showed
+that `pidof dnsmasq` listed both the daemon and its jail supervisor.
+The corrected fixture selects exactly one matching executable.
+It checks the PID and start time before sending signals.
+It allows one second to observe each pause and resume.
+
+On 2026-12-19 the corrected checks passed on x86 Q35 KVM with 128 MiB
+and ARM64 Cortex-A57 TCG with 512 MiB. Each guest used one vCPU.
+Both runs restored the guest configuration and APK world after removal.
+The generated guest script had SHA-256
+`d78f6a3e43dcc00f2e847fb4e1889678084c63272871311b9ee72297e247e4f0`.
+
+| Fault in the disposable guest | Observed result and recovery |
+|---|---|
+| Bind a command over nft that emits one rule and exits 1. | Rules reports `no_backend` and backend `unknown`. It retains the UCI label `Allow-Ping` and drops both spellings of the partial label. Unmounting restores the nft hash and backend. |
+| Pause dnsmasq during a loopback PTR query. | The address has an empty name. The same query returns localhost before and after the pause. |
+| Pause logd, start a 50-row Poll and resume logd after two seconds. | The successful read produces hot feedback. Resolve returns empty names and `disabled` set to `load`. |
+| Pause logd again until the next Poll fails. | Poll reports `log_read_failed`, no rows, zero received messages and no effective limit. The hot feedback file stays byte-identical. |
+| Resume logd and emit a fresh firewall marker. | Three requests for 2,000 rows all include the marker. The first reports shedding at 50 rows. The second clears shedding at 50. The third increases the limit. PTR succeeds again. |
+
+At each checkpoint, both slots in each pool must accept a lock on the
+original inode. The fixture compares rpcd identity and slot device and
+inode numbers with the initial snapshot. These checks establish slot
+availability. They do not track every descendant or measure service latency.
+The earlier restart and Poll exceptions remain open.
