@@ -162,3 +162,33 @@ status=0
 FWLIVE_PERF_WORKLOAD=unknown sh "$poll/reply-memory.sh" --disposable-qemu stock "$work/missing" || status=$?
 [[ "$status" == 2 ]]
 echo "submitted pair pins and poll workload validation passed"
+
+# Assemble each C1 script without starting a guest or importing pexpect.
+python3 - "$ROOT" "$work" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+from types import ModuleType
+
+root, work = map(Path, sys.argv[1:])
+sys.modules["pexpect"] = ModuleType("pexpect")
+c1 = root / "experiments/ucode-rpcd/c1"
+guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
+for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", guest(installed=True))]:
+    assert ((c1 / "overlay.inc").read_text() in script) == (name == "overlay")
+    assert ((c1 / "installed.inc").read_text() in script) == (name == "installed")
+    assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
+    (work / name).write_text(script)
+PY
+for mode in submitted overlay installed; do
+	sh -n "$work/$mode"
+	shellcheck -s sh --severity=warning "$work/$mode"
+done
+evidence="$ROOT/docs/evidence/issue-1667"
+head -n 7 "$evidence/poll-x86.sha256" | cmp - "$evidence/pair-x86.sha256"
+for arch in arm x86; do
+	manifest="$evidence/pair-$arch.sha256"
+	[[ $(wc -l < "$manifest") == 7 ]]
+	grep -Fxq "$(printf '0.1.67-r1\n1-r6\n' | sha256sum | cut -d ' ' -f1)  versions" "$manifest"
+done
+echo "C1 guest assembly and installed pair pins passed"

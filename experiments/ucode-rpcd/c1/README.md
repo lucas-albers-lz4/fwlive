@@ -27,9 +27,8 @@ and executes the ucode dispatcher. The lab uses the guard's existing
 
 The [lifetime probes](../../../docs/developer/ucode-rpc-validation.md#c1-worker-lifetime)
 exercise both pools, hot-state PTR suppression and a WAN reload held
-across rpcd stop. They run after the worker trace is removed. Repeat
-these checks on the final packages before treating the lifetime and
-cancellation requirements as qualified.
+across rpcd stop. They run after the worker trace is removed. Use
+`--installed` to repeat the probes with the packaged dispatcher.
 
 ## Replay
 
@@ -40,7 +39,8 @@ Set `UCODE_MODULE_DIR` if fs is outside the default module path.
 PR CI runs this suite in `native-host` with the pinned interpreter.
 
 Use Python with pexpect, mkfs.ext4 and QEMU as for
-`scripts/qemu-installed-native-smoke.py`. The x86 host needs KVM. For C1, use the
+`scripts/qemu-installed-native-smoke.py`. The x86 default needs KVM. Use `--tcg` for
+software-emulated x86 functional checks only. For the default overlay use the
 archived private #1665 renamed pair, its signed index and public verification
 key, the matching base index and resolver, and the pinned raw 25.12.5 image.
 The two manifests identify exact inputs. A rebuilt index has different bytes.
@@ -50,22 +50,25 @@ python3 smoke.py x86_64 "$X86_IMAGE" "$X86_BASE" "$FEED" "$NEW_RESULTS"
 python3 smoke.py aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$FEED" "$OTHER_RESULTS"
 ```
 
+For the [installed C1 checks](../../../docs/evidence/issue-1667/installed.md),
+add `--installed`, point `FEED` at the archived #1667 private 1-r6 feed
+and choose fresh result directories. Only the default mode stages the
+six source files. Both C1 modes exercise missing components.
+
 To compare with the submitted build, use the same invocation with
 `--submitted`, the private #1662 feed and another new result directory.
 The runner checks the original guest driver and package inputs against
 the [x86](../../../docs/evidence/issue-1662/smoke-x86.sha256) or
 [ARM](../../../docs/evidence/issue-1662/smoke-arm.sha256) reference manifest
 before inserting the common transport probes. It leaves those packages
-unmodified apart from temporary instrumentation in the guest. Only C1
-receives the dispatcher overlay and missing-component tests.
+unmodified apart from temporary instrumentation in the guest.
 
 The runner reuses the networkless boot and optional test branch, which allows
 installation of the required library. The disposable guest verifies packages
-before overlaying reviewed source from the read-only fixture. The signature
-covers the archived packages only. The results manifest also records the
-overlay and guest driver. Status is verified by its reply, poll by its filter
+before applying any instrumentation. The signed index covers the archived
+packages only. The results manifest also records the
+guest driver and any overlay. Status is verified by its reply, poll by its filter
 child and reply. The [transport matrix](../../../docs/developer/ucode-rpc-validation.md#c1-transport-checks)
 distinguishes direct, local bus and HTTP replies. Keep serial output private.
 
-These are functional checks. Worker cancellation, slot lifetime under load,
-packaged export and the proposed #1667 budgets need separate qualification.
+These are functional checks. See the separate [poll comparison and limitations](../../../docs/evidence/issue-1667/poll.md).

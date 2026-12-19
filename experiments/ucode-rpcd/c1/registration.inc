@@ -44,22 +44,28 @@ echo 'PASS independent peer failures and repaired PTR'
 
 # Sessions change on restart. Check absence only after a fresh login.
 for part in abi-1 guard; do
+	echo "CHECK $part direct refusal and cached schema"
 	mv "$runtime/$part" "$work/saved"
 	rc=0
 	"$entry" list > "$work/list" || rc=$?
 	[ "$rc" = 125 ]
 	[ ! -s "$work/list" ]
 	schema
+	echo "CHECK $part cached RPC failure"
 	rpc_failure rules
+	echo "CHECK $part restart without component"
 	/etc/init.d/rpcd restart
 	reader=$(login reader)
+	echo "CHECK $part absent object"
 	ubus list > "$work/objects"
 	if grep -qx fwlive "$work/objects"; then exit 1; fi
 	local_status rules '{}' 4
 	http_error "$reader" rules '{}' -32000
+	echo "CHECK $part restart after repair"
 	mv "$work/saved" "$runtime/$part"
 	/etc/init.d/rpcd restart
 	reader=$(login reader)
+	echo "CHECK $part repaired schema and Rules"
 	schema
 	request "$reader" fwlive rules '{}'
 	[ "$(jsonfilter -i "$work/reply" -e '@.result[1].backend')" = nft ]
