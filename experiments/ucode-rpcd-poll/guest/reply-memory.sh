@@ -9,6 +9,11 @@ case "$#:${1:-}:${2:-}" in
 esac
 mode=$2
 sampler=$3
+case "${FWLIVE_PERF_WORKLOAD:-short}" in
+	short) ring=1024; pad=0 ;;
+	long) ring=4096; pad=256 ;;
+	*) exit 2 ;;
+esac
 case "$sampler" in /*) ;; *) exit 1 ;; esac
 [ -f "$sampler" ] && [ ! -L "$sampler" ] && [ -x "$sampler" ] || exit 1
 sampler_exe=$(readlink -f "$sampler")
@@ -169,11 +174,6 @@ uci commit rpcd
 /etc/init.d/rpcd restart
 
 system_changed=1
-case "${FWLIVE_PERF_WORKLOAD:-short}" in
-	short) ring=1024; pad=0 ;;
-	long) ring=4096; pad=256 ;;
-	*) exit 2 ;;
-esac
 uci set "system.@system[0].log_size=$ring"
 uci commit system
 /etc/init.d/log restart
@@ -251,8 +251,8 @@ until sample_raw "$readiness_window" staged && verify_rows staged "$readiness_wi
 	[ "$(( $(ticks) - ready_started ))" -lt 300 ]
 	ucode -e 'sleep(25)'
 done
-printf 'FIXTURE mode=%s rows=%s serialized_bytes=%s ring_kib=%s cpus=%s\n' \
-	"$mode" "$readiness_window" "$(wc -c <"$work/staged")" "$ring" "$(grep -c '^processor.*:' /proc/cpuinfo)"
+printf 'FIXTURE mode=%s emitted_rows=%s probe_rows=%s serialized_bytes=%s ring_kib=%s cpus=%s\n' \
+	"$mode" "$fixture_rows" "$readiness_window" "$(wc -c <"$work/staged")" "$ring" "$(grep -c '^processor.*:' /proc/cpuinfo)"
 owns_adaptive=1
 
 run_lane() {

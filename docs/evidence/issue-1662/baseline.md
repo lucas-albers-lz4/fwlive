@@ -28,6 +28,27 @@ and ARM runtime APKs are 19,668 and 19,972 bytes respectively.
   The app actually required the runtime. Local runner SHA-256
   `9aa1420917dae9966b98d695853648bb0695ec4d3eb270216217818cf0f804dc`.
 
+## Repeating the installed smoke
+
+Use the [#1623 host prerequisites and image and base inputs](../issue-1623-installed-rpc.md)
+with this runner checkout and the 0.1.67-r1 and 1-r5 recipes. Exact replay
+requires the archived private feed. Place its public key at
+`pair/fwlive-feed.rsa.pub` and its signed index and three APKs under
+`pair/25.12/all/`. Use fresh output directories that do not already exist.
+
+```sh
+python3 scripts/qemu-installed-native-smoke.py --issue-1662 x86_64 x86.img base-x86 pair smoke-x86
+python3 scripts/qemu-installed-native-smoke.py --issue-1662 aarch64_generic arm.img base-arm pair smoke-arm
+```
+
+The committed `--issue-1662` profile checks the disposable key and the
+entire corresponding manifest above before boot. Without that flag the
+runner still enforces the #1623 key and manifests and runs both modes.
+For this pair only the guest's `optional` branch applies. It requests
+`luci-app-fwlive=0.1.67-r1` alone from the signed local repositories.
+APK must install the required runtime and resolver. The `standalone`
+branch explicitly forbids the runtime and cannot install this pair.
+
 ## Installed behavior
 
 The [guest smoke](../../../scripts/lib/installed-native-guest.sh) passed on
@@ -74,30 +95,38 @@ failed run. These observations do not quantify forwarding impact.
 
 ## Repeating the measurements
 
-Use the app-only install sequence above on disposable, networkless x86
-guests. Check the installed app and runtime versions, resolver availability
-and identical app/runtime poll fingerprints. Restart rpcd and wait for
-the fwlive object. Build the x86 sampler with
-[build-reply-memory.sh](../../../experiments/ucode-rpcd-poll/guest/build-reply-memory.sh)
-in the 25.12.5 SDK. The measured sampler SHA-256 was
+Use the same x86 inputs as the installed smoke. In the OpenWrt 25.12.5
+x86_64 SDK mount `experiments/ucode-rpcd-poll/guest` at `/src` and a writable
+output directory at `/out`. Run [`sh /src/build-reply-memory.sh`](../../../experiments/ucode-rpcd-poll/guest/build-reply-memory.sh)
+from the SDK root. The runner requires the measured sampler SHA-256
 `62a34e2c513d2c97139550e3106dab5d5c567f4c27c7de1b6081ae9ba8bb2552`.
-Put it on the read-only fixture disk at `/mnt/fixture/sampler`.
-Copy [reply-memory.sh](../../../experiments/ucode-rpcd-poll/guest/reply-memory.sh)
-to `/tmp/fw1502`. Run inside the disposable guest only, setting workload
-to `short` or `long` according to the table.
+From the repository root with the output directory available as `out`, run
 
 ```sh
-cd /tmp/fw1502 || exit 1
-for trial in 1 2 3; do
-	FWLIVE_PERF_WORKLOAD="${workload:?}" sh reply-memory.sh --disposable-qemu stock /mnt/fixture/sampler || exit 1
+for cell in short-128 short-512 long-128; do
+	python3 scripts/qemu-installed-native-smoke.py --issue-1662 x86_64 x86.img base-x86 pair \
+		"results-$cell" --poll-cell "$cell" --sampler out/reply-memory-sampler || exit 1
 done
 ```
+
+Each command boots a separate overlay with the RAM and CPU count in the
+table. The [poll guest](../../../experiments/ucode-rpcd-poll/guest/baseline-1662.sh)
+checks the read-only fixture hashes, verifies both signed indexes offline
+and requests the app alone. It checks package revisions, the resolver,
+the guard and matching poll fingerprints, restarts rpcd and waits for
+`fwlive`. It copies [reply-memory.sh](../../../experiments/ucode-rpcd-poll/guest/reply-memory.sh)
+to `/tmp/fw1502` and runs three trials there with `FWLIVE_PERF_WORKLOAD`
+set to `short` or `long`, passing `--disposable-qemu stock /mnt/fixture/sampler`.
+Check `results-$cell/$cell.log` for three `FIXTURE` lines and 18 successful
+`BATCH` records. The runner records the staged scripts and sampler in
+`SHA256SUMS` alongside the original pinned inputs.
 
 Here `stock` means use the installed executable with zero replacement
 mounts. The installed guard and runtime are active. The fixture emits
 2,300 sequenced records. Short uses a 1 MiB ring and long uses 4 MiB
 with a space, `PAD=` and 256 zeros appended to each row. Both wait for
-the final 2,000 markers. The measured script had that probe unconditionally
+the final 2,000 markers (`emitted_rows=2300 probe_rows=2000`).
+The measured script had that probe unconditionally
 (SHA-256 `a7aa0d694f5ea9fdb0d87e84fe27de9ec871eac9426b2bb664810753533051ba`).
 The committed version preserves the original 2,300-row readiness probe
 when no workload is requested.

@@ -1538,7 +1538,10 @@ should carry a note saying what would raise it.
   readers. Fixed short and padded fixtures, ordered replies and configuration
   restoration passed. The opt-in probe waits for the last 2,000 of 2,300
   records. Existing callers keep the full readiness check.
-- `manual` — Reviewed workload selection, fixed ring and padding values,
+- `manual` — The #1662 runner selects a separate pinned key and full
+  manifest only by explicit request. The x86 poll cells also pin the
+  sampler and verify fixture hashes on a read-only disk. Workload validation
+  precedes service changes. Reviewed fixed ring and padding values,
   private request files and cleanup. No logged session identifiers in the
   CSV. No change to shipped RPCs, ACLs, release signing or the trust model.
   Full pass deferred for this experiment-only change. The baseline does
