@@ -29,6 +29,7 @@ def guest():
             raise ValueError(old)
         script = script.replace(old, new)
     for anchor, snippet in [("revision luci-app-fwlive", "overlay.inc"),
+                            ('umount "$bin"', "lifetime.inc"),
                             ("neither=$(login neither)", "negative.inc")]:
         lines = script.splitlines(keepends=True)
         index, = [i for i, line in enumerate(lines) if line.startswith(anchor)]
