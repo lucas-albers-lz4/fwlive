@@ -277,9 +277,41 @@ against the opposite index and requires the package conflict each time.
 
 On 2026-12-19, each removal returned the guest to its initial inventory of
 182 packages on x86-64 and 205 on ARM64. This evidence covers the installed
-1-r5 companions and original dispatchers. The 1-r6 library with `hot.uc`
-needs a separate run. In-place replacement, concurrent calls during removal,
-interrupted upgrades, IPKs and live router migration remain outside this test.
+1-r5 companions and original dispatchers.
+
+#### Replaying the installed C1 switch across a reboot
+
+Use the archived combined C1 feed for `C1_PRIVATE`. The runner pins its
+verification key, signed index, noarch app and the matching target's
+`luci-lib-fwlive` 1-r6 APK. The public feed and base inputs are the same as
+for the 1-r5 switch. This run uses the installed C1 entry point and helpers
+directly from the APKs.
+
+```sh
+lab=experiments/ucode-rpcd/c1/migration.py
+python3 "$lab" --c1 --kvm x86_64 "$X86_IMAGE" "$X86_BASE" "$PUBLIC" "$C1_PRIVATE" "$NEW_X86_RESULTS"
+python3 "$lab" --c1 aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$PUBLIC" "$C1_PRIVATE" "$NEW_ARM_RESULTS"
+```
+
+On x86 without KVM, omit `--kvm` to use TCG. Keep both serial logs and the
+input manifests. The first boot switches from public to private and enables
+WAN logging with a saved baseline. A guest-initiated reboot exits QEMU, then
+the runner starts it again with the same overlay. The second boot requires a
+different kernel boot ID. It verifies the package inventory and owners, APK
+world, unchanged WAN configuration and marker, a cleared volatile generation,
+and the applied WAN rule before any explicit firewall reload. A fresh HTTP
+session checks the four read methods before removal. The app's pre-deinstall
+restores the saved mask while the library remains installed. Removing the
+library then permits clean reinstallation and removal of the public app.
+
+The 2026-12-19 runs used QEMU 8.2.2 with 128 MiB on x86 Q35 KVM and
+512 MiB on ARM64 Cortex-A57 TCG. The final removals returned the guests
+to their initial inventories of 182 and 205 packages, respectively.
+
+Both switch procedures cover clean removal. In-place replacement, concurrent
+calls during removal, interrupted upgrades, IPKs and live router migration
+remain outside this test. See the [C1 comparison](../evidence/issue-1667/poll.md)
+for performance evidence and the separate promotion gates.
 
 ### Previous package evidence
 
