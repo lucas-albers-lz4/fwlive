@@ -1,0 +1,8 @@
+139bc2f1495ba1780ed4d8e088a24484ef6005d702177d5f3a019a06fabbef99  base/packages.adb
+380aa04045b915298993ea535f5e28ac62f7444be7d5d32b0ce71c822a5ec708  base/ucode-mod-resolv-2026.07.09~b885dd0f-r5.apk
+91cf6a5b0a6dd05dd2a0ef6632aad343dd7316e8970e7cfbe40732a265dca4b9  feed/fwlive-poll-runtime-1-r5-aarch64_generic.apk
+add10b56bd941c72979fecfd3c083df02dd28ed99c2ce1fe1260617789c6dfd6  feed/luci-app-fwlive-0.1.67-r1-noarch.apk
+201192027f1bd6e379e7d7ea0e467b13facc784b182cf8b475e0361a182cc7a4  feed/packages.adb
+faae2fd34f90fcab07fd0b40e7647e34d8d805ebf24689783be989bc4d5bffd5  fwlive-feed.rsa.pub
+ec3579c51cb4af60baea9c5770304592a0ce45684393d9f69187f60e12f869cb  guest.sh
+9b151b016a2620a5ad51da084843c7ee6593364ff6517980b660f61852896faa  versions

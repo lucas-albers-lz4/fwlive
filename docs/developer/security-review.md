@@ -1531,6 +1531,22 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-18 reference poll workload (#1662)
+
+- `lab` — [Submitted pair](../evidence/issue-1662/baseline.md) in isolated
+  x86 Q35 guests, 54 authenticated batches with one or two concurrent
+  readers. Fixed short and padded fixtures, ordered replies and configuration
+  restoration passed. The opt-in probe waits for the last 2,000 of 2,300
+  records. Existing callers keep the full readiness check.
+- `manual` — The #1662 runner selects a separate pinned key and full
+  manifest only by explicit request. The x86 poll cells also pin the
+  sampler and verify fixture hashes on a read-only disk. Workload validation
+  precedes service changes. Reviewed fixed ring and padding values,
+  private request files and cleanup. No logged session identifiers in the
+  CSV. No change to shipped RPCs, ACLs, release signing or the trust model.
+  Full pass deferred for this experiment-only change. The baseline does
+  not establish C1 correctness, worker cancellation or forwarding impact.
+
 ### 2026-12-14 installed RPC smoke (#1623)
 
 - `lab` — [Four disposable OpenWrt 25.12.5 boots](../evidence/issue-1623-installed-rpc.md)

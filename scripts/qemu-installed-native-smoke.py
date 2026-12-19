@@ -20,6 +20,10 @@ IMAGES = {
 }
 FEED_KEY = "e614c10edf92a9ae48810e0f90b9735673c8410b751e403756ddf3f2561f95a6"
 
+PAIR_KEY = "faae2fd34f90fcab07fd0b40e7647e34d8d805ebf24689783be989bc4d5bffd5"
+SAMPLER = "62a34e2c513d2c97139550e3106dab5d5c567f4c27c7de1b6081ae9ba8bb2552"
+CELLS = {"short-128": ("128", "1"), "short-512": ("512", "2"), "long-128": ("128", "1")}
+
 
 def digest(path):
     with path.open("rb") as source:
@@ -41,7 +45,7 @@ def stage(args, work):
     shutil.copyfile(ROOT / "scripts/lib/installed-native-guest.sh", fixture / "guest.sh")
     key = fixture / "fwlive-feed.rsa.pub"
     shutil.copyfile(args.feed / key.name, key)
-    if digest(key) != FEED_KEY:
+    if digest(key) != (PAIR_KEY if args.issue_1662 else FEED_KEY):
         raise ValueError("unexpected fwlive feed key")
     for directory, source, packages in (
         ("base", args.base, [next_resolver(args.base)]),
@@ -54,8 +58,20 @@ def stage(args, work):
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
                        for f in sorted(fixture.rglob("*")) if f.is_file())
     reference = ROOT / "docs/evidence/issue-1623" / f"{args.arch}.sha256"
+    if args.issue_1662:
+        target = {"x86_64": "x86", "aarch64_generic": "arm"}[args.arch]
+        reference = ROOT / "docs/evidence/issue-1662" / f"smoke-{target}.sha256"
     if manifest != reference.read_text():
         raise ValueError(f"fixture differs from {reference}")
+    if args.poll_cell:
+        guest = ROOT / "experiments/ucode-rpcd-poll/guest"
+        for src, name in [(args.sampler, "sampler"), (guest / "reply-memory.sh", "reply-memory.sh"),
+                          (guest / "baseline-1662.sh", "poll.sh")]:
+            shutil.copyfile(src, fixture / name)
+            manifest += f"{digest(fixture / name)}  {name}\n"
+        if digest(fixture / "sampler") != SAMPLER:
+            raise ValueError("unexpected x86 sampler")
+        (fixture / "sampler").chmod(0o755)
     (fixture / "SHA256SUMS").write_text(manifest)
     shutil.copyfile(fixture / "SHA256SUMS", args.results / "SHA256SUMS")
     subprocess.run(["mkfs.ext4", "-q", "-d", "stage", "fixture.ext4", "16M"], cwd=work, check=True)
@@ -69,8 +85,10 @@ def next_resolver(base):
 def boot(arch, mode, work, results):
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
                     "-b", "base.img", "guest.qcow2"], cwd=work, check=True)
+    ram, cpus = CELLS.get(mode, ("128", "1"))
+    script = "poll.sh" if mode in CELLS else "guest.sh"
     if arch == "x86_64":
-        command = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "128",
+        command = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", ram,
                    "-drive", "file=guest.qcow2,if=virtio,format=qcow2",
                    "-drive", "file=fixture.ext4,if=virtio,format=raw,readonly=on"]
     else:
@@ -80,7 +98,7 @@ def boot(arch, mode, work, results):
                    "-device", "virtio-blk-device,drive=os",
                    "-drive", "if=none,id=fixture,file=fixture.ext4,format=raw,readonly=on",
                    "-device", "virtio-blk-device,drive=fixture"]
-    command += ["-smp", "1", "-display", "none", "-serial", "stdio", "-monitor", "none",
+    command += ["-smp", cpus, "-display", "none", "-serial", "stdio", "-monitor", "none",
                 "-nic", "none", "-no-reboot"]
     (results / "command.txt").write_text(shlex.join(command) + "\n")
     with (results / f"{mode}.log").open("w") as log, pexpect.spawn(
@@ -94,7 +112,7 @@ def boot(arch, mode, work, results):
             'for dev in vda vdb; do [ "$(cat /sys/block/$dev/ro)" = 1 ] && break; done; '
             '[ "$(cat /sys/block/$dev/ro)" = 1 ] && mkdir -p /mnt/fixture && '
             'mount -o ro "/dev/$dev" /mnt/fixture && '
-            f"cd /mnt/fixture && sh ./guest.sh --disposable-qemu {arch} {mode}; "
+            f"cd /mnt/fixture && sh ./{script} --disposable-qemu {arch} {mode}; "
             r'value=$?; printf "\nSIX_RPC:%s\n" "$value"; poweroff'
         )
         guest.expect(r"\r*\nSIX_RPC:(\d+)\r*\n", timeout=300)
@@ -114,7 +132,13 @@ def main():
     parser.add_argument("base", type=Path, help="OpenWrt base APK index and ucode-mod-resolv")
     parser.add_argument("feed", type=Path, help="signed feed root containing 25.12/all and public key")
     parser.add_argument("results", type=Path, help="new evidence directory")
+    parser.add_argument("--issue-1662", action="store_true", help="pinned submitted mandatory pair")
+    parser.add_argument("--poll-cell", choices=CELLS, help="measure three trials instead of smoke")
+    parser.add_argument("--sampler", type=Path, help="pinned x86 poll sampler")
     args = parser.parse_args()
+    if args.poll_cell or args.sampler:
+        if not (args.issue_1662 and args.arch == "x86_64" and args.poll_cell and args.sampler):
+            parser.error("poll requires --issue-1662 x86_64, --poll-cell and --sampler")
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="fwlive-installed-") as tmp:
         work = Path(tmp)
@@ -125,7 +149,8 @@ def main():
         stage(args, work)
         (args.results / "inputs.txt").write_text(
             f"OpenWrt 25.12.5 {args.arch} {digest(image)}\nrunner {digest(Path(__file__))}\n")
-        for mode in ("standalone", "optional"):
+        modes = ("optional",) if args.issue_1662 else ("standalone", "optional")
+        for mode in ((args.poll_cell,) if args.poll_cell else modes):
             boot(args.arch, mode, work, args.results)
             (work / "guest.qcow2").unlink()
 

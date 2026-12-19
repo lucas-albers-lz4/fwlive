@@ -144,3 +144,21 @@ for arch in x86_64 aarch64_generic; do
 	done < "$manifest"
 done
 echo "installed guest control and manifest source contracts passed"
+
+# The submitted mandatory pair has separate pins and only the guest branch
+# that requests the app without forbidding the runtime. No lab inputs needed.
+pair="$ROOT/docs/evidence/issue-1662"
+for target in x86 arm; do
+	manifest="$pair/smoke-$target.sha256"
+	[[ $(wc -l < "$manifest") == 8 ]]
+	grep -Fxq "$(sha256sum "$guest" | cut -d ' ' -f1)  guest.sh" "$manifest"
+	grep -Fxq "PAIR_KEY = \"$(awk '$2 == "fwlive-feed.rsa.pub" { print $1 }' "$manifest")\"" "$runner"
+done
+grep -Fq '("optional",) if args.issue_1662 else ("standalone", "optional")' "$runner"
+poll="$ROOT/experiments/ucode-rpcd-poll/guest"
+shellcheck "$poll/baseline-1662.sh" "$poll/reply-memory.sh"
+# Bad workloads must fail at argument validation, even without a sampler.
+status=0
+FWLIVE_PERF_WORKLOAD=unknown sh "$poll/reply-memory.sh" --disposable-qemu stock "$work/missing" || status=$?
+[[ "$status" == 2 ]]
+echo "submitted pair pins and poll workload validation passed"
