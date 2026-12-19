@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 runtime=/usr/libexec/fwlive-poll-runtime
-[ -f "$runtime/abi-1" ] && [ ! -L "$runtime/abi-1" ] && [ -x "$runtime/guard" ] || exit 125
+[ -f "$runtime/abi-1" ] && [ ! -L "$runtime/abi-1" ] && [ -x "$runtime/guard" ] || {
+	[ "${1:-}" != list ] || printf '{}\n'
+	exit 125
+}
 if [ "${1:-}" = call ] && [ "${2:-}" = logging_status ]; then
 	# shellcheck disable=SC3045
 	ulimit -v 32768 || exit 1

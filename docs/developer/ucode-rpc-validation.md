@@ -34,7 +34,11 @@ well before the client timeout. No response body or session is printed.
 ### C1 component failures
 
 With the object registered, removing the guard or `abi-1` makes the launcher
-refuse listing (125). Rules then fails with local exit 251 and HTTP result
+exit 125. The C1 source launcher writes an empty JSON object and a newline
+for `list` so rpcd can finish parsing the signature without waiting for EOF.
+It writes nothing for calls. The archived 1-r6 launcher also stayed silent
+for discovery, which can stall rpcd even after session registration.
+Rules against the cached schema fails with local exit 251 and HTTP result
 `[5]`. Restarting rpcd leaves the object absent (local exit 4 and HTTP
 error −32000). Restoring the component and restarting restores the schema
 and an nft reply. The 25.12 feed still selects its stock companion.

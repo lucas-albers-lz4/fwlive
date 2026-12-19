@@ -163,6 +163,35 @@ FWLIVE_PERF_WORKLOAD=unknown sh "$poll/reply-memory.sh" --disposable-qemu stock 
 [[ "$status" == 2 ]]
 echo "submitted pair pins and poll workload validation passed"
 
+# Exercise only the launcher with a synthetic runtime in the private workdir.
+# rpcd discovery needs complete JSON even on refusal. Calls must stay silent.
+(
+	cd "$work"
+	sed 's|^runtime=/usr/libexec/fwlive-poll-runtime$|runtime=./runtime|' \
+		"$ROOT/experiments/ucode-rpcd/c1/fwlive" > launcher
+	grep -qxF 'runtime=./runtime' launcher
+	mkdir runtime
+	printf '{}\n' > empty-schema
+	for fault in missing-guard missing-abi linked-abi; do
+		case "$fault" in
+			missing-guard) touch runtime/abi-1 ;;
+			missing-abi)
+				mv runtime/abi-1 runtime/marker
+				printf '#!/bin/sh\nexit 97\n' > runtime/guard
+				chmod +x runtime/guard ;;
+			linked-abi) ln -s marker runtime/abi-1 ;;
+		esac
+		rc=0
+		sh launcher list > discovery || rc=$?
+		[[ $rc == 125 ]]
+		cmp empty-schema discovery
+		rc=0
+		sh launcher call rules </dev/null > call-output || rc=$?
+		[[ $rc == 125 && ! -s call-output ]]
+	done
+)
+echo "C1 refusal keeps discovery complete and calls silent"
+
 # Assemble each C1 script without starting a guest or importing pexpect.
 python3 - "$ROOT" "$work" <<'PY'
 from pathlib import Path

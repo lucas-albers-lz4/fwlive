@@ -1,5 +1,7 @@
 poll=/usr/libexec/fwlive-poll
 runtime=/usr/libexec/fwlive-poll-runtime
+# The pinned 1-r6 pair still refuses discovery without writing a reply.
+: > "$work/refused-list"
 absent fwlive-poll-runtime
 [ ! -e "$poll/fwlive-stock.sh" ]
 [ ! -e /usr/libexec/fwlive-log-filter.sh ]

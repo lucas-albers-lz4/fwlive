@@ -70,7 +70,10 @@ unmodified apart from temporary instrumentation in the guest.
 
 All three profiles [wait for session registration](../../../docs/evidence/issue-1667/installed.md#bounded-login-check)
 before starting the HTTP login attempts. The missing-guard check still
-requires the fwlive object to disappear. Registration failures and HTTP
+requires the fwlive object to disappear. The source overlay expects
+`{}\n` on a refused list, so rpcd can finish discovery without registering
+any methods. The archived installed pair expects its original zero bytes.
+Both must exit 125 and keep calls silent. Registration failures and HTTP
 login failures have separate diagnostics.
 
 The runner reuses the networkless boot and optional test branch, which allows
