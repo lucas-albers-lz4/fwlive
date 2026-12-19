@@ -12,6 +12,7 @@ export function logd_rows(reply, lines, maxMessageBytes) {
 	    length(reply.log) > lines)
 		return null;
 
+	const fields = ['id', 'priority', 'source', 'time'];
 	const rows = [];
 	for (let entry in reply.log) {
 		if (type(entry) != 'object' || type(entry.msg) != 'string' ||
@@ -19,13 +20,14 @@ export function logd_rows(reply, lines, maxMessageBytes) {
 			return null;
 
 		const row = { msg: entry.msg };
-		for (let key in ['id', 'priority', 'source', 'time']) {
+		for (let key in fields) {
 			if (!(key in entry))
 				continue;
-			if (type(entry[key]) != 'int' || entry[key] < 0 ||
-			    (key != 'time' && entry[key] > 0xffffffff))
+			const value = entry[key];
+			if (type(value) != 'int' || value < 0 ||
+			    (key != 'time' && value > 0xffffffff))
 				return null;
-			row[key] = entry[key];
+			row[key] = value;
 		}
 		push(rows, row);
 	}

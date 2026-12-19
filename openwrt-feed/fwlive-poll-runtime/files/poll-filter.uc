@@ -16,6 +16,12 @@ export function readJson(stream) {
 function compactJson(value) {
 	if (type(value) == 'array')
 		return '[' + join(',', map(value, compactJson)) + ']';
+	// logd_rows rebuilds complete rows in this order. Keep the generic
+	// encoder for partial rows, summary entries and the outer reply.
+	if (type(value) == 'object' && length(value) == 5 && 'msg' in value &&
+	    'id' in value && 'priority' in value && 'source' in value && 'time' in value)
+		return sprintf('{"msg":%J,"id":%J,"priority":%J,"source":%J,"time":%J}',
+			value.msg, value.id, value.priority, value.source, value.time);
 	if (type(value) == 'object')
 		return '{' + join(',', map(keys(value), (key) => sprintf('%J:', key) + compactJson(value[key]))) + '}';
 	return sprintf('%J', value);

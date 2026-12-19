@@ -1959,6 +1959,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |
 | Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
 | RPC poll orchestration — successful slow-sample induction | 2026-10-21 | Scoped host production-path test + controlled fault | `tests/fwlive-rpcd-security.test.js` runs the shipped poll/filter/classifier/adaptive code with BusyBox ash and matched jshn. It asserts persisted hot state, the next actual `ubus -t 5 call log read` cap, reply count/shed/truncation, and the expected healthy recovery sequence. A fault that drops successful samples at or above 800 ms fails on missing persisted state. Clock, ubus, and jsonfilter seams are controlled/stubbed; this is not installed logd, elapsed-time, or forwarding evidence. No ACL or production poll change; user sessions still do not receive `ubus log.read`. |
@@ -3673,3 +3674,22 @@ The shipped ACL, dispatch and publishing workflow are unchanged.
   private. Keep qualification on hold for loaded latency and the two
   earlier Poll exceptions. The full audit remains deferred for this
   test-only change.
+
+### Poll row validation and encoding (#1687)
+
+- Manual. The runtime still validates every row before classification.
+  The four allowed metadata names and numeric bounds are unchanged.
+  Unknown fields are discarded. The fixed format requires exactly the
+  five known fields and encodes every value with `%J`. Sparse rows,
+  summaries and the outer response keep the recursive encoder.
+  No changes to session checks, privileges, worker lifetime or admission.
+- Host. The installed-worker test compares exact output to Python JSON
+  with summaries on and off, all 16 metadata shapes, shuffled input
+  order, control characters, Unicode and maximum integer values.
+  Invalid metadata on an unrelated row rejects the whole sample.
+  Complete rows at 4 MiB pass. One extra byte fails silently.
+- Lab. The [row processing pilot](../evidence/issue-1667/row-cost.md)
+  exercises the same two modules under concurrent load in a disposable
+  guest. This does not qualify a new package. Keep the performance
+  hold on #1667. Defer the full audit because the change stays inside
+  existing validation and output boundaries.
