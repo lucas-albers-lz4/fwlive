@@ -63,6 +63,26 @@ async function testInitialRender(page) {
 	console.log('OK: initial render');
 }
 
+async function testPackedModulePrologues(browser) {
+	const page = await browser.newPage();
+	try {
+		await page.route(/\/resources\/(fwlive\/log|view\/status\/fwlive)\.js$/, async route => {
+			const response = await route.fetch();
+			const isView = route.request().url().endsWith('/view/status/fwlive.js');
+			const directive = isView ? 'view' : 'baseclass';
+			const marker = isView ? 'view' : 'module';
+			const prologue = `'require ${directive}';window.fwlivePackedPrologues.push('${marker}');\n`;
+			await route.fulfill({ response, body: prologue + await response.text() });
+		});
+		await page.addInitScript(() => { window.fwlivePackedPrologues = []; });
+		await waitForHarness(page);
+		assert.deepEqual(await page.evaluate(() => window.fwlivePackedPrologues), ['module', 'view']);
+		console.log('OK: code sharing a line with LuCI require directives runs in the mock');
+	} finally {
+		await page.close().catch(() => {});
+	}
+}
+
 async function testLocalizedFilterControlAccessibleNames(page) {
 	const localizedPage = await page.context().browser().newPage();
 	try {
@@ -2217,6 +2237,7 @@ async function runSmoke(browser) {
 		await waitForHarness(page);
 		await testConsentEnableMovesFocus(browser);
 		await testInitialRender(page);
+		await testPackedModulePrologues(browser);
 		await testFilterControlAccessibleNames(page);
 		await testLocalizedFilterControlAccessibleNames(page);
 		await testChipAccessibleNamesUpdateOnLocaleChange(page);
