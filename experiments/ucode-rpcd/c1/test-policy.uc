@@ -29,7 +29,24 @@ assert(sprintf('%J', calls) == sprintf('%J', [
 ]));
 assert(check(payload, [no, yes]).error == 'poll_access_denied' && length(calls) == 1);
 assert(check(payload, [yes, no]).error == 'poll_access_denied');
-assert(check(payload, [yes, { access: 1 }]).error == 'poll_auth_unavailable');
+// Only boolean true authorizes. Stop at the first inconclusive grant.
+for (let uncertain in [null, {}, true, { access: 1 }, { access: 'true' }]) {
+	assert(check(payload, [uncertain, yes]).error == 'poll_auth_unavailable');
+	assert(length(calls) == 1);
+	assert(check(payload, [yes, uncertain]).error == 'poll_auth_unavailable');
+	assert(length(calls) == 2);
+}
+assert(authorizePoll(payload, () => { die('offline'); }, window).error == 'poll_auth_unavailable');
+for (let failAt in [1, 2]) {
+	let count = 0;
+	const broken = { call: () => {
+		if (++count == failAt)
+			die('timeout');
+		return yes;
+	} };
+	assert(authorizePoll(payload, () => broken, window).error == 'poll_auth_unavailable');
+	assert(count == failAt);
+}
 assert(authorizePoll(payload, () => null, window).error == 'poll_auth_unavailable');
 assert(check('{', [yes, yes]).error == 'poll_auth_unavailable' && connections == 0);
 
@@ -45,8 +62,11 @@ assert(connections == 1 && length(calls) == 2);
 assert(check(overLimit, [yes, yes]).error == 'poll_auth_unavailable');
 assert(connections == 0 && length(calls) == 0);
 
-for (let bad in ['', '00000000000000000000000000000000', 'bad', uc(sid)])
-	assert(authorizePoll(sprintf('%J', { ubus_rpc_session: bad }), () => null, window).error == 'poll_access_denied');
+for (let bad in [null, 1, [], {}, '', '00000000000000000000000000000000', 'bad', uc(sid),
+                 substr(sid, 1) + chr(0), substr(sid, 1) + '\n', '\n' + substr(sid, 1), substr(sid, 1) + 'g']) {
+	assert(check(sprintf('%J', { ubus_rpc_session: bad }), [yes, yes]).error == 'poll_access_denied');
+	assert(connections == 0);
+}
 assert(matchingFingerprint(ARGV[1], ARGV[2]));
 for (let i = 3; i < length(ARGV); i++)
 	assert(!matchingFingerprint(ARGV[1], ARGV[i]));

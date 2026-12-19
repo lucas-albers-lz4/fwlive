@@ -1531,6 +1531,43 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-19 C1 registration and input boundaries (#1662, #1663)
+
+The `native-host` PR job builds pinned ucode and runs
+`experiments/ucode-rpcd/c1/test.sh` through `native_poll` in
+`scripts/lib/native-contracts.sh`. The policy requires two affirmative
+booleans for one session. Missing, malformed and throwing access replies
+stop at the affected grant. Invalid session shapes never connect.
+The ordinary `test` job skips this lane without `UCODE_BIN`.
+
+- `manual` — Reproduced newline acceptance with a newer ucode regex
+  engine. Requiring 32 lowercase hex digits rejects it on both engines.
+  The native job checks these inputs on the pinned interpreter. A future
+  toolchain update should repeat the comparison on the candidate build.
+- `host` — The CI tests for the shipped implementation cover RPC
+  security, WAN recovery and LuCI error handling and retry. See
+  `tests/fwlive-rpcd-security.test.js`, `tests/fwlive-wan-recovery.test.sh`,
+  `tests/fwlive-view-poll-error.test.js` and
+  `tests/fwlive-view-fetch-budget.test.js`.
+- `lab` — [Transport checks](ucode-rpc-validation.md#c1-transport-checks)
+  ran on the submitted pair and the C1 overlay in disposable OpenWrt
+  25.12.5 boots. The submitted ARM64 guest closed one upload early and
+  returned a parse error for another. Both C1 x86 Q35 uploads returned
+  parse errors under software emulation. None reached the launcher.
+  Both builds rejected invalid sessions and oversized input. The guest
+  checks the firewall hash, staged changes and WAN markers before
+  exercising real writes.
+  The C1 guard and ABI refusals survived rpcd restart. Peer failures,
+  repaired registration and the original six-method smoke passed.
+- `manual` — One temporary launcher maps to a constant unknown method
+  and pauses the verified guest rpcd parent to observe exit 1. A second
+  counts invocations across the POST limit without recording arguments.
+  The fixture removes both mounts before the worker checks.
+  Requests stay in the private guest directory. No shipped ACL, launcher,
+  read fallback or WAN transaction change. Full pass deferred because
+  this test-only change raised no new class of finding. Final package
+  qualification and performance acceptance remain open.
+
 ### 2026-12-18 reference poll workload (#1662)
 
 - `lab` — [Submitted pair](../evidence/issue-1662/baseline.md) in isolated

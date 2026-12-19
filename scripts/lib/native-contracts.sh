@@ -6,6 +6,9 @@ native_poll() {
 	echo "== fwlive native poll and reverse DNS contracts ==" >&2
 	PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" bash experiments/ucode-rpcd-poll/test-contract.sh
 	bash experiments/ucode-rpcd-poll/test-policy.sh
+	echo "== C1 policy and dispatcher contracts ==" >&2
+	UCODE_BIN="$(command -v "$UCODE_BIN")" UCODE_MODULE_DIR="${UCODE_MODULE_DIR:-}" \
+		sh experiments/ucode-rpcd/c1/test.sh
 	local -a ucode_args=("$UCODE_BIN")
 	if [[ -n "${UCODE_MODULE_DIR:-}" ]]; then
 		ucode_args+=(-L "$UCODE_MODULE_DIR")

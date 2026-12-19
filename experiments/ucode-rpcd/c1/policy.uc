@@ -13,7 +13,7 @@ export function authorizePoll(raw, connect, window) {
 		const request = json(raw);
 		const sid = request?.ubus_rpc_session;
 		if (type(sid) != 'string' || length(sid) != 32 ||
-		    match(sid, /[^0-9a-f]/) || index(sid, chr(0)) >= 0 || sid == '00000000000000000000000000000000')
+		    !match(sid, /^[0-9a-f]{32}$/) || index(sid, chr(0)) >= 0 || sid == '00000000000000000000000000000000')
 			return denied;
 
 		const conn = connect();
