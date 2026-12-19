@@ -211,6 +211,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		-e 's| ./files/poll-owner\.uc | ./files/hot.uc ./files/poll-owner.uc |' \
 		-e 's|^define Package/fwlive-poll-runtime|define Package/luci-lib-fwlive|' \
 		-e 's/BuildPackage,fwlive-poll-runtime/BuildPackage,luci-lib-fwlive/' \
+		-e 's/^  DEPENDS:=/  DEPENDS:=@KERNEL_PID_NS /' \
 		-e '/^  CATEGORY:=LuCI$/a\  SUBMENU:=7. Libraries\n  CONFLICTS:=fwlive-poll-runtime\n  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!fwlive-poll-runtime (>=0))' \
 		"$NATIVE_RUNTIME/Makefile"
 	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
@@ -265,6 +266,8 @@ endef' "$OUT/Makefile"
 	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
 	printf '%s\n' '## Dependencies' '' \
 		'The app requires luci-lib-fwlive for its compiled guards and readers.' \
+		'Rules and reverse DNS need kernel PID namespaces to stop the entire worker tree.' \
+		'Check CONFIG_PID_NS on the running kernel when installing prebuilt packages.' \
 		'The app owns the RPC entry point, ACL and WAN uninstall restore.' \
 		'Live polling requires both app and system-log read grants on the same session.' >>"$OUT/README.md"
 else
@@ -1225,6 +1228,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	grep -Fxq 'define Package/luci-lib-fwlive/install' "$NATIVE_RUNTIME/Makefile"
 	# shellcheck disable=SC2016 # Literal Make expression.
 	grep -Fxq '$(eval $(call BuildPackage,luci-lib-fwlive))' "$NATIVE_RUNTIME/Makefile"
+	grep -Fq '  DEPENDS:=@KERNEL_PID_NS ' "$NATIVE_RUNTIME/Makefile"
 	grep -Fxq '  CONFLICTS:=fwlive-poll-runtime' "$NATIVE_RUNTIME/Makefile"
 	# shellcheck disable=SC2016 # Literal Make expressions.
 	grep -Fxq '  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!fwlive-poll-runtime (>=0))' "$NATIVE_RUNTIME/Makefile"
