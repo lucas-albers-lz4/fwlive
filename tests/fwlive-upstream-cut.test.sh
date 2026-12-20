@@ -1062,8 +1062,10 @@ for method in rules resolve; do
 		die "reader-$method contains the wrong peer"
 	fi
 	rc=0
-	"$reader" unexpected >"$CUT_WORK/unexpected" || rc=$?
-	[[ $rc == 125 && ! -s "$CUT_WORK/unexpected" ]]
+	# Namespace setup can also fail with 125, but emits a diagnostic.
+	"$reader" unexpected >"$CUT_WORK/unexpected" 2>"$CUT_WORK/unexpected.err" || rc=$?
+	[[ $rc == 125 && ! -s "$CUT_WORK/unexpected" && ! -s "$CUT_WORK/unexpected.err" ]] \
+		|| die "reader-$method did not reject arguments silently"
 done
 grep -Fq 'execl(PEER_PATH, PEER_PATH, (char *)NULL)' "$lib/src/read-peer.c"
 for marker in abi-1 peers-1 poll-native-1; do
