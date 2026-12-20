@@ -39,7 +39,7 @@ function compatible(identity) {
 		if (type(value) !== 'array')
 			return false;
 		for (let part in value)
-			if (type(part) !== 'string' || match(part, /[ \t\r\n]/))
+			if (type(part) !== 'string' || !length(part) || match(part, /[ \t\r\n]/))
 				return false;
 	}
 	return true;
@@ -63,6 +63,9 @@ if (mode === 'handoff') {
 	const observed = observeUci(uci, expected);
 	if (ARGV[3] === 'quoted') {
 		assert(observed.error === 'wan_zone_identity_changed' && !check(expected));
+	} else if (ARGV[3] === 'empty') {
+		const current = check(expected);
+		assert(!observed.error && current && !compatible(current), 'empty element passed handoff');
 	} else {
 		assert(!observed.error && compatible(check(expected)));
 	}
@@ -84,10 +87,15 @@ if (mode === 'handoff') {
 	assert(accepted && compatible(identity), 'restore refused');
 	commit('restore', { identity });
 } else {
-	assert(mode === 'enable' || mode === 'delegate');
+	assert(mode === 'enable' || mode === 'delegate' || mode === 'empty');
 	const capture = captureToggle('enable', uci, check, {
 		ipv4Log: dir + '/ipv4', ipv6Log: dir + '/ipv6', ipv6Addresses: dir + '/addresses'
 	});
+	if (mode === 'empty') {
+		assert(capture?.expected?.identity && !compatible(capture.expected.identity),
+		       'empty element passed native capture guard');
+		exit(0);
+	}
 	if (mode === 'delegate') {
 		assert(capture === null, 'expected explicit delegation');
 		exit(0);

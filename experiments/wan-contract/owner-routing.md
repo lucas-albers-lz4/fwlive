@@ -112,9 +112,21 @@ state, then puts the original input back before restoration.
 
 The experimental guard examines individual network and device elements
 in the serialized zone identity before accepting a handoff. It refuses
-ambiguous lists without changing the identity passed to the transaction.
-The existing native preflight already delegates such input. A production
-design should check the typed values at selection and revalidation and
+empty or whitespace-bearing list elements without changing the identity
+passed to the transaction. Existing native preflight already delegates
+items containing whitespace.
+
+An empty middle item needs its own check. The scalar `wan  lan` (two
+spaces) and the list `['wan', '', 'lan']` produce identical CLI text.
+The shell marker comparison and a fresh native check both accept this
+edit. The pinned identity detects it. The experiment rejects the new
+list at capture, separate handoff and restore, with no writer on the
+changed input. The guard would also delegate unchanged lists containing
+empty items, even when they previously round-tripped. It cannot detect
+the reverse transition from an old list to a current scalar using only
+the marker. Delegation alone cannot establish safe restoration.
+
+A production design should check the typed values at selection and revalidation and
 preserve the independent shell recovery path. This experiment cannot
 recover historical types from a v2 marker or establish equivalence for
 other zones, races, interruption, or installed removal.

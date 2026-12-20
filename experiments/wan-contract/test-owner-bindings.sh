@@ -67,6 +67,8 @@ configure() {
 		case "$1" in
 			scalar) printf " option %s 'wan lan'\n" "$field" ;;
 			split) printf " list %s 'wan'\n list %s 'lan'\n" "$field" "$field" ;;
+			padded) printf " option %s 'wan  lan'\n" "$field" ;;
+			empty) printf " list %s 'wan'\n list %s ''\n list %s 'lan'\n" "$field" "$field" "$field" ;;
 			quoted) printf " list %s 'wan lan'\n" "$field" ;;
 		esac
 		printf " option log '%s'\nconfig zone 'local'\n option name 'lan'\n option log '4'\n" "$2"
@@ -76,8 +78,15 @@ check_state() {
 	[ "$(native get firewall.wide.log)" = "$1" ] || fail 'WAN mask'
 	[ "$(native get firewall.local.log)" = 4 ] || fail 'LAN mask'
 	[ "$(cat "$fixture/generation")" = "$2" ] || fail 'generation'
-	[ ! -s "$fixture/delta/firewall" ] && [ ! -s "$fixture/writer/firewall" ] || fail 'staging'
+	[ ! -s "$fixture/delta/firewall" ] || fail 'observer staging'
+	[ ! -s "$fixture/writer/firewall" ] || fail 'writer staging'
 	[ ! -e "$fixture/reload-intent" ] || fail 'reload intent'
+}
+handoff() {
+	clean_host
+	capture=$(sh "$here/layout-capture.sh" "$fixture" "$lib/fwlive-logging.sh" enable)
+	expected=$(printf '%s' "$capture" | jq -ce '.expected')
+	worker handoff "$expected" "$1"
 }
 for field in network device; do
 	for shape in scalar split quoted; do
@@ -87,9 +96,7 @@ for field in network device; do
 		clean_host
 		if [ "$shape" = quoted ]; then worker delegate; fi
 		native export firewall >"$fixture/original"
-		capture=$(sh "$here/layout-capture.sh" "$fixture" "$lib/fwlive-logging.sh" enable)
-		expected=$(printf '%s' "$capture" | jq -ce '.expected')
-		worker handoff "$expected" "$shape"
+		handoff "$shape"
 		answer=$(shell_action enable)
 		printf '%s' "$answer" | jq -e '.ok and .changed' >/dev/null || fail "$answer"
 		check_state 3 1
@@ -147,4 +154,33 @@ for field in network device; do
 		[ "$(wc -l <"$fixture/reloads")" -eq 2 ] || fail 'shell reload count'
 		echo "PASS $field $shape"
 	done
+
+	# An empty middle element and a scalar containing two spaces produce
+	# identical CLI text. Only the original typed identity distinguishes them.
+	shape=empty
+	configure padded 002
+	rm -f "$fixture/generation" "$fixture/reloads"
+	native export firewall >"$fixture/original"
+	pinned=$(worker enable)
+	check_state 3 1
+	cp "$file" "$fixture/before"
+	cp "$fixture/baseline" "$fixture/saved"
+	configure empty 3
+	cp "$file" "$fixture/changed"
+	[ "$(native get "firewall.wide.$field")" = 'wan  lan' ] || fail 'CLI spacing'
+	[ "$(shell_action probe)" = accepted ] || fail 'expected equal shell marker fields'
+	handoff empty
+	worker empty
+	[ "$(worker probe "$pinned")" = ambiguous ] || fail 'empty element passed restore guard'
+	cmp "$fixture/changed" "$file"
+	cmp "$fixture/saved" "$fixture/baseline"
+	check_state 3 1
+	cp "$fixture/before" "$file"
+	shell_action restore
+	check_state 002 2
+	native export firewall >"$fixture/restored"
+	cmp "$fixture/original" "$fixture/restored"
+	[ ! -e "$fixture/baseline" ] || fail 'padded marker retained'
+	[ "$(cat "$fixture/reloads")" = reload ] || fail 'shell restore reload'
+	echo "PASS $field empty element rejected by experimental guard"
 done
