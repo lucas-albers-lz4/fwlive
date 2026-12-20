@@ -69,3 +69,52 @@ generation, raw non-log identity, delayed reload, rollback and interruption.
 Use private real UCI fixtures and compare persisted masks, deltas, markers,
 generation and reload intent as well as replies. Removal and independent
 marker recovery stay separate.
+
+## Real UCI binding experiment (#1708)
+
+Use the host native test toolchain from test-preflight.sh with
+`FWLIVE_TEST_UCI_NATIVE` pointing to the absolute UCI executable and
+`UCODE_BIN` and `UCODE_MODULE_DIR` set for the native modules. Run outside
+a router, with no ambient firewall delta.
+
+```sh
+dash experiments/wan-contract/test-owner-bindings.sh
+busybox ash experiments/wan-contract/test-owner-bindings.sh
+```
+
+The test uses a named WAN section and changes one binding at a time.
+Both network and device use the following inputs. The literal name wan
+keeps selection stable so the comparison isolates binding identity.
+The strings are test data, with no live network or firewall reload.
+
+| Binding | Shell marker field | Native Enable | Restore with unchanged binding |
+| --- | --- | --- | --- |
+| Scalar `wan lan` | `wan lan` | Captured | Both directions |
+| Two list items `wan`, `lan` | `wan lan` | Captured | Both directions |
+| One list item `wan lan` | `'wan lan'` including quotes | Delegates | Shell only |
+
+Both directions means shell Enable followed by native Restore and native
+Enable followed by independent shell Restore. The harness compares exact
+six-line markers, the mask sequence `002` → `3` → `002`, UCI exports,
+generation, reload counts and cleanup of staging, marker and reload intent.
+The native transaction uses the original capture object and the fixture
+state owner. The separate identity check uses shell capture fields. No
+installed entry runs.
+
+### Why preserve typed identity?
+
+After native Enable on the split list, change only its representation to
+one item containing a space. The identity pinned at Enable detects the
+change. A fresh native Restore check can still match the old marker because
+joining the new array produces the same text. The shell comparison refuses.
+On this changed fixture the test runs only probes, checks configuration and
+state, then puts the original input back before restoration.
+
+The experimental guard examines individual network and device elements
+in the serialized zone identity before accepting a handoff. It refuses
+ambiguous lists without changing the identity passed to the transaction.
+The existing native preflight already delegates such input. A production
+design should check the typed values at selection and revalidation and
+preserve the independent shell recovery path. This experiment cannot
+recover historical types from a v2 marker or establish equivalence for
+other zones, races, interruption, or installed removal.
