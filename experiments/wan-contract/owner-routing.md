@@ -39,13 +39,15 @@ dash experiments/wan-contract/test-owner-routing.sh
 busybox ash experiments/wan-contract/test-owner-routing.sh
 ```
 
-Each run checks 29 ordered traces and exact responses across Enable and
+Each run checks 31 ordered traces and exact responses across Enable and
 Disable. File-based traces preserve calls inside shell substitutions.
+Three Enable cases inject a baseline capture error and run the real
+toggle preamble and lock decision. A busy lock must stop before checking
+staged edits. After acquisition, pending edits take precedence over the
+capture error. Both acquired-lock cases must release it before returning.
 The adapter and error formatting are real. Preflight, capture, identity
-checks, firewall reads, logging and writers are doubles. The test does
-not execute any commit, reload or recovery. The Enable capture-error
-case checks entry into the refusal path. Its internal ordering is covered
-by the existing lock and pending-change tests.
+checks, lock operations, staged edits, firewall reads, logging and writers
+are doubles. No commit, reload or recovery runs.
 
 ## Candidate for independent design review
 

@@ -25,7 +25,7 @@ wan_log_capture_toggle() {
 	_toggle_capture_error=''
 	case "$scenario" in
 		denied) wan_log_error_json "$zone_json" wan_zone_identity_changed; return 1 ;;
-		refusal) _toggle_capture_error=baseline_snapshot_failed ;;
+		refusal|busy|pending) _toggle_capture_error=baseline_snapshot_failed ;;
 	esac
 	_firewall_show=original
 	WAN_LOG_OPERATION_WRITE_ID=cfgabc
@@ -34,11 +34,17 @@ wan_log_capture_toggle() {
 	WAN_LOG_OPERATION_DEVICE=''
 	WAN_LOG_OPERATION_SECTION=''
 }
+# Keep the actual preamble and refusal ordering. Only simulate the lock
+# and staged-change probes. Successful admission would be a test failure.
+acquire_wan_log_lock() { record lock; [ "$scenario" != busy ]; }
+firewall_changes_pending() { record pending; [ "$scenario" = pending ]; }
+release_wan_log_lock() { record unlock; }
 stock() {
-	[ "$1" = "$action" ] && [ "$2" = captured ] || unexpected
+	[ "$1" = "$action" ] || unexpected
+	[ "$2" = captured ] || unexpected
 	record shell
 	if [ -n "$_toggle_capture_error" ]; then
-		wan_log_error_json "$zone_json" "$_toggle_capture_error"
+		if wan_log_toggle_preamble "$@"; then unexpected; fi
 	else
 		printf 'shell-response'
 	fi
@@ -58,7 +64,8 @@ ucode() {
 	[ "$1" = -S ] || unexpected
 	case "$2" in
 		/usr/libexec/fwlive-wan-native/preflight-entry.uc)
-			[ "$#" = 3 ] && [ "$3" = "$action" ] || unexpected
+			[ "$#" = 3 ] || unexpected
+			[ "$3" = "$action" ] || unexpected
 			record preflight
 			case "$scenario" in
 				direct) printf '{"ok":true}' ;;
@@ -75,15 +82,21 @@ ucode() {
 	mode=transaction
 	if [ "$1" = --check ]; then mode=check; shift; fi
 	record "$mode"
-	[ "$1" = "$action" ] && [ "$2" = '@zone[1]' ] && [ "$3" = cfgabc ] &&
-		[ "$4" = outside ] && [ "$5" = 'wan wan6' ] && [ -z "$6" ] && [ "$7" = - ] || unexpected
+	[ "$1" = "$action" ] || unexpected
+	[ "$2" = '@zone[1]' ] || unexpected
+	[ "$3" = cfgabc ] || unexpected
+	[ "$4" = outside ] || unexpected
+	[ "$5" = 'wan wan6' ] || unexpected
+	[ -z "$6" ] || unexpected
+	[ "$7" = - ] || unexpected
 	if [ "$mode" = check ]; then
 		[ "$#" = 7 ] || unexpected
 		printf 'identity token'
 		[ "$scenario" != unsupported ] || return 1
 		return 0
 	fi
-	[ "$#" = 8 ] && [ "$8" = 'identity token' ] || unexpected
+	[ "$#" = 8 ] || unexpected
+	[ "$8" = 'identity token' ] || unexpected
 	case "$scenario" in
 		worker-failed) printf '{"ok":true}'; return 1 ;;
 		worker-empty) return 0 ;;
@@ -114,7 +127,9 @@ for action in enable disable; do
 	check space preflight 'fallback '
 	check denied 'preflight capture' "$changed"
 	if [ "$action" = enable ]; then
-		check refusal 'preflight capture shell' '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"baseline_snapshot_failed"}'
+		check busy 'preflight capture shell lock' '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"lock_failed"}'
+		check pending 'preflight capture shell lock pending unlock' '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"firewall_changes_pending"}'
+		check refusal 'preflight capture shell lock pending unlock' '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"baseline_snapshot_failed"}'
 	fi
 	check unsupported 'preflight capture check shell' shell-response
 	check stale "$path" "$changed"
