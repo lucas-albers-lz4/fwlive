@@ -264,7 +264,7 @@ define Build/Prepare/luci-app-fwlive\
 		chmod 0600 fwlive-poll/* fwlive-wan-native/* && \\\
 		chmod 0700 fwlive-poll/fwlive.uc fwlive-poll/wan.sh\
 endef' "$OUT/Makefile"
-	sed -i -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
+	sed -i -e '/fwlive-logging-compat\.sh/d' -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
 		-e '/fwlive-is-firewall-event\./d' "$OUT/README.md"
 	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
 	printf '%s\n' '## Dependencies' '' \
@@ -444,7 +444,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	mv "$OUT/current/wan" "$libexec/fwlive-wan-native"
 	rm "$OUT/current/"{admission.sh,peer-dispatch.sh,fwlive-entry,prepare.sh,prepare.mk}
 	rmdir "$OUT/current"
-	rm "$libexec/"{fwlive-adaptive-cap.sh,fwlive-log-filter.sh,fwlive-is-firewall-event.sh,fwlive-is-firewall-event.awk}
+	rm "$libexec/"{fwlive-logging-compat.sh,fwlive-adaptive-cap.sh,fwlive-log-filter.sh,fwlive-is-firewall-event.sh,fwlive-is-firewall-event.awk}
 	python3 "$ROOT/scripts/upstream-logd.py" "$OUT" --native
 else
 	python3 "$ROOT/scripts/upstream-logd.py" "$OUT"
@@ -1064,9 +1064,9 @@ if [ "$DROP_CSS" -eq 1 ]; then
 	drop_count=$((drop_count + 1))
 fi
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
-	# Five hook files removed, plus four shell readers, minus five new
+	# Five hook files removed, plus five feed helpers, minus five new
 	# private C1 files. Other app files move or stay in place.
-	drop_count=$((drop_count + 4))
+	drop_count=$((drop_count + 5))
 fi
 expected=$((src_count - drop_count))
 out_count=$(find "$OUT" -type f | wc -l)

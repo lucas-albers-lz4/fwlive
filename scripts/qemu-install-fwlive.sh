@@ -192,6 +192,7 @@ if [[ "$ARTIFACT_ONLY" -eq 0 ]]; then
 	FWLIVE_DIR="$FWLIVE_PKG/htdocs/luci-static/resources"
 	RPCD_BIN="$FWLIVE_PKG/root/usr/libexec/rpcd/fwlive"
 	LIBEXEC_LOGGING="$FWLIVE_PKG/root/usr/libexec/fwlive-logging.sh"
+	LIBEXEC_COMPAT="$FWLIVE_PKG/root/usr/libexec/fwlive-logging-compat.sh"
 	LIBEXEC_ADAPTIVE="$FWLIVE_PKG/root/usr/libexec/fwlive-adaptive-cap.sh"
 	LIBEXEC_FILTER="$FWLIVE_PKG/root/usr/libexec/fwlive-log-filter.sh"
 	LIBEXEC_ISFW="$FWLIVE_PKG/root/usr/libexec/fwlive-is-firewall-event.sh"
@@ -224,6 +225,10 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 	# hook here would make uninstall smokes validate the source tree, not the IPK/APK.
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"mkdir -p /usr/libexec/rpcd /usr/libexec /usr/share/rpcd/acl.d"
+	# Install the new dependency before switching the dispatcher.
+	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
+		"cat > /usr/libexec/fwlive-logging-compat.sh && chmod 644 /usr/libexec/fwlive-logging-compat.sh" \
+		< "$LIBEXEC_COMPAT"
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"cat > /usr/libexec/rpcd/fwlive && chmod +x /usr/libexec/rpcd/fwlive" \
 		< "$RPCD_BIN"

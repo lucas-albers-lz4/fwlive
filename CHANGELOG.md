@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The native LuCI package omits the feed-only shell status and self-test
+  helpers. The feed retains both. WAN selection and recovery share checks
+  for network membership and unique zone names (#1707).
+
 ## [v0.1.69] — 2026-12-20
 
 ### Changed

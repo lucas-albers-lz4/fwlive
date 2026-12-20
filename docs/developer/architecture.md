@@ -260,6 +260,7 @@ stateDiagram-v2
 | **Rule map** | `root/usr/libexec/rpcd/fwlive` | `rules`, `poll` (filtered log), `resolve` (reverse DNS), `logging_status`, `enable_wan_logging`, `disable_wan_logging` |
 | **Adaptive poll cap** | `root/usr/libexec/fwlive-adaptive-cap.sh` | Layer 1 server-side poll line cap from processing duration (sourced by `rpcd/fwlive`) |
 | **WAN logging** | `root/usr/libexec/fwlive-logging.sh` | WAN zone `log=1` helpers (sourced by rpcd) |
+| **Shell logging status** | `root/usr/libexec/fwlive-logging-compat.sh` | Loaded only for shell status and self-test in the feed and ordinary export. The native C1 cut omits this module. |
 | **Log filter** | `root/usr/libexec/fwlive-log-filter.sh` | Shell `isFirewallEvent` parity before JSON leaves router |
 | **Menu / ACL** | `root/usr/share/luci/menu.d`, `rpcd/acl.d` | `admin/status/fwlive`, read `fwlive.*` only (no session `log.read`) + write enable/disable |
 

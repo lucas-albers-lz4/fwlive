@@ -15,6 +15,13 @@ skip() {
 }
 
 . "$LOGGING_SH"
+# shellcheck disable=SC1090,SC1091
+. "${LOGGING_SH%/*}/fwlive-logging-compat.sh"
+
+find_wan_zone_section() {
+	find_wan_zone_section_state
+	printf '%s' "$WAN_ZONE_FOUND"
+}
 
 KEEP_D="$ROOT/openwrt-feed/luci-app-fwlive/root/lib/upgrade/keep.d/luci-app-fwlive"
 [ -f "$KEEP_D" ] || die "keep.d luci-app-fwlive missing"
@@ -216,19 +223,23 @@ for _nf_log_path in "$NF_LOG_IPV4" "$NF_LOG_IPV6"; do
 done
 ok "#371 backend matrix covers both nf_log paths"
 
+# With both backends unset, only a present IPv6 stack requires its logger.
+printf 'NONE\n' >"$NF_LOG_IPV4"
+printf 'NONE\n' >"$NF_LOG_IPV6"
 rm -f "$FWLIVE_IPV6_AVAILABLE_PATH"
-if nf_log_family_available ipv6; then
-	die "missing IPv6 availability probe must mean IPv6 is unavailable"
-fi
+compute_nf_log_state
+[ "$NF_LOG_IPV4_READY" = false ] || die "IPv4 always requires a logger"
+[ "$NF_LOG_IPV6_READY" = true ] || die "missing inventory must skip the IPv6 logger"
 : >"$FWLIVE_IPV6_AVAILABLE_PATH"
-if nf_log_family_available ipv6; then
-	die "empty IPv6 availability probe must mean IPv6 is unavailable"
-fi
+check_nf_log_ipv6 || die "empty inventory must skip the IPv6 logger"
+printf ' \t\n' >"$FWLIVE_IPV6_AVAILABLE_PATH"
+check_nf_log_ipv6 || die "blank inventory must skip the IPv6 logger"
 printf '00000000000000000000000000000001 01 80 lo\n' >"$FWLIVE_IPV6_AVAILABLE_PATH"
-nf_log_family_available ipv6 \
-	|| die "populated IPv6 availability probe must mean IPv6 is present"
-nf_log_family_available ipv4 \
-	|| die "supported WAN path must require IPv4"
+if check_nf_log_ipv6; then
+	die "loopback alone must require the IPv6 logger"
+fi
+printf 'nf_log_ipv4\n' >"$NF_LOG_IPV4"
+printf 'nf_log_ipv6\n' >"$NF_LOG_IPV6"
 ok "#371 family availability uses independent IPv6 probe"
 
 # Shared UCI + lock stubs: enable must not touch /etc/fwlive. log=1 makes a
@@ -378,7 +389,6 @@ if [ "$FWLIVE_WAN_LOG_LOCK_SAVED_SET" = 1 ]; then
 else
 	unset FWLIVE_WAN_LOG_LOCK_FILE
 fi
-NF_LOG_STATE_COMPUTED=0
 
 # #306 Layer 3: procfs-based weak-device detection. Keep the product path
 # read-only; fixture paths exercise both sides of the settled threshold.
@@ -1917,7 +1927,6 @@ ok "restore_wan_log_baseline refuses unbound legacy state and retires a matching
 compute_nf_log_state() {
 	NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
 }
 firewall_changes_pending() { return 1; }
 rm -f "$WAN_LOG_BASELINE_FILE"
@@ -2130,7 +2139,7 @@ unset WAN_LOG_BASELINE_FILE WAN_ZONE_LOG WAN_ZONE_DEVICE BASELINE_WORK
 unset -f uci reload_firewall mkdir acquire_wan_log_lock release_wan_log_lock
 
 # --- @zone[N] vs cfgXXXX in uci changes (issue #239) ---
-# find_wan_zone_section returns @zone[0]; stock uci often reports staged lines as
+# The selected zone is @zone[0]; stock uci often reports staged lines as
 # firewall.cfg03dc81.log='1'. wan_log_foreign_staged_lines must treat both as ours.
 ZONE_MISMATCH_WORK=$(mktemp -d)
 WAN_LOG_BASELINE_FILE="$ZONE_MISMATCH_WORK/wan-log-baseline"

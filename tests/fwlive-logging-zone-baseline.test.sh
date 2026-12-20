@@ -251,7 +251,6 @@ logger() { :; }
 compute_nf_log_state() {
 	NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
 }
 reload_firewall() {
 	RELOAD_COUNT=$((RELOAD_COUNT + 1))
@@ -1344,6 +1343,76 @@ ok "restore skips per-zone diagnostic formatting on snapshot and fallback"
 		|| die "default lookup after selection-only lost the no-WAN candidate list"
 )
 ok "default lookup still produces ordered, escaped failure diagnostics"
+
+# Selection can use an anonymous network binding, but recovery must never
+# use a missing name's ordinal as a stable key. Exercise both read paths.
+for scan_mode in snapshot fallback; do
+	(
+		reset_anonymous 'lan wan'
+		if [ "$scan_mode" = fallback ]; then
+			wan_log_scan_firewall() { return 1; }
+		fi
+		ZONE_NAME[lan]=''
+		ZONE_NETWORK[lan]='wwan wan60'
+		find_wan_zone_section_state selection_only
+		[ "$WAN_ZONE_FOUND" = '@zone[1]' ] || die "$scan_mode matched a partial token"
+		ZONE_NETWORK[lan]='lan wan6'
+		find_wan_zone_section_state selection_only
+		[ "$WAN_ZONE_FOUND" = '@zone[0]' ] || die "$scan_mode ignored an earlier wan6 binding"
+		if wan_log_zone_name_unique '@zone[0]'; then
+			die "$scan_mode counted an anonymous ordinal as a name"
+		fi
+		ANONYMOUS=0
+		ZONE_SECTION_ID[lan]=uplink
+		wan_log_zone_name_unique uplink || die "$scan_mode lost the named section default"
+		ZONE_NAME[wan]=uplink
+		if wan_log_zone_name_unique uplink; then
+			die "$scan_mode accepted an explicit name colliding with a section default"
+		fi
+	)
+done
+ok "WAN selection and unique identity distinguish anonymous and named defaults"
+
+(
+	reset_anonymous 'lan wan'
+	ANONYMOUS=0
+	ZONE_SECTION_ID[wan]=wan6
+	ZONE_NAME[wan]=''
+	ZONE_NETWORK[wan]=''
+	WAN_LOG_BASELINE_NAME=wan6
+	WAN_LOG_BASELINE_NETWORK=''
+	WAN_LOG_BASELINE_DEVICE='ppp+'
+	WAN_LOG_BASELINE_SECTION=wan6
+	wan_log_snapshot_fast_read wan6 || die "snapshot lost the named wan6 default"
+	[ -z "$WAN_LOG_SECTION_NETWORK" ] || die "selection default replaced the absent binding"
+	ZONE_NETWORK[wan]=wan6
+	if wan_log_snapshot_fast_read wan6; then
+		die "snapshot treated an explicit network as an absent binding"
+	fi
+	ZONE_NETWORK[wan]=''
+	ZONE_NAME[lan]=wan6
+	if wan_log_snapshot_fast_read wan6; then
+		die "snapshot accepted a duplicate of the default name"
+	fi
+)
+ok "snapshot keeps selection defaults separate from the original binding"
+
+# Matching "selector:name" as one shell pattern used to confuse a nonempty
+# name ending in ]: with the delimiter after an anonymous ordinal.
+(
+	reset_anonymous 'wan lan' 'outside]:'
+	WAN_LOG_BASELINE_NAME='outside]:'
+	WAN_LOG_BASELINE_NETWORK=wan
+	WAN_LOG_BASELINE_DEVICE='ppp+'
+	WAN_LOG_BASELINE_SECTION=''
+	wan_log_zone_name_unique "$WAN_LOG_BASELINE_NAME" || die "punctuated name lost uniqueness"
+	wan_log_snapshot_fast_current '@zone[0]' || die "snapshot misread punctuation as an ordinal"
+	ZONE_NAME[lan]="$WAN_LOG_BASELINE_NAME"
+	if wan_log_snapshot_fast_current '@zone[0]'; then
+		die "snapshot accepted a duplicate punctuated name"
+	fi
+)
+ok "anonymous snapshots compare the selector and name separately"
 
 # A large ordinary configuration must not launch UCI for every zone when
 # selecting WAN and checking name uniqueness. The counter is file-backed since
