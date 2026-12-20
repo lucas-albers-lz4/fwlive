@@ -225,10 +225,20 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 	# hook here would make uninstall smokes validate the source tree, not the IPK/APK.
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"mkdir -p /usr/libexec/rpcd /usr/libexec /usr/share/rpcd/acl.d"
-	# Install the new dependency before switching the dispatcher.
+	# A short SSH stream can look like a successful EOF. Publish the module
+	# only after verifying the complete payload in the destination directory.
+	compat_hash=$(sha256sum < "$LIBEXEC_COMPAT")
+	compat_hash=${compat_hash%% *}
+	[[ "$compat_hash" =~ ^[a-f0-9]{64}$ ]] || exit 1
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
-		"cat > /usr/libexec/fwlive-logging-compat.sh && chmod 644 /usr/libexec/fwlive-logging-compat.sh" \
-		< "$LIBEXEC_COMPAT"
+		"cd /usr/libexec && expected=$compat_hash || exit 1
+		set -eu
+		stage=\$(mktemp .fwlive-logging-compat.XXXXXX)
+		trap 'rm -f \"\$stage\"' EXIT
+		cat > \"\$stage\"
+		printf '%s  %s\n' \"\$expected\" \"\$stage\" | sha256sum -c - >/dev/null
+		chmod 644 \"\$stage\"
+		mv -f \"\$stage\" fwlive-logging-compat.sh" < "$LIBEXEC_COMPAT"
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"cat > /usr/libexec/rpcd/fwlive && chmod +x /usr/libexec/rpcd/fwlive" \
 		< "$RPCD_BIN"
