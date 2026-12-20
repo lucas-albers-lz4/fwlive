@@ -2,6 +2,7 @@
 'use strict';
 
 // Copied beside the prepared WAN modules in a private host fixture.
+import { bindingKind } from './owner-binding.uc';
 import { open } from 'fs';
 import { fixtureUci, observeUci } from './direct.uc';
 import { checkedIdentity, transactWithState } from './lifecycle.uc';
@@ -19,30 +20,8 @@ function check(expected, action) {
 	}
 }
 
-// Compare the selected zone's original list elements before authorizing
-// a handoff. Never normalize or re-serialize the identity sent to the writer.
 function compatible(identity) {
-	if (type(identity) !== 'string' || !length(identity) || length(sprintf('%J', identity)) >= 16384)
-		return false;
-	let zone;
-	try {
-		zone = json(identity);
-	} catch (e) {
-		return false;
-	}
-	if (type(zone) !== 'object' || zone['.type'] !== 'zone')
-		return false;
-	for (let key in ['network', 'device']) {
-		const value = zone[key];
-		if (value === null || type(value) === 'string')
-			continue;
-		if (type(value) !== 'array')
-			return false;
-		for (let part in value)
-			if (type(part) !== 'string' || !length(part) || match(part, /[ \t\r\n]/))
-				return false;
-	}
-	return true;
+	return bindingKind(identity) === 'compatible';
 }
 
 function commit(action, expected) {

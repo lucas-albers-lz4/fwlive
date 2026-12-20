@@ -130,3 +130,50 @@ A production design should check the typed values at selection and revalidation 
 preserve the independent shell recovery path. This experiment cannot
 recover historical types from a v2 marker or establish equivalence for
 other zones, races, interruption, or installed removal.
+
+## Direct native toggle prototype
+
+An authorized dispatcher could call [runToggle](native-owner.uc) in its
+own ucode process. It would supply the fixed paths, identity check and
+transaction function. The prototype reuses captureToggle and the existing
+writer. The shared [binding check](owner-binding.uc) reads the original
+list elements. The writer receives the entire capture, including the
+serialized non-log identity, staged edits and legacy file evidence. Its
+existing locked comparison detects changes to that identity.
+
+Only a delegate result would allow a compatibility path. The tests stop
+there. A transaction exception or unrecognized result returns a terminal
+failure with unknown outcome. A caller must never repeat that write.
+These internal results still need mapping at an installed RPC boundary.
+
+With the native UCI and ucode prerequisites above, plus jq, run
+
+```sh
+dash experiments/wan-contract/test-native-owner.sh
+busybox ash experiments/wan-contract/test-native-owner.sh
+```
+
+Each shell compares 18 cases in both directions. The control sources the
+prepared toggle adapter and models preflight-entry.uc with fixture paths.
+The candidate calls runToggle directly. Both use separate private UCI
+trees and the same real transaction implementation. A reload stub probes
+the lock. Each case checks the reply, transaction entries, mask, local
+zone, pending edits, generation, markers and intent. Except for the empty
+element case the two routes must leave byte-identical tracked files.
+
+| Scenario | Expected result |
+| --- | --- |
+| Named and anonymous zones, already requested mask | Same replies. A no-op advances generation without reloading. |
+| Policy edit or split list changed to equivalent scalar during lock wait | Identity refusal. Preserve the external edit. |
+| Mask changes during lock wait | Use the latest mask and preserve unrelated bits. |
+| Pending edits, busy lock, edits cleared on retry | Respect lock precedence and recheck pending edits. |
+| Legacy marker present or replaced with identical bytes during wait | Preserve Enable refusal, Disable behavior and replacement detection. |
+| Missing logger or single whitespace-bearing item | Preserve Enable readiness check and preflight delegation. |
+| Empty list item | Control writes. Candidate delegates before entering the writer. |
+| Failed reload | Restore initial mask, advance generation twice and retain compensation intent. |
+| Exception at capture, exception or unmapped result after commit | Terminal failure. Zero entries at capture, exactly one after commit. |
+
+The last cases inject callback failures. They do not kill a process.
+The direct call avoids a shell handoff in the model. This does not measure
+installed process count, cost, isolation, service interruption or recovery.
+Keep independent restoration and the existing package paths unchanged.
