@@ -1614,6 +1614,8 @@ compute_nf_log_state() {
 	check_nf_log_ipv4 && NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=false
 	check_nf_log_ipv6 && NF_LOG_IPV6_READY=true
+	# A missing logger is status data under set -e.
+	return 0
 }
 
 json_null_or_string() {
