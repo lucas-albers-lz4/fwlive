@@ -1709,6 +1709,42 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
 - Next: exercise these responses on an installed upstream pair. Full audit
   deferred because this UI change exposed no broader issue or release gate.
 
+### Installed read fallback checks (#1663)
+
+- Host. The [guest assembly tests](../../tests/qemu-acl-session-harness.test.sh)
+  verify separate public and C1 probes within the worker trace and reject
+  mixed profiles. Both generated scripts passed shell syntax and ShellCheck
+  0.11.0. All six pre-existing guest variants matched their previous bytes.
+  The archived v0.1.67 app passed its package payload check. The rpcd
+  security suite and BusyBox self-test with 25.12 jshn passed.
+- Manual. On each architecture the public and rebuilt profiles rejected
+  each other's app before creating the fixture disk. The public run reuses
+  the migration pins and published key digest. The [two probes](ucode-rpc-validation.md#installed-fallback-comparison)
+  use fixed paths and labels inside disposable networkless guests.
+  The worker trace omits credentials, arguments and reply bodies. Removal
+  follows the restored-file hash check. The shipped launcher, helpers and
+  ACL are unchanged.
+- Lab. Networkless x86-64 KVM and ARM64 TCG guests traced standalone
+  shell reads and healthy native workers on public v0.1.67. With the
+  optional runtime, a changed fingerprint selected guarded shell Poll.
+  Removing the resolver selected guarded shell PTR. Both returned the
+  expected data and selected native workers again after repair. C1
+  rejected both unequal valid fingerprints and equal malformed ones.
+  The app-only session still got `poll_access_denied`. The reader with
+  both grants got `poll_runtime_mismatch` and no rows. Rules and PTR
+  still worked, and repair restored native Poll.
+- The C1 lab used the optimized private APKs from `02cd571`. A private
+  runner copy selected their manifests in place of the archived
+  `--rebuilt` pins. The signed index SHA-256 was
+  `51ca7f561e9087dc26e61f8a18b5296baf20566bf9fd7e22ca534e3d6889127e`.
+  On both targets the generated guest SHA-256 was
+  `c2675b8c3d0979cbefedc525d2c454bd01dcc3005a940a08fec79fb9b550da9c`
+  for public and
+  `bfca76cd03e881db9784e913d16b234cdc08e670bc811eb6ad32f1cc74e21ee5`
+  for C1.
+- Next. Keep package transition checks separate. Defer the full audit
+  because this lab-only change raised no broader finding.
+
 ### 2026-12-19 WAN removal with real UCI (#1664)
 
 The `native-host` PR job builds pinned host tools and runs this fixture
@@ -1974,6 +2010,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Optional and required runtime behavior (#1663) | 2026-12-19 | Scoped host, manual and lab | [Installed fallback checks](#installed-read-fallback-checks-1663) cover fixture separation, selection, refusals and repair. |
 | C1 reader kernel selection (#1691) | 2026-12-19 | Scoped source and host | [Kconfig and refusal checks](#2026-12-19-c1-kernel-selection-1691). Full review deferred to the release gate. |
 | Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |
 | Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |

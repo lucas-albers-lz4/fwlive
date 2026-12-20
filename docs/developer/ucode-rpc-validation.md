@@ -52,6 +52,34 @@ and leaves Rules available. A missing Poll fingerprint gives
 `poll_runtime_mismatch` only after authorization. Missing Poll workers give
 `poll_runtime_unavailable`. Neither condition enables shell reads in C1.
 
+### Installed fallback comparison
+
+Run the [offline lab](../../experiments/ucode-rpcd/c1/README.md#replay)
+on each pinned OpenWrt 25.12.5 image. Use separate result directories and
+the [public v0.1.67 archive](upstream-openwrt.md#replaying-the-1-r5-switch)
+and [rebuilt private pair](../evidence/issue-1667/rebuilt.md#package-identity).
+
+```sh
+lab=experiments/ucode-rpcd/c1/smoke.py
+python3 "$lab" --public "$ARCH" "$IMAGE" "$BASE" "$PUBLIC" "$NEW_PUBLIC_RESULTS"
+python3 "$lab" --rebuilt --skew "$ARCH" "$IMAGE" "$BASE" "$PRIVATE" "$NEW_C1_RESULTS"
+```
+
+| Condition | Public feed with optional runtime | Installed C1 |
+|---|---|---|
+| Matching markers and resolver present | Native Poll owner, Rules and PTR workers | Native Poll filter, Rules and PTR workers |
+| Different valid Poll fingerprints | Guarded shell Poll returns the injected event | Poll returns `poll_runtime_mismatch` with an empty log |
+| Missing resolver module | Guarded shell PTR resolves loopback | PTR returns `resolve_unavailable` with empty names |
+
+The public run boots first without the runtime to trace all three stock
+shell functions, then boots a fresh overlay with the runtime. Only the
+guarded companion receives the two fallback trace labels. C1 also checks
+two identical malformed fingerprints to catch an equality-only test.
+For mismatched fingerprints, both profiles require `poll_access_denied`
+for an app-only session, check both peers and trace native Poll after
+repair. These probes simulate component skew with temporary files in the
+guest. Package upgrades require separate checks.
+
 ## Shipped routes
 
 For OpenWrt 25.12, `current/prepare.sh` installs `current/fwlive-entry` at
