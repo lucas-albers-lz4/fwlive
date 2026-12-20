@@ -21,7 +21,7 @@ IMAGES = {
 FEED_KEY = "e614c10edf92a9ae48810e0f90b9735673c8410b751e403756ddf3f2561f95a6"
 
 PAIR_KEY = "faae2fd34f90fcab07fd0b40e7647e34d8d805ebf24689783be989bc4d5bffd5"
-SAMPLER = "62a34e2c513d2c97139550e3106dab5d5c567f4c27c7de1b6081ae9ba8bb2552"
+SAMPLER = "450c2159ae10ed0b7bc97ff4e1310940ef17ac0d7ea1ca29a4977999508b7948"
 CELLS = {"short-128": ("128", "1"), "short-512": ("512", "2"), "long-128": ("128", "1")}
 
 
@@ -31,13 +31,16 @@ def digest(path):
 
 
 def stage(args, work):
-    # Use the same exact package identity rules as qemu-install-from-feed.sh.
-    versions = subprocess.check_output(["bash", "-c", """
-        source scripts/lib/feed-publish.sh
-        [[ "$(feed_publish_apk_recipe_profile "$PWD")" == optional-install-if-v1 ]] || exit 1
-        feed_publish_apk_recipe_version openwrt-feed/luci-app-fwlive/Makefile
-        feed_publish_apk_recipe_version openwrt-feed/fwlive-poll-runtime/Makefile
-    """], cwd=ROOT, text=True)
+    # The submitted pair is immutable. Its manifest also pins the versions file.
+    if args.issue_1662:
+        versions = "0.1.67-r1\n1-r5\n"
+    else:
+        versions = subprocess.check_output(["bash", "-c", """
+            source scripts/lib/feed-publish.sh
+            [[ "$(feed_publish_apk_recipe_profile "$PWD")" == optional-install-if-v1 ]] || exit 1
+            feed_publish_apk_recipe_version openwrt-feed/luci-app-fwlive/Makefile
+            feed_publish_apk_recipe_version openwrt-feed/fwlive-poll-runtime/Makefile
+        """], cwd=ROOT, text=True)
     app, runtime = versions.splitlines()
     fixture = work / "stage"
     fixture.mkdir()

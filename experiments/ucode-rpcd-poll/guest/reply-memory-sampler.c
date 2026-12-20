@@ -4,12 +4,15 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -34,34 +37,49 @@ static int number(const char *s, pid_t *out)
 	return 1;
 }
 
-static int process_stat(pid_t pid, pid_t *parent, unsigned long long *start)
+enum process_state { STAT_ERROR, LIVE, ZOMBIE, MISSING };
+static enum process_state process_stat(pid_t pid, pid_t *parent, unsigned long long *start)
 {
 	char path[64], buf[4096], *p, *save, *token;
-	if (snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid) >= (int)sizeof(path)) return 0;
+	if (snprintf(path, sizeof(path), "/proc/%ld/stat", (long)pid) >= (int)sizeof(path)) return STAT_ERROR;
 	FILE *f = fopen(path, "r");
-	if (!f) return 0;
-	int ok = fgets(buf, sizeof(buf), f) != NULL;
+	if (!f) return errno == ENOENT || errno == ESRCH ? MISSING : STAT_ERROR;
+	int ok = fgets(buf, sizeof(buf), f) != NULL && !ferror(f);
 	fclose(f);
-	if (!ok || !(p = strrchr(buf, ')')) || p[1] != ' ') return 0;
+	if (!ok || !(p = strrchr(buf, ')')) || p[1] != ' ') return STAT_ERROR;
 	p += 2;
+	enum process_state state = LIVE;
 	for (int field = 3; field <= 22; field++) {
 		token = strtok_r(field == 3 ? p : NULL, " ", &save);
-		if (!token) return 0;
-		if (field == 3 && token[0] == 'Z') return 0;
+		if (!token) return STAT_ERROR;
+		if (field == 3) {
+			if (token[1]) return STAT_ERROR;
+			if (*token == 'Z') state = ZOMBIE;
+		}
 		if (field == 4) {
 			char *end;
+			errno = 0;
 			long v = strtol(token, &end, 10);
-			if (*end || v < 0 || v > INT_MAX) return 0;
+			if (errno || *end || v < 0 || v > INT_MAX) return STAT_ERROR;
 			*parent = (pid_t)v;
 		}
 		if (field == 22) {
 			char *end;
 			errno = 0;
 			*start = strtoull(token, &end, 10);
-			if (errno || (*end && *end != '\n')) return 0;
+			if (errno || !isdigit((unsigned char)*token) || (*end && *end != '\n')) return STAT_ERROR;
 		}
 	}
-	return 1;
+	return state;
+}
+
+// A missing stat file alone does not prove the process disappeared.
+static int pid_gone(pid_t pid)
+{
+	char path[64];
+	struct stat info;
+	if (snprintf(path, sizeof(path), "/proc/%ld", (long)pid) >= (int)sizeof(path)) return 0;
+	return stat(path, &info) < 0 && errno == ENOENT;
 }
 
 static int compare_pid(const void *a, const void *b)
@@ -77,12 +95,13 @@ static struct process *find_pid(size_t count, pid_t pid)
 }
 
 struct memory { unsigned long long rss, anon, hwm; };
-static int process_memory(pid_t pid, struct memory *memory)
+enum memory_state { MEMORY_ERROR, INCOMPLETE, COMPLETE };
+static enum memory_state process_memory(pid_t pid, struct memory *memory)
 {
 	char path[64], line[256];
-	if (snprintf(path, sizeof(path), "/proc/%ld/status", (long)pid) >= (int)sizeof(path)) return 0;
+	if (snprintf(path, sizeof(path), "/proc/%ld/status", (long)pid) >= (int)sizeof(path)) return MEMORY_ERROR;
 	FILE *f = fopen(path, "r");
-	if (!f) return 0;
+	if (!f) return errno == ENOENT || errno == ESRCH ? INCOMPLETE : MEMORY_ERROR;
 	int fields = 0;
 	memset(memory, 0, sizeof(*memory));
 	while (fgets(line, sizeof(line), f)) {
@@ -93,7 +112,8 @@ static int process_memory(pid_t pid, struct memory *memory)
 	}
 	int failed = ferror(f);
 	fclose(f);
-	return !failed && fields == 7;
+	if (failed) return MEMORY_ERROR;
+	return fields == 7 ? COMPLETE : INCOMPLETE;
 }
 
 static int system_shmem(unsigned long long *shmem)
@@ -117,8 +137,20 @@ struct sample {
 	unsigned long long rss, anon, shmem;
 	unsigned long long rpcd_rss, logd_rss, rpcd_hwm, logd_hwm;
 	unsigned int workers;
-	int partial;
+	int partial, unexplained, direct_exit, helper_exit;
 };
+
+// Each counter counts scans, not processes. A scan can contain both
+// exit roles and is unexplained if even one failed check lacks proof.
+struct partial_counts { unsigned long long total, unexplained, direct_exit, helper_exit; };
+static void count_partial(struct partial_counts *counts, const struct sample *s)
+{
+	counts->total += s->partial;
+	counts->unexplained += s->unexplained;
+	counts->direct_exit += s->direct_exit;
+	counts->helper_exit += s->helper_exit;
+}
+
 static int sample(pid_t rpcd, unsigned long long rpcd_start, pid_t logd,
 	unsigned long long logd_start, struct sample *result)
 {
@@ -130,7 +162,7 @@ static int sample(pid_t rpcd, unsigned long long rpcd_start, pid_t logd,
 	while ((entry = readdir(dir))) {
 		pid_t pid, ppid;
 		unsigned long long start;
-		if (!number(entry->d_name, &pid) || !process_stat(pid, &ppid, &start)) continue;
+		if (!number(entry->d_name, &pid) || process_stat(pid, &ppid, &start) != LIVE) continue;
 		if (count == MAX_PROCESSES) { overflow = 1; break; }
 		processes[count++] = (struct process){ pid, ppid, start, 0 };
 	}
@@ -153,9 +185,21 @@ static int sample(pid_t rpcd, unsigned long long rpcd_start, pid_t logd,
 		struct memory m;
 		pid_t ppid;
 		unsigned long long now;
-		if (!process_memory(proc->pid, &m) || !process_stat(proc->pid, &ppid, &now) || now != proc->start || ppid != proc->ppid) {
+		enum memory_state memory = process_memory(proc->pid, &m);
+		// Recheck even after missing status fields. Only a matching zombie
+		// or a vanished PID can explain a partial read. Never retry the RSS.
+		enum process_state state = process_stat(proc->pid, &ppid, &now);
+		int same = (state == LIVE || state == ZOMBIE) && now == proc->start && ppid == proc->ppid;
+		if (memory != COMPLETE || state != LIVE || !same) {
 			if (proc == root || proc == log) return 0;
 			result->partial = 1;
+			if (memory == MEMORY_ERROR || !((state == ZOMBIE && same) ||
+			    (state == MISSING && pid_gone(proc->pid))))
+				result->unexplained = 1;
+			else if (proc->ppid == rpcd)
+				result->direct_exit = 1;
+			else
+				result->helper_exit = 1;
 			continue;
 		}
 		// Every accepted worker spans the gap between the initial scan and
@@ -169,12 +213,30 @@ static int sample(pid_t rpcd, unsigned long long rpcd_start, pid_t logd,
 	return system_shmem(&result->shmem);
 }
 
+// One FIFO per batch in the private work directory. Each waiter opens
+// both ends so neither startup nor cancellation requires a blocking open.
+// The controller writes two tokens together. Each client consumes one.
+static int wait_gate(const char *gate, const char *ready)
+{
+	if (mkfifo(gate, 0600) && errno != EEXIST) return 1;
+	int fd = open(gate, O_RDWR | O_NONBLOCK | O_NOFOLLOW);
+	struct stat info;
+	if (fd < 0 || fstat(fd, &info) || !S_ISFIFO(info.st_mode)) return 1;
+	int marker = open(ready, O_CREAT | O_EXCL | O_WRONLY, 0600);
+	if (marker < 0 || close(marker)) return 1;
+	struct pollfd watch = { .fd = fd, .events = POLLIN };
+	char token;
+	return poll(&watch, 1, 6000) == 1 && watch.revents == POLLIN &&
+		read(fd, &token, 1) == 1 && token == 'G' ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 4 && !strcmp(argv[1], "--wait-gate")) return wait_gate(argv[2], argv[3]);
 	pid_t rpcd, logd, parent;
 	unsigned long long rpcd_start, logd_start;
 	if (argc != 3 || !number(argv[1], &rpcd) || !number(argv[2], &logd) || rpcd == logd ||
-	    !process_stat(rpcd, &parent, &rpcd_start) || !process_stat(logd, &parent, &logd_start)) {
+	    process_stat(rpcd, &parent, &rpcd_start) != LIVE || process_stat(logd, &parent, &logd_start) != LIVE) {
 		fprintf(stderr, "usage: %s RPCD_PID LOGD_PID (distinct live PIDs)\n", argv[0]);
 		return 2;
 	}
@@ -188,7 +250,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "initial procfs sample unavailable\n");
 		return 1;
 	}
-	unsigned long long samples = 1, worker_samples = current.workers > 0, partial_samples = current.partial;
+	unsigned long long samples = 1, worker_samples = current.workers > 0;
+	struct partial_counts counts = { 0 };
+	count_partial(&counts, &current);
 	unsigned long long initial_rss = current.rss, initial_anon = current.anon;
 	unsigned long long peak_rss = initial_rss, peak_anon = initial_anon;
 	unsigned long long overlap_rss = initial_rss, overlap_anon = initial_anon;
@@ -208,7 +272,7 @@ int main(int argc, char **argv)
 		if (!sample(rpcd, rpcd_start, logd, logd_start, &current)) { failed = 1; break; }
 		samples++;
 		worker_samples += current.workers > 0;
-		partial_samples += current.partial;
+		count_partial(&counts, &current);
 		if (current.rss > peak_rss) peak_rss = current.rss;
 		if (current.anon > peak_anon) peak_anon = current.anon;
 		if (current.shmem > peak_shmem) peak_shmem = current.shmem;
@@ -231,10 +295,13 @@ int main(int argc, char **argv)
 		"initial_shmem_kb=%llu peak_shmem_kb=%llu "
 		"rpcd_idle_rss_kb=%llu rpcd_peak_rss_kb=%llu rpcd_delta_rss_kb=%llu "
 		"logd_idle_rss_kb=%llu logd_peak_rss_kb=%llu logd_delta_rss_kb=%llu "
-		"rpcd_hwm_kb=%llu logd_hwm_kb=%llu sample_failed=%d\n",
-		samples, worker_samples, initial_workers, max_workers, partial_samples, initial_partial,
+		"rpcd_hwm_kb=%llu logd_hwm_kb=%llu "
+		"exit_only_samples=%llu unexplained_samples=%llu direct_exit_samples=%llu helper_exit_samples=%llu "
+		"sample_failed=%d\n",
+		samples, worker_samples, initial_workers, max_workers, counts.total, initial_partial,
 		initial_anon, initial_rss, peak_anon, peak_rss, overlap_anon, overlap_rss, initial_shmem, peak_shmem,
 		rpcd_idle, rpcd_peak, rpcd_peak - rpcd_idle, logd_idle, logd_peak,
-		logd_peak - logd_idle, rpcd_hwm, logd_hwm, failed);
+		logd_peak - logd_idle, rpcd_hwm, logd_hwm, counts.total - counts.unexplained, counts.unexplained,
+		counts.direct_exit, counts.helper_exit, failed);
 	return failed ? 1 : 0;
 }

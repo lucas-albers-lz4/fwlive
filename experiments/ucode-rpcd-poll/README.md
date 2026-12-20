@@ -775,11 +775,23 @@ sh reply-memory.sh --disposable-qemu stock /path/to/reply-memory-sampler
 sh owner-overlay.sh --disposable-qemu /path/to/guard --measure-reply-memory /path/to/reply-memory-sampler
 ```
 
+Rebuild the sampler and stage it with the matching driver. Each client
+opens a shared FIFO before reporting ready. One write releases both
+lanes with a byte each. Waiters time out after six seconds. Cleanup
+cancels outstanding waits. A missing worker peak fails the first attempt.
+The gate synchronizes release but cannot guarantee worker overlap.
+Use a separate kernel trace when investigating a miss. Keep historical
+pins and results separate from measurements using the new driver.
+
 The sampler walks the live rpcd process tree and includes logd in the
 same sample. It records idle resident totals and separate peaks for
 the whole batch and for samples that sustained the maximum number of
 live rpcd children. It checks each child's identity again before
-counting it as concurrent. The stock
+counting it as concurrent. Keep using raw `partial_samples` for the repeat
+rule. The `exit_only_samples` and `unexplained_samples` counts partition
+those partial scans. A scan with both kinds counts as unexplained.
+The `direct_exit_samples` and `helper_exit_samples` counts can overlap.
+Even a confirmed exit can leave the peak underestimated. The stock
 guest exposes neither a cgroup memory controller nor `smaps_rollup`.
 Summed RSS can count shared pages more than once. Anonymous RSS is a
 sampled process total and can miss short-lived allocations. The sampler

@@ -2075,6 +2075,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Disposable Poll harness (#1667) | 2026-12-19 | Scoped host and lab | The driver creates its FIFO in the private mktemp directory under umask 077. Quoted paths, exclusive lane markers and a fixed one-byte token keep log and session data out of the command and wakeup paths. Host checks cover cancellation, duplicate markers and timeout. Stock x86 guests exercised the release path. The submitted package versions remain bound to both architecture manifests. Next time, revisit if the harness accepts external paths or inputs. Full review deferred because this change is confined to test tooling. |
 | C1 qualification (#1667, #1688) | 2026-12-19 | Scoped host and lab | [Installed controls and comparator](#c1-private-qualification-update-1667-1688) retain overages for review. |
 | Optional and required runtime behavior (#1663) | 2026-12-19 | Scoped host, manual and lab | [Installed fallback checks](#installed-read-fallback-checks-1663) cover fixture separation, selection, refusals and repair. |
 | C1 reader kernel selection (#1691) | 2026-12-19 | Scoped source and host | [Kconfig and refusal checks](#2026-12-19-c1-kernel-selection-1691). Full review deferred to the release gate. |

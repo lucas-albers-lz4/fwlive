@@ -115,8 +115,11 @@ cleanup() {
 	trap - EXIT
 	trap '' HUP INT TERM
 	restored=0
-	# Release an owned gate on early failure so every client can finish its bounded call.
-	if [ -n "$clients" ]; then : >"$work/go"; drain_clients || :; fi
+	# Wake waiting clients without starting requests during cleanup.
+	if [ -n "$clients" ]; then
+		if [ -p "$work/gate" ]; then printf XX 1<>"$work/gate" || restored=1; fi
+		drain_clients || :
+	fi
 	stop_sampler || restored=1
 	if [ "$mode" = mixed ]; then mixed_cleanup || restored=1; fi
 	if [ "$owns_adaptive" -eq 1 ]; then reset_adaptive || restored=1; fi
@@ -146,11 +149,11 @@ cleanup() {
 	for path in "$adaptive_state" "$adaptive_state.lock" "$adaptive_off"; do absent "$path" || restored=1; done
 	if [ "$restored" -eq 0 ]; then echo 'PASS restored rpcd and System Log config, services, adaptive fixture state and six signatures'; else result=1; fi
 	if [ "$result" -eq 0 ]; then
-		rm -f "$work/"*
+		rm -f "${work:?}/"*
 		rmdir "$work"
 	else
 		# The request can contain a temporary RPC session. Retain measurements only.
-		rm -f "$work/request" "$work/go" "$work/ready.1" "$work/ready.2"
+		rm -f "$work/request" "$work/go" "$work/gate" "$work/ready.1" "$work/ready.2"
 		printf 'Measurement evidence retained at %s\n' "$work" >&2
 	fi
 	exit "$result"
@@ -256,12 +259,7 @@ printf 'FIXTURE mode=%s emitted_rows=%s probe_rows=%s serialized_bytes=%s ring_k
 owns_adaptive=1
 
 run_lane() {
-	: >"$work/ready.$1"
-	gate_started=$(ticks)
-	until [ -f "$work/go" ]; do
-		[ "$(( $(ticks) - gate_started ))" -lt 300 ]
-		ucode -e 'sleep(10)'
-	done
+	"$sampler" --wait-gate "$work/gate" "$work/ready.$1" || return 1
 	fetch >"$work/response.$1"
 }
 measure() {
@@ -272,7 +270,7 @@ measure() {
 	[ "$(proc_start "$rpcd_pid")" = "$rpcd_start" ]
 	[ "$(proc_start "$logd_pid")" = "$logd_start" ]
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["%s"]}]}\n' "$sid" "$rows" >"$work/request"
-	rm -f "$work/go" "$work/ready.1" "$work/ready.2" "$work/response.1" "$work/response.2"
+	rm -f "$work/go" "$work/gate" "$work/ready.1" "$work/ready.2" "$work/response.1" "$work/response.2"
 	"$sampler" "$rpcd_pid" "$logd_pid" >"$work/sampler.out" 2>"$work/sampler.err" &
 	sampler_pid=$!
 	sampler_start=$(proc_start "$sampler_pid")
@@ -299,7 +297,8 @@ measure() {
 		mixed_peers_active || { echo 'Both peer slots must be occupied at poll start' >&2; return 1; }
 	fi
 	started=$(ticks)
-	: >"$work/go"
+	printf GG 1<>"$work/gate"
+	if [ "$mode" = mixed ]; then : >"$work/go"; fi
 	drain_clients
 	elapsed=$(( $(ticks) - started ))
 	stop_sampler
@@ -347,16 +346,8 @@ for planned in 50 500 2000; do
 	verify_rows window "$planned" raw
 	raw_bytes=$(wc -c <"$work/window")
 	for width in 1 2; do
-		observed=0
-		for attempt in 1 2 3 4; do
-			measure "$planned" "$width" "$attempt"
-			if [ "$peak" -eq "$width" ]; then
-				observed=1
-				break
-			fi
-			printf 'RETRY mode=%s rows=%s lanes=%s max_workers=%s\n' "$mode" "$planned" "$width" "$peak"
-		done
-		[ "$observed" -eq 1 ] || { echo 'Expected concurrency was not observed' >&2; exit 1; }
+		measure "$planned" "$width" 1
+		[ "$peak" -eq "$width" ] || { echo 'Expected concurrency was not observed' >&2; exit 1; }
 	done
 	sample_raw "$planned" window.after
 	cmp -s "$work/window" "$work/window.after"
