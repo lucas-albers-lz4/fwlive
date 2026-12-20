@@ -44,8 +44,10 @@ def guest(submitted=False, *, installed=False, rebuilt=False, services=False, pu
         return insert(script, traced, "feed-fallback.inc")
     if submitted:
         return script
-    # Both inserts follow the same anchor. The service checks run after
+    # Inserts at the same anchor run in reverse order. Keep probes after
     # registration has restored the guard and obtained a fresh reader.
+    if not installed:
+        script = insert(script, 'sha256sum -c "$work/installed"', "discovery.inc")
     if services:
         script = insert(script, 'sha256sum -c "$work/installed"', "services.inc")
     script = insert(script, 'sha256sum -c "$work/installed"', "registration.inc")
@@ -117,7 +119,7 @@ def stage(args, work):
         args.submitted, installed=args.installed, rebuilt=args.rebuilt, services=args.services,
         public=args.public, skew=args.skew))
     if not (args.submitted or installed or args.public):
-        for name in ["fwlive", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
+        for name in ["fwlive", "entry.uc", "dispatcher.uc", "admission.uc", "policy.uc", "hot.uc", "wan.sh"]:
             shutil.copyfile(HERE / name, fixture / name)
     manifest = "".join(f"{digest(f)}  {f.relative_to(fixture)}\n"
                        for f in sorted(fixture.rglob("*")) if f.is_file())

@@ -1,7 +1,7 @@
 # C1 executable dispatcher lab (#1662, #1663)
 
 The [private native cut](../../../docs/developer/upstream-openwrt.md#complete-c1-files-in-the-private-cut)
-selects six files from this directory. The public feed does not install
+selects seven files from this directory. The public feed does not install
 them. Keep the proven recovery implementation until qualification.
 Use only disposable guests for the tests below.
 
@@ -11,7 +11,9 @@ rpcd starts the fixed launcher. It checks the ABI and guard and applies the
 status memory limit. Both exec transitions retain the original PID. The
 compiled guard checks its parent, sets the existing read-method death signal
 and executes the ucode dispatcher. The lab uses the guard's existing
-`fwlive.sh` pathname for the ucode shebang. There is no stock companion.
+`fwlive.sh` pathname for the ucode entry point. It loads the method table
+from `dispatcher.uc` in that process. If the module or a static import
+cannot load, discovery emits `{}` and calls fail without a reply. There is no stock companion.
 
 - Poll reads at most 128 KiB plus one byte, checks both grants against the
   supplied session and passes the bounded window to the existing owner in

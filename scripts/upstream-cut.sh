@@ -194,9 +194,9 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	git archive "$NATIVE_HEAD:$RUNTIME" | tar -x -C "$NATIVE_RUNTIME"
 	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
 	# The app and library must come from the same commit as the C1 sources.
-	# Stage only the six selected files. Reject links before reading any file.
+	# Stage only the seven selected files. Reject links before reading any file.
 	mkdir "$NATIVE_ROOT/c1"
-	sources=(fwlive dispatcher.uc policy.uc admission.uc wan.sh hot.uc)
+	sources=(fwlive entry.uc dispatcher.uc policy.uc admission.uc wan.sh hot.uc)
 	git archive "$NATIVE_HEAD:$C1" "${sources[@]}" | tar -x -C "$NATIVE_ROOT/c1"
 	upstream_cut_verify_no_symlinks "$NATIVE_ROOT/c1"
 	for file in "${sources[@]}"; do
@@ -434,8 +434,8 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	mkdir "$poll"
 	mv "$NATIVE_ROOT/c1/fwlive" "$libexec/rpcd/fwlive"
 	# The compiled guard uses this private pathname for its ucode companion.
-	mv "$NATIVE_ROOT/c1/dispatcher.uc" "$poll/fwlive.sh"
-	mv "$NATIVE_ROOT/c1/"{admission.uc,policy.uc,wan.sh} "$poll/"
+	mv "$NATIVE_ROOT/c1/entry.uc" "$poll/fwlive.sh"
+	mv "$NATIVE_ROOT/c1/"{dispatcher.uc,admission.uc,policy.uc,wan.sh} "$poll/"
 	rmdir "$NATIVE_ROOT/c1"
 	mv "$OUT/current/"{poll-window.uc,poll-native-1} "$poll/"
 	mv "$OUT/current/wan" "$libexec/fwlive-wan-native"
@@ -1061,9 +1061,9 @@ if [ "$DROP_CSS" -eq 1 ]; then
 	drop_count=$((drop_count + 1))
 fi
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
-	# Five feed hook files removed. Four private C1 files replace the
-	# four shell read helpers. All other app files move or stay in place.
-	drop_count=$((drop_count + 5))
+	# Five hook files removed, plus four shell readers, minus five new
+	# private C1 files. Other app files move or stay in place.
+	drop_count=$((drop_count + 4))
 fi
 expected=$((src_count - drop_count))
 out_count=$(find "$OUT" -type f | wc -l)

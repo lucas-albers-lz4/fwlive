@@ -266,6 +266,9 @@ for submitted in (True, False):
 for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", installed), ("services", services)]:
     assert (probe in script) == (name == "services")
     assert ((c1 / "overlay.inc").read_text() in script) == (name == "overlay")
+    assert ((c1 / "discovery.inc").read_text() in script) == (name == "overlay")
+    if name == "overlay":
+        assert script.index("PASS missing $part") < script.index("PASS discovery refusal")
     assert ((c1 / "installed.inc").read_text() in script) == (name in ("installed", "services"))
     assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
     (work / name).write_text(script)

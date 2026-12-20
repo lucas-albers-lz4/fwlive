@@ -102,7 +102,7 @@ if (ARGV[0] == 'list' && length(ARGV) == 1) {
 	const schema = {};
 	for (let name in methods)
 		schema[name] = methods[name].args;
-	printf('%J\n', schema);
+	return schema;
 }
 else if (ARGV[0] == 'call' && length(ARGV) == 2) {
 	if (!exists(methods, ARGV[1])) {
