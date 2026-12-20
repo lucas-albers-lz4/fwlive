@@ -1,0 +1,60 @@
+# WAN transaction routing experiment (#1708)
+
+Baseline is the #1707 promotion branch based on v0.1.69. Its changes leave
+the native toggle adapter, preflight and transaction workers intact. On C1
+the authorized dispatcher invokes wan.sh, which sources the common helper
+and current/wan/toggle.sh. The preflight entry can already run a complete
+transaction through transactInstalled. Its name alone does not imply that
+it is read-only.
+
+## Observed decision table
+
+| Adapter observation | Next step | May a write already have happened? |
+| --- | --- | --- |
+| Successful preflight, exact fallback token after shell newline stripping | Capture through the shell | No, by the preflight-entry.uc protocol |
+| Preflight failed or empty | Return tracking error, stop | Yes |
+| Other successful preflight output | Return it, stop | Yes |
+| Capture rejects | Return capture error, stop | No |
+| Enable cannot capture identity | Enter locked refusal path for lock and pending-edit precedence | No |
+| installed-entry.uc --check fails | Enter shell with captured state | No, this mode only reads identity |
+| Check succeeds but firewall reread fails or differs | Return identity error, stop | No |
+| Reread agrees | Call installed transaction once with captured identity | Yes, once invoked |
+| Final transaction fails | Return tracking error, stop | Yes |
+| Final transaction exits successfully | Return output, stop, even if empty, partial or the fallback token | Yes |
+
+The last row describes adapter behavior with synthetic replies. It does
+not establish that a real worker emits an invalid reply or that rpcd
+accepts it. A protocol error must not authorize another writer.
+
+## Reproduce
+
+From the repository root run both shells on the same file.
+
+```sh
+dash experiments/wan-contract/test-owner-routing.sh
+busybox ash experiments/wan-contract/test-owner-routing.sh
+```
+
+Each run checks 29 ordered traces and exact responses across Enable and
+Disable. File-based traces preserve calls inside shell substitutions.
+The adapter and error formatting are real. Preflight, capture, identity
+checks, firewall reads, logging and writers are doubles. The test does
+not execute any commit, reload or recovery. The Enable capture-error
+case checks entry into the refusal path. Its internal ordering is covered
+by the existing lock and pending-change tests.
+
+## Candidate for independent design review
+
+Keep read-only selection separate from the transaction. Use a typed
+pre-write result for refusal, unsupported capture or a validated identity.
+Retain the current independent snapshot and staged-change checks. Pass a
+validated identity to the existing native owner once. Reject uncertainty
+after handoff without another writer. First measure which unsupported
+captures can be represented without weakening the current selection
+and binding rules. Preserve shell behavior as the comparison control.
+Do not remove compatibility writes on the strength of mocked traces.
+
+Before implementing a new owner, review lock and descriptor lifetime,
+generation, raw non-log identity, delayed reload, rollback and interruption.
+Use private real UCI fixtures and compare persisted masks and deltas as
+well as replies. Removal and independent marker recovery stay separate.

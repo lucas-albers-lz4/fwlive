@@ -12,6 +12,9 @@ FWLIVE_TEST_UCI_NATIVE=/absolute/path/to/uci experiments/wan-contract/native.sh
 For the separate [direct libuci experiment](direct.md), see its private
 fixture requirements and supported masks.
 
+See the [isolated adapter routing experiment](owner-routing.md) for the
+preflight and transaction handoff cases.
+
 ## Passing transaction cases
 
 The default suite covers 22 cases. Reloads are stubs and uninstall calls
