@@ -224,6 +224,21 @@ for invalid in (rows[:-1], rows[::-1], [dict(rows[0], boot=rows[1]["boot"]), *ro
 guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
 installed = guest(installed=True)
 rebuilt = guest(rebuilt=True)
+for mode, script, source, snippet in [
+    ("public", guest(public=True), guest(True).replace((c1 / "transport.inc").read_text(), ""), "feed-fallback.inc"),
+    ("skew", guest(rebuilt=True, skew=True), rebuilt, "fingerprint.inc"),
+]:
+    probe = (c1 / snippet).read_text()
+    assert script.count(probe) == 1 and script.replace(probe, "") == source
+    assert script.index("PASS $mode Poll, Rules") < script.index(probe) < script.index('umount "$bin"')
+    (work / mode).write_text(script)
+for invalid in (dict(public=True, installed=True), dict(public=True, skew=True),
+                dict(public=True, services=True), dict(submitted=True, skew=True), dict(skew=True)):
+    try:
+        guest(**invalid)
+    except ValueError:
+        continue
+    raise AssertionError("accepted mismatched fallback profile")
 rebuilt_probe = (c1 / "rebuilt.inc").read_text()
 assert rebuilt.count(rebuilt_probe) == 1 and rebuilt.replace(rebuilt_probe, "") == installed
 assert rebuilt.index(rebuilt_probe) < rebuilt.index("CHECK $part direct refusal")
@@ -258,7 +273,7 @@ for name, script in [("submitted", guest(True)), ("overlay", guest()), ("install
     assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
     (work / name).write_text(script)
 PY
-for mode in submitted overlay installed services rebuilt rebuilt-services; do
+for mode in submitted overlay installed services rebuilt rebuilt-services public skew; do
 	sh -n "$work/$mode"
 	shellcheck -s sh --severity=warning "$work/$mode"
 done
@@ -280,11 +295,12 @@ echo "C1 guest assembly and installed pair pins passed"
 
 # Run the actual login helper with stubbed ubus and HTTP. The captured
 # stdout becomes a session ID in the guest, so diagnostics must use stderr.
-for mode in submitted overlay installed; do
+for mode in submitted overlay installed public; do
 	sed -n '/^login() {$/,/^}$/p' "$work/$mode" > "$work/$mode.login"
 done
 cmp "$work/submitted.login" "$work/overlay.login"
 cmp "$work/submitted.login" "$work/installed.login"
+cmp "$work/submitted.login" "$work/public.login"
 sh -eu -s "$work/installed.login" > "$work/scenarios" <<'LOGIN'
 . "$1"
 password=test-only

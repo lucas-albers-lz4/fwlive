@@ -147,10 +147,19 @@ The private library includes `hot.uc` beside `adaptive-state.uc`. The
 exporter increments the feed recipe's release by one for this additional
 file. The previous private `1-r5` library lacks it. The app selects
 `+luci-lib-fwlive` once in `LUCI_DEPENDS` and requires the resulting
-version, currently `LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r6)`.
+version. For example, feed release 6 produces
+`LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r7)`.
 The [LuCI NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15)
 uses the same version mechanism. The library needs `ucode-mod-resolv` for PTR.
 Requesting the app should install the compatible library and resolver module.
+
+The library requires `@KERNEL_PID_NS` during OpenWrt package selection.
+The Rules and reverse DNS readers start a private PID namespace so
+cancellation also stops descendants. The build constraint propagates to
+the app through `+luci-lib-fwlive`. It cannot inspect a different running
+kernel when installing prebuilt APKs. Verify `CONFIG_PID_NS=y` in the
+target kernel configuration. Without it the readers fail before launching
+a worker. Do not disable isolation to accommodate a smaller kernel.
 
 ### Complete C1 files in the private cut
 
