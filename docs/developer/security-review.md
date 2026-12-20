@@ -1652,6 +1652,21 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
   Defer the full pass to the release gate. This change addresses the two
   launcher preconditions without changing the authorization boundary.
 
+### 2026-12-19 C1 kernel selection (#1691)
+
+- Source. Both readers require `unshare(CLONE_NEWPID)` before forking.
+  The native cut adds `@KERNEL_PID_NS` to the library. The public feed,
+  installed executables, grant checks and process lifetimes are unchanged.
+- Host. The export test checks both dependency lines. With a two-package
+  metadata fixture, OpenWrt v25.12.5 `scripts/package-metadata.pl config`
+  emitted `depends on KERNEL_PID_NS` for the app and the library. Linking
+  the reader with `--wrap=unshare` to return EINVAL for CLONE_NEWPID
+  yielded exit 125 and empty stdout with both sets of reader limits.
+- Limit. The menu constraint does not travel in APK dependencies.
+  A prebuilt package on a kernel without PID namespaces or permission
+  to create them cannot serve Rules or reverse DNS. The host check
+  simulated refusal. It did not boot such a kernel.
+
 ### 2026-12-19 private C1 source export (#1666)
 
 - `host` — `tests/fwlive-upstream-cut.test.sh` compares selected source
@@ -1959,6 +1974,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| C1 reader kernel selection (#1691) | 2026-12-19 | Scoped source and host | [Kconfig and refusal checks](#2026-12-19-c1-kernel-selection-1691). Full review deferred to the release gate. |
 | Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |
 | Shared adaptive poll cap | 2026-12-07 | Scoped source + host shell and rpcd fixtures | #1440 bounds record-time recovery by observed duration and the poll maximum. #1466 carries the planned cap from the rpcd helper into the record step. When the cap changed and the completion used a different size, non-hot feedback skips the state write. Unmatched hot feedback still sheds and cannot relax the recovery bound. Tests cover late warm and cool completions, late hot recovery, and current short requests. The protected state paths, numeric inputs, and atomic write policy remain the same. |
 | Assurance evidence — successful slow poll and SDK index failure | 2026-10-21 | Scoped source + regression tests + local research fault probes | At `9fd99d6965`, successful-slow-poll and SDK-only filter-status faults exposed missing regression oracles, not current runtime or signing defects. #1365 and #1366 add permanent host assertions; the SDK test runs the production helper and captured shell payload through a Docker shim with temporary path mapping and dummy tools, not a real container or signatures. Full history, execution/fidelity limits, independent review and next checks are in the [behavior-assurance record](../evidence/behavior-assurance-2026-10-21/README.md). Installed load/signing proof is not claimed. |
