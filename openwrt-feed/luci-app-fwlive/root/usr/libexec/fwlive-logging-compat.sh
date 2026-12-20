@@ -72,10 +72,10 @@ logging_warnings_append() {
 	LOGGING_WARNINGS="${LOGGING_WARNINGS}\"${esc}\""
 }
 
+# The status builder computes readiness once before collecting blockers.
 collect_logging_blockers() {
 	zone="$1"
 	LOGGING_BLOCKERS=''
-	[ "$NF_LOG_STATE_COMPUTED" = 1 ] || compute_nf_log_state
 
 	[ -n "$zone" ] || logging_blockers_append "$WAN_ZONE_LOOKUP_ERROR"
 	[ "$NF_LOG_IPV4_READY" = true ] || logging_blockers_append 'nf_log_ipv4_missing'
@@ -115,7 +115,6 @@ build_logging_status_json() {
 	find_wan_zone_section_state
 	zone=$WAN_ZONE_FOUND
 	candidates=$(wan_zone_diagnostic_json)
-	NF_LOG_STATE_COMPUTED=0
 	compute_nf_log_state
 	# Empty zone / unset log bit are valid; set -e cannot apply.
 	log_val=$(wan_zone_log_value "$zone") || log_val=

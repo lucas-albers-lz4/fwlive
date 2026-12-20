@@ -251,7 +251,6 @@ logger() { :; }
 compute_nf_log_state() {
 	NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
 }
 reload_firewall() {
 	RELOAD_COUNT=$((RELOAD_COUNT + 1))

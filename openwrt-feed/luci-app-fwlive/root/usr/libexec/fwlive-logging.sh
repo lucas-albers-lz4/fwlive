@@ -19,7 +19,6 @@ NF_LOG_IPV6="${FWLIVE_NF_LOG_IPV6_PATH:-/proc/sys/net/netfilter/nf_log/10}"
 # probe: stock OpenWrt with CONFIG_IPV6 still has lo ::1 on an IPv4-only WAN.
 NF_LOG_IPV6_AVAILABLE_PATH="${FWLIVE_IPV6_AVAILABLE_PATH:-/proc/net/if_inet6}"
 
-NF_LOG_STATE_COMPUTED=0
 NF_LOG_IPV4_READY=false
 NF_LOG_IPV6_READY=false
 
@@ -1615,7 +1614,6 @@ compute_nf_log_state() {
 	check_nf_log_ipv4 && NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=false
 	check_nf_log_ipv6 && NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
 }
 
 json_null_or_string() {
@@ -2074,7 +2072,6 @@ wan_log_capture_toggle() {
 	fi
 	zone_json=$(json_null_or_string "$zone")
 	if [ "${1-}" = enable ]; then
-		NF_LOG_STATE_COMPUTED=0
 		compute_nf_log_state
 		if [ "$NF_LOG_IPV4_READY" != true ] || [ "$NF_LOG_IPV6_READY" != true ]; then
 			wan_log_error_json "$zone_json" nf_log_missing

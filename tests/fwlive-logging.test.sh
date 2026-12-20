@@ -385,7 +385,6 @@ if [ "$FWLIVE_WAN_LOG_LOCK_SAVED_SET" = 1 ]; then
 else
 	unset FWLIVE_WAN_LOG_LOCK_FILE
 fi
-NF_LOG_STATE_COMPUTED=0
 
 # #306 Layer 3: procfs-based weak-device detection. Keep the product path
 # read-only; fixture paths exercise both sides of the settled threshold.
@@ -1924,7 +1923,6 @@ ok "restore_wan_log_baseline refuses unbound legacy state and retires a matching
 compute_nf_log_state() {
 	NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
 }
 firewall_changes_pending() { return 1; }
 rm -f "$WAN_LOG_BASELINE_FILE"
