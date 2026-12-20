@@ -9,18 +9,22 @@ it is read-only.
 
 ## Observed decision table
 
-| Adapter observation | Next step | May a write already have happened? |
+| Adapter observation | Next step | May a WAN transaction have started? |
 | --- | --- | --- |
 | Successful preflight, exact fallback token after shell newline stripping | Capture through the shell | No, by the preflight-entry.uc protocol |
 | Preflight failed or empty | Return tracking error, stop | Yes |
 | Other successful preflight output | Return it, stop | Yes |
 | Capture rejects | Return capture error, stop | No |
 | Enable cannot capture identity | Enter locked refusal path for lock and pending-edit precedence | No |
-| installed-entry.uc --check fails | Enter shell with captured state | No, this mode only reads identity |
+| installed-entry.uc --check fails | Enter shell with captured state | No firewall transaction in check mode |
 | Check succeeds but firewall reread fails or differs | Return identity error, stop | No |
 | Reread agrees | Call installed transaction once with captured identity | Yes, once invoked |
 | Final transaction fails | Return tracking error, stop | Yes |
 | Final transaction exits successfully | Return output, stop, even if empty, partial or the fallback token | Yes |
+
+The identity check can create runtime directories and logging.lock through
+installedState and installedUci(true). These filesystem effects can occur
+even on fallback. The table concerns firewall transactions.
 
 The last row describes adapter behavior with synthetic replies. It does
 not establish that a real worker emits an invalid reply or that rpcd
@@ -47,8 +51,11 @@ by the existing lock and pending-change tests.
 
 Keep read-only selection separate from the transaction. Use a typed
 pre-write result for refusal, unsupported capture or a validated identity.
-Retain the current independent snapshot and staged-change checks. Pass a
-validated identity to the existing native owner once. Reject uncertainty
+Retain the current independent snapshot and staged-change checks. Keep the
+typed capture in process, including staged, legacy and selector evidence
+that the separate check arguments do not carry. Distinguish unsupported
+inputs from unexpected check failure. Pass a validated identity to the
+existing native owner once. Reject uncertainty
 after handoff without another writer. First measure which unsupported
 captures can be represented without weakening the current selection
 and binding rules. Preserve shell behavior as the comparison control.
@@ -56,5 +63,5 @@ Do not remove compatibility writes on the strength of mocked traces.
 
 Before implementing a new owner, review lock and descriptor lifetime,
 generation, raw non-log identity, delayed reload, rollback and interruption.
-Use private real UCI fixtures and compare persisted masks and deltas as
-well as replies. Removal and independent marker recovery stay separate.
+Use private real UCI fixtures and compare persisted masks, deltas, markers,
+generation and reload intent as well as replies. Removal and independent marker recovery stay separate.
