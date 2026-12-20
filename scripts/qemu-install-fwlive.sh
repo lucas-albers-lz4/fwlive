@@ -225,6 +225,10 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 	# hook here would make uninstall smokes validate the source tree, not the IPK/APK.
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"mkdir -p /usr/libexec/rpcd /usr/libexec /usr/share/rpcd/acl.d"
+	# Install the new dependency before switching the dispatcher.
+	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
+		"cat > /usr/libexec/fwlive-logging-compat.sh && chmod 644 /usr/libexec/fwlive-logging-compat.sh" \
+		< "$LIBEXEC_COMPAT"
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"cat > /usr/libexec/rpcd/fwlive && chmod +x /usr/libexec/rpcd/fwlive" \
 		< "$RPCD_BIN"
@@ -232,12 +236,6 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 		ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 			"cat > /usr/libexec/fwlive-logging.sh && chmod +x /usr/libexec/fwlive-logging.sh" \
 			< "$LIBEXEC_LOGGING"
-	fi
-	if [[ -f "$LIBEXEC_COMPAT" ]]; then
-		echo "Syncing fwlive-logging-compat.sh..."
-		ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
-			"cat > /usr/libexec/fwlive-logging-compat.sh && chmod 644 /usr/libexec/fwlive-logging-compat.sh" \
-			< "$LIBEXEC_COMPAT"
 	fi
 	if [[ -f "$LIBEXEC_ADAPTIVE" ]]; then
 		echo "Syncing fwlive-adaptive-cap.sh (#306)..."

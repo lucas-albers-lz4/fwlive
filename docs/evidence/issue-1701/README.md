@@ -23,3 +23,113 @@ The whole-firewall scanner serves uniqueness checks for both writes and restore.
 The single-section scanner also serves locked snapshot and non-log comparisons.
 Keep JSON escaping and nullable strings for errors and operation replies.
 A failed worker never authorizes a retry through another writer.
+
+## Prototype boundary
+
+Start with a source split. Keep status and the self-test in one feed module.
+The feed RPC loads it only on those two shell routes. The C1 exporter omits
+that file, with no new rewriting of RPC code. The wrapper moves into its test.
+Removing the readiness cache flag requires an explicit successful return
+from compute_nf_log_state. A negative IPv6 probe must still produce JSON
+under strict shell options.
+
+This reduces the native helper from 2,620 lines to 2,341 and its exported
+size from 98,586 to 90,758 bytes. The initial 400–550 line estimate counted
+more selection code than we can retire independently of protected writes.
+Count **279** lines as demonstrated savings.
+
+### Prepared runtimes
+
+Count newline characters and file bytes under root/usr/libexec after
+applying the series-specific prepare hooks or staging the cut. Include the
+shell RPC entry, sourced shell files and both 25.12 companions. Count C1
+fwlive-poll/fwlive.sh as ucode by its interpreter. Package hooks, awk, data
+files and binaries are excluded from these script counts. No variant adds
+ucode.
+
+| Layout | Shell lines before → after | Shell bytes before → after | ucode bytes |
+| --- | ---: | ---: | ---: |
+| C1 | 2,707 → 2,428 | 101,379 → 93,551 | 57,152 |
+| Ordinary export | 5,029 → 5,031 | 176,105 → 176,335 | 8,075 |
+| Generic feed | 5,089 → 5,091 | 178,516 → 178,746 | 8,075 |
+| 23.05 | 5,089 → 5,091 | 178,521 → 178,751 | 14,092 |
+| 24.10 | 5,089 → 5,091 | 178,521 → 178,751 | 20,784 |
+| 25.12 feed | 7,068 → 7,074 | 242,733 → 243,129 | 50,549 |
+
+### Private OpenWrt 25.12.5 builds
+
+Build with the same SDK and SOURCE_DATE_EPOCH=1797724885 on both sides.
+The archived C1 control at 2cfbb8d has the same shipped inputs as a5f88fa.
+The standalone control is a5f88fa. Candidate runtime inputs are from
+cded60e. Packages retain the existing versions for these private tests.
+
+| Payload | APK bytes before → after | Installed bytes before → after |
+| --- | ---: | ---: |
+| C1 app (both targets) | 89,337 → 87,558 | 335,330 → 327,502 |
+| C1 app and library, x86-64 | 109,299 → 107,520 | 412,255 → 404,427 |
+| C1 app and library, ARM64 | 109,598 → 107,819 | 400,479 → 392,651 |
+| Feed app, x86-64 | 138,053 → 138,147 | 513,648 → 514,082 |
+
+Both SDKs produced C1 app SHA-256
+`ba2be03ce97834585803d72bdfb2057d02270d75aa8ef0812e65b130e2d313a2`.
+Only fwlive-logging.sh changed in the extracted native payload.
+Both libraries and the app hooks matched their controls byte for byte.
+The standalone app adds the 0644 module and two lazy source sites per
+companion. Its optional runtime stayed identical. The extra 38 bytes
+beyond the feed script delta come from the package file list.
+
+## Read-only comparison and stopping point
+
+Run experiments/wan-contract/test-preflight.sh under dash and BusyBox
+with the native test toolchain. The shell capture and native preflight
+use the same private UCI files. Compare selectors and identities for
+named and anonymous zones, missing WAN and multiple candidates. Check
+delegation on ambiguous identities, staged changes, the eight-zone
+fallback limit and rejection on the ninth unframeable zone. Ordinary
+nine-zone scans remain supported.
+
+The bounded reader can decide on a 256-byte IPv4 selector. At 257 bytes
+it delegates, as it does for an active IPv6 family with an oversized
+selector. The shell can still find a usable backend. An all-space 65,536-byte
+IPv6 inventory needs no logger. One more space triggers delegation while
+the shell still allows Enable. Appending a loopback row with a missing
+logger changes the shell result to nf_log_missing. Disable ignores these
+readiness probes. Neither a default success nor a default refusal preserves
+all these outcomes.
+
+Keep the existing explicit preflight fallback. Replacing the final shell
+reader would need another way to handle oversized inputs and prove the
+same behavior before locking. Leave transaction and recovery migration
+for separate design review. This prototype does not change the submitted
+LuCI branch.
+
+## Compatibility checks
+
+Built x86-64 IPKs from a5f88fa and the prototype with the same cached SDK
+per release and the same epoch. Only the shell RPC, common helper and new
+compatibility file differ. Package hooks are identical.
+
+| Feed | IPK bytes before → after | Extracted regular file bytes before → after |
+| --- | ---: | ---: |
+| 23.05.5 | 109,001 → 109,090 | 411,136 → 411,366 |
+| 24.10.8 | 111,677 → 111,848 | 417,828 → 418,058 |
+
+Ran each extracted pair in the matching read-only OpenWrt root filesystem
+with private temporary files, real UCI and BusyBox ash. Both passed
+`__selftest`. Method lists and ten-field status replies matched byte for
+byte with both loggers, no IPv6 stack, missing IPv4 and missing IPv6.
+This covers extracted payloads only. No legacy opkg transitions were run.
+
+On disposable 25.12.5 x86-64 guests, the standalone app with and without
+its optional runtime passed companion self-tests, ubus status, forced
+shell status, Enable, Disable and active removal restoring mask 2. Both
+controls and candidates restored the prior package inventory.
+
+For C1, repeated the [installed transition suite](../issue-1664/wan-transitions.md)
+on x86-64 and ARM64, including upgrade, reinstall, downgrade and removal.
+Each guest recorded six post-upgrade and seven pre-deinstall invocations.
+A separate recovery run on each architecture compared all ten status
+fields six times and verified the installed payload at five checkpoints.
+It exercised direct shell toggles, bound v2 recovery, removal with the
+worker or adapter missing, conflicting markers and retry. All passed.
+The private APK indexes were signed for the lab. No release was produced.

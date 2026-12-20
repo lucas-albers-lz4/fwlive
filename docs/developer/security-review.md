@@ -1785,6 +1785,29 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
 - Next. Keep package transition checks separate. Defer the full audit
   because this lab-only change raised no broader finding.
 
+### 2026-12-19 WAN status helper separation (#1701)
+
+- `manual` — Traced the shell entry, both prepared feed companions, native
+  dispatcher, removal hook and development sync. Only shell status and
+  self-test source the new module, using the existing libexec directory and
+  a constant filename. No RPC parameter selects a path. C1 excludes that
+  module. The recovery entry still sources the common helper alone. ACLs,
+  transaction code, locks, reload and rollback are unchanged.
+- `host` — Both export layouts check the module boundary. A missing IPv6
+  logger initially caused strict mode to exit after removing the cache flag.
+  The explicit successful return and regression test preserve both blocker
+  fields. Real-UCI tests under dash and BusyBox exercise logger limits,
+  staged edits and the no-replay boundary. Over-limit Enable still needs
+  shell capture. See the [measurements](../evidence/issue-1701/README.md).
+- `lab` — Disposable OpenWrt 25.12.5 guests exercised installed native
+  transitions on x86-64 and ARM64. Standalone x86-64 tested the optional
+  runtime present and absent, both companions and shell fallback. These
+  checks use private packages. Physical routers remain untested.
+
+No new authorization or recovery issue was identified in this scoped review.
+Next, require separate review before changing any locked operation or
+removal fallback. Those paths remain shared and were outside this prototype.
+
 ### 2026-12-19 WAN removal with real UCI (#1664)
 
 The `native-host` PR job builds pinned host tools and runs this fixture
@@ -2075,6 +2098,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| WAN status separation (#1701) | 2026-12-19 | Scoped host and lab | [Feed-only module, readiness boundaries and installed recovery](#2026-12-19-wan-status-helper-separation-1701). |
 | Disposable Poll harness (#1667) | 2026-12-19 | Scoped host and lab | The driver creates its FIFO in the private mktemp directory under umask 077. Quoted paths, exclusive lane markers and a fixed one-byte token keep log and session data out of the command and wakeup paths. Host checks cover cancellation, duplicate markers and timeout. Stock x86 guests exercised the release path. The submitted package versions remain bound to both architecture manifests. Next time, revisit if the harness accepts external paths or inputs. Full review deferred because this change is confined to test tooling. |
 | C1 qualification (#1667, #1688) | 2026-12-19 | Scoped host and lab | [Installed controls and comparator](#c1-private-qualification-update-1667-1688) retain overages for review. |
 | Optional and required runtime behavior (#1663) | 2026-12-19 | Scoped host, manual and lab | [Installed fallback checks](#installed-read-fallback-checks-1663) cover fixture separation, selection, refusals and repair. |
