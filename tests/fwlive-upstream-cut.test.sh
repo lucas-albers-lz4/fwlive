@@ -1011,7 +1011,7 @@ cmp "$lib/files/poll-native-1" "$ROOT/$runtime/files/poll-native-1"
 diff <(tail -n +3 "$lib/files/classify-spec.uc") <(tail -n +3 "$ROOT/$runtime/files/classify-spec.uc")
 version=$(sed -n 's/^PKG_VERSION:=//p' "$lib/Makefile")
 release=$(sed -n 's/^PKG_RELEASE:=//p' "$lib/Makefile")
-[[ "$release" == 43 ]]
+[[ "$release" == 44 ]]
 [[ $(grep '^LUCI_EXTRA_DEPENDS:=' "$app/Makefile") == "LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=$version-r$release)" ]]
 
 # Compile and install the exported library using the host toolchain.
@@ -1028,9 +1028,10 @@ $$(eval $$(Package/$(1)))
 check-conflict:
 	@test '$$(CONFLICTS)' = 'fwlive-poll-runtime'
 	@test '$$(EXTRA_DEPENDS)' = '$$(expected_extra)'
-check: check-conflict
-	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
+compile:
 	$$(Build/Compile)
+check: check-conflict compile
+	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
 	$$(call Package/$(1)/install,$$(DESTDIR))
 endef
 MAKE
@@ -1038,6 +1039,13 @@ make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" CONFIG_USE_APK= che
 make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
 	CONFIG_USE_APK=y expected_extra='!fwlive-poll-runtime (>=0)' \
 	PKG_BUILD_DIR="$CUT_WORK/build" DESTDIR="$CUT_WORK/installed" check
+mkdir "$CUT_WORK/feed-build"
+make -s -C "$ROOT/$runtime" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
+	PKG_BUILD_DIR="$CUT_WORK/feed-build" compile
+grep -aFq '/usr/libexec/fwlive-poll/fwlive.sh' "$CUT_WORK/feed-build/guard"
+if grep -aFq '/usr/libexec/fwlive-poll/fwlive.uc' "$CUT_WORK/feed-build/guard"; then
+	die "feed guard must retain its shell companion"
+fi
 private="$CUT_WORK/installed/usr/libexec/fwlive-poll-runtime"
 [[ $(stat -c %a "$private") == 700 && $(stat -c %a "$private/guard") == 700 ]]
 for reader in reader-rules reader-resolve rules.uc resolve-peer; do
@@ -1083,14 +1091,21 @@ poll="$exec_dir/fwlive-poll"
 [[ $(find "$exec_dir/rpcd" -type f -printf '%f\n') == fwlive ]]
 cmp "$exec_dir/rpcd/fwlive" "$ROOT/$c1/fwlive"
 cmp "$app/root/usr/share/rpcd/acl.d/luci-app-fwlive.json" "$ROOT/$PKG/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
-cmp "$poll/fwlive.sh" "$ROOT/$c1/entry.uc"
+[[ ! -e "$poll/fwlive.sh" && ! -L "$poll/fwlive.sh" ]]
+grep -Fq '/usr/libexec/fwlive-poll/fwlive.uc' "$exec_dir/rpcd/fwlive"
+grep -aFq '/usr/libexec/fwlive-poll/fwlive.uc' "$private/guard"
+if grep -aFq '/usr/libexec/fwlive-poll/fwlive.sh' "$private/guard"; then
+	die "native guard still selects the shell companion"
+fi
+cmp "$poll/fwlive.uc" "$ROOT/$c1/entry.uc"
 cmp "$poll/dispatcher.uc" "$LOCALE_REPO/$c1/dispatcher.uc"
 for file in policy.uc admission.uc wan.sh; do cmp "$poll/$file" "$ROOT/$c1/$file"; done
 diff -r "$exec_dir/fwlive-wan-native" "$ROOT/$PKG/current/wan"
-for path in "$exec_dir/rpcd/fwlive" "$poll" "$poll/fwlive.sh" "$poll/wan.sh" "$exec_dir/fwlive-wan-native"; do
+for path in "$exec_dir/rpcd/fwlive" "$poll" "$poll/fwlive.uc" "$poll/wan.sh" "$exec_dir/fwlive-wan-native"; do
 	[[ $(stat -c %a "$path") == 700 ]] || die "wrong executable mode for $path"
 done
 for path in "$poll/"*.uc "$poll/poll-native-1" "$exec_dir/fwlive-wan-native/"*; do
+	[[ $path != "$poll/fwlive.uc" ]] || continue
 	[[ $(stat -c %a "$path") == 600 ]] || die "wrong private data mode for $path"
 done
 for removed in fwlive-adaptive-cap.sh fwlive-log-filter.sh fwlive-is-firewall-event.{sh,awk} \

@@ -8,7 +8,7 @@ runtime=/usr/libexec/fwlive-poll-runtime
 }
 # A failed exec cannot answer rpcd's discovery request.
 if [ "${1:-}" = list ]; then
-	for file in /usr/bin/ucode /usr/libexec/fwlive-poll/fwlive.sh; do
+	for file in /usr/bin/ucode /usr/libexec/fwlive-poll/fwlive.uc; do
 		[ -s "$file" ] && [ -x "$file" ] && continue
 		printf '{}\n'
 		exit 125

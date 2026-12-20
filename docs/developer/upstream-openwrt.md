@@ -144,11 +144,12 @@ The app already owns RPC registration and the library needs only the private
 guard, readers and modules under `/usr/libexec/fwlive-poll-runtime/`.
 
 The private library includes `hot.uc` beside `adaptive-state.uc`. The
-exporter increments the feed recipe's release by one for this additional
-file. The previous private `1-r5` library lacks it. The app selects
+exporter increments the feed recipe's release by two. Install the private
+app and library as a pair. Private guards through `1-r8` use the old path.
+The app selects
 `+luci-lib-fwlive` once in `LUCI_DEPENDS` and requires the resulting
-version. For example, feed release 6 produces
-`LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r7)`.
+version. For example, feed release 7 produces
+`LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=1-r9)`.
 The [LuCI NUT package](https://github.com/openwrt/luci/blob/cd08d96348ba4e44d9a94070caa0ba0ddace3e5e/applications/luci-app-nut/Makefile#L10-L15)
 uses the same version mechanism. The library needs `ucode-mod-resolv` for PTR.
 Requesting the app should install the compatible library and resolver module.
@@ -171,8 +172,8 @@ The separate app-only export still specializes its shell reader.
 
 The app owns the ACL, WAN removal hook and only RPC entry point.
 `root/usr/libexec/rpcd/fwlive` starts the library guard. Its fixed
-companion path is `/usr/libexec/fwlive-poll/fwlive.sh`. Despite the
-historical suffix, this is a ucode entry point. It loads `dispatcher.uc`
+companion path is `/usr/libexec/fwlive-poll/fwlive.uc`. The standalone
+feed guard keeps its shell entry at `fwlive.sh`. The C1 entry loads `dispatcher.uc`
 in the guarded process and returns an empty discovery object on load failure.
 The app also installs the policy, admission, window, fingerprint,
 WAN adapter and transaction helpers. The stock companion and shell
@@ -186,7 +187,7 @@ APK. Check the installed modes separately.
 | C1 source | Package | Installed path | Mode |
 |---|---|---|---|
 | `fwlive` | App | `/usr/libexec/rpcd/fwlive` | `0700` |
-| `entry.uc` | App | `/usr/libexec/fwlive-poll/fwlive.sh` | `0700` |
+| `entry.uc` | App | `/usr/libexec/fwlive-poll/fwlive.uc` | `0700` |
 | `dispatcher.uc` | App | `/usr/libexec/fwlive-poll/dispatcher.uc` | `0600` |
 | `admission.uc` | App | `/usr/libexec/fwlive-poll/admission.uc` | `0600` |
 | `policy.uc` | App | `/usr/libexec/fwlive-poll/policy.uc` | `0600` |

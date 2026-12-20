@@ -14,7 +14,9 @@
 
 #define FAILURE 125
 #define EXEC_FAILURE 127
-#define COMPANION "/usr/libexec/fwlive-poll/fwlive.sh"
+#ifndef COMPANION
+#error "Define COMPANION for the installed RPC entry"
+#endif
 #define COLLECTOR "/usr/libexec/fwlive-poll-runtime/guarded-reply.uc"
 #define FILTER "/usr/libexec/fwlive-poll-runtime/poll-filter-worker.uc"
 
@@ -76,10 +78,15 @@ int main(int argc, char **argv)
 		if (argc == 3 && (!strcmp(argv[2], "poll") || !strcmp(argv[2], "rules") ||
 		    !strcmp(argv[2], "resolve")) && !guard_parent(parent))
 			return FAILURE;
-		if (!strcmp(argv[1], "list"))
+		if (!strcmp(argv[1], "list")) {
 			execl(COMPANION, COMPANION, "list", (char *)NULL);
-		else
+			// rpcd waits for a JSON object even if the entry disappeared
+			// between the launcher's discovery check and exec.
+			if (write(STDOUT_FILENO, "{}\n", 3) != 3)
+				return FAILURE;
+		} else {
 			execl(COMPANION, COMPANION, "call", argv[2], (char *)NULL);
+		}
 		return EXEC_FAILURE;
 	}
 	if ((argc != 4 && (argc != 5 || strcmp(argv[1], "filter"))) ||

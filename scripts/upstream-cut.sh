@@ -203,11 +203,12 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		[[ -f "$NATIVE_ROOT/c1/$file" ]] || { echo "ERROR: missing C1 file $file" >&2; exit 1; }
 	done
 	mv "$NATIVE_ROOT/c1/hot.uc" "$NATIVE_RUNTIME/files/"
-	# Both variants own the same private executables. Keep guard paths intact.
+	# Both variants own the same private executables. Select the matching entry at compile time.
 	# APK omits CONFLICTS. Its FormatDepends requires a version on every
 	# EXTRA_DEPENDS item, so cover every published runtime starting at 0.
 	# shellcheck disable=SC2016 # Literal Make expressions.
 	sed -i -e 's/^PKG_NAME:=fwlive-poll-runtime$/PKG_NAME:=luci-lib-fwlive/' \
+		-e 's|/fwlive-poll/fwlive\.sh"|/fwlive-poll/fwlive.uc"|' \
 		-e 's| ./files/poll-owner\.uc | ./files/hot.uc ./files/poll-owner.uc |' \
 		-e 's|^define Package/fwlive-poll-runtime|define Package/luci-lib-fwlive|' \
 		-e 's/BuildPackage,fwlive-poll-runtime/BuildPackage,luci-lib-fwlive/' \
@@ -217,9 +218,11 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	version=$(sed -n 's/^PKG_VERSION:=//p' "$NATIVE_RUNTIME/Makefile")
 	release=$(sed -n 's/^PKG_RELEASE:=//p' "$NATIVE_RUNTIME/Makefile")
 	[[ "$version" =~ ^[0-9]+([.][0-9]+)*$ && "$release" =~ ^[0-9]+$ ]] || exit 1
-	# The previous private library lacks hot.uc. Do not let apk keep it.
-	release=$((10#$release + 1))
+	# Reserve one revision for hot.uc and another for the new companion path.
+	# The previous private guards still execute fwlive.sh.
+	release=$((10#$release + 2))
 	sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$release/" "$NATIVE_RUNTIME/Makefile"
+	grep -Fq -- '-DCOMPANION="/usr/libexec/fwlive-poll/fwlive.uc"' "$NATIVE_RUNTIME/Makefile"
 	grep -Fq './files/hot.uc' "$NATIVE_RUNTIME/Makefile"
 	native_floor="luci-lib-fwlive (>=$version-r$release)"
 else
@@ -259,7 +262,7 @@ define Build/Prepare/luci-app-fwlive\
 	cd $(PKG_BUILD_DIR)/root/usr/libexec && \\\
 		chmod 0700 fwlive-poll fwlive-wan-native && \\\
 		chmod 0600 fwlive-poll/* fwlive-wan-native/* && \\\
-		chmod 0700 fwlive-poll/fwlive.sh fwlive-poll/wan.sh\
+		chmod 0700 fwlive-poll/fwlive.uc fwlive-poll/wan.sh\
 endef' "$OUT/Makefile"
 	sed -i -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
 		-e '/fwlive-is-firewall-event\./d' "$OUT/README.md"
@@ -434,7 +437,7 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	mkdir "$poll"
 	mv "$NATIVE_ROOT/c1/fwlive" "$libexec/rpcd/fwlive"
 	# The compiled guard uses this private pathname for its ucode companion.
-	mv "$NATIVE_ROOT/c1/entry.uc" "$poll/fwlive.sh"
+	mv "$NATIVE_ROOT/c1/entry.uc" "$poll/fwlive.uc"
 	mv "$NATIVE_ROOT/c1/"{dispatcher.uc,admission.uc,policy.uc,wan.sh} "$poll/"
 	rmdir "$NATIVE_ROOT/c1"
 	mv "$OUT/current/"{poll-window.uc,poll-native-1} "$poll/"
