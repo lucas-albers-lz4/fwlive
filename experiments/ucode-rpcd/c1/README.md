@@ -55,7 +55,7 @@ python3 smoke.py aarch64_generic "$ARM_IMAGE" "$ARM_BASE" "$FEED" "$OTHER_RESULT
 For the [installed C1 checks](../../../docs/evidence/issue-1667/installed.md),
 add `--installed`, point `FEED` at the archived #1667 private 1-r6 feed
 and choose fresh result directories. Only the default mode stages the
-six source files. All C1 modes exercise missing components.
+seven source files. All C1 modes exercise missing components.
 
 For the [fallback comparison](../../../docs/developer/ucode-rpc-validation.md#installed-fallback-comparison),
 use `--public` with the archived public v0.1.67 feed. This runs standalone
