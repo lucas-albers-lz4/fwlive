@@ -967,7 +967,7 @@ verify_logd_cut "$LOCALE_OUT"
 # Exercise the real shell fallback even when the host has ucode and UCI.
 shell_bin="$CUT_WORK/status-bin"
 mkdir "$shell_bin"
-for tool in dirname cat awk grep sed tr; do
+for tool in dirname cat awk grep sed tr wc; do
 	ln -s "$(command -v "$tool")" "$shell_bin/$tool"
 done
 printf 'lo\n' >"$CUT_WORK/addresses"
@@ -980,7 +980,7 @@ for dir in "$ROOT/$PKG" "$LOCALE_OUT"; do
 		FWLIVE_NF_LOG_IPV4_PATH="$CUT_WORK/backend" FWLIVE_NF_LOG_IPV6_PATH="$CUT_WORK/backend" \
 		/bin/sh "$rpc" call logging_status </dev/null)
 	jq -e '.ready == false and .nf_log_ipv4 == false and .nf_log_ipv6 == false and
-		(.blockers | contains(["nf_log_ipv4_missing","nf_log_ipv6_missing"]))' <<<"$status" >/dev/null
+		(.blockers | contains(["no_wan_zone","nf_log_ipv4_missing","nf_log_ipv6_missing"]))' <<<"$status" >/dev/null
 done
 ok "feed and ordinary export retain shell status and self-test"
 if grep -REn 'LEGACY_POLL_SERIES|poll-legacy|file_snapshot|file_byte_limited|log:file:' "$app"; then

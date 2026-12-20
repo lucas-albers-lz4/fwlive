@@ -261,7 +261,7 @@ define Build/Prepare/luci-app-fwlive\
 		chmod 0600 fwlive-poll/* fwlive-wan-native/* && \\\
 		chmod 0700 fwlive-poll/fwlive.sh fwlive-poll/wan.sh\
 endef' "$OUT/Makefile"
-	sed -i -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
+	sed -i -e '/fwlive-logging-compat\.sh/d' -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
 		-e '/fwlive-is-firewall-event\./d' "$OUT/README.md"
 	sed -i '/^## Dependencies$/,$d' "$OUT/README.md"
 	printf '%s\n' '## Dependencies' '' \

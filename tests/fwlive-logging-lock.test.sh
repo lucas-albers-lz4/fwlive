@@ -481,8 +481,6 @@ reload_firewall() {
 	return 1
 }   # reload ALWAYS fails in this part
 logger() { printf '%s\n' "$*" >> "$dir/logger"; }
-# zone = wan (first zone section)
-find_wan_zone_section() { printf 'wan'; }
 wan_zone_log_value() { cat "$COMMIT_FILE" 2>/dev/null || true; }
 # Part C isolates revision/value policy; identity is exercised by zone tests.
 wan_log_operation_rollback_id() { printf 'wan'; }

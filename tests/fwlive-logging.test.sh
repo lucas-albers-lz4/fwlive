@@ -2135,7 +2135,7 @@ unset WAN_LOG_BASELINE_FILE WAN_ZONE_LOG WAN_ZONE_DEVICE BASELINE_WORK
 unset -f uci reload_firewall mkdir acquire_wan_log_lock release_wan_log_lock
 
 # --- @zone[N] vs cfgXXXX in uci changes (issue #239) ---
-# find_wan_zone_section returns @zone[0]; stock uci often reports staged lines as
+# The selected zone is @zone[0]; stock uci often reports staged lines as
 # firewall.cfg03dc81.log='1'. wan_log_foreign_staged_lines must treat both as ours.
 ZONE_MISMATCH_WORK=$(mktemp -d)
 WAN_LOG_BASELINE_FILE="$ZONE_MISMATCH_WORK/wan-log-baseline"

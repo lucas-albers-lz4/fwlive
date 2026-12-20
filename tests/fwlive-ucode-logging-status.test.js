@@ -85,7 +85,7 @@ uci() {
 . "$2"
 build_logging_status_json
 `, 'logging-status-shell', legacy, path.join(path.dirname(legacy), 'fwlive-logging-compat.sh')], { encoding: 'utf8', env });
-		assert.deepEqual(JSON.parse(output), expected, 'v0.1.61 shell');
+		assert.deepEqual(JSON.parse(output), expected, 'feed shell');
 	}
 	const output = execFileSync(ucode, [...flags, driver], {
 		encoding: 'utf8',
