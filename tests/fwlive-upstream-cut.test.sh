@@ -964,6 +964,25 @@ verify_logd_cut() {
 }
 app="$native/applications/luci-app-fwlive"
 verify_logd_cut "$LOCALE_OUT"
+# Exercise the real shell fallback even when the host has ucode and UCI.
+shell_bin="$CUT_WORK/status-bin"
+mkdir "$shell_bin"
+for tool in dirname cat awk grep sed tr; do
+	ln -s "$(command -v "$tool")" "$shell_bin/$tool"
+done
+printf 'lo\n' >"$CUT_WORK/addresses"
+printf ' nOnE \n' >"$CUT_WORK/backend"
+for dir in "$ROOT/$PKG" "$LOCALE_OUT"; do
+	rpc="$dir/root/usr/libexec/rpcd/fwlive"
+	sh "$rpc" __selftest
+	# Missing loggers must produce blockers, even with strict shell options.
+	status=$(PATH="$shell_bin" FWLIVE_IPV6_AVAILABLE_PATH="$CUT_WORK/addresses" \
+		FWLIVE_NF_LOG_IPV4_PATH="$CUT_WORK/backend" FWLIVE_NF_LOG_IPV6_PATH="$CUT_WORK/backend" \
+		/bin/sh "$rpc" call logging_status </dev/null)
+	jq -e '.ready == false and .nf_log_ipv4 == false and .nf_log_ipv6 == false and
+		(.blockers | contains(["nf_log_ipv4_missing","nf_log_ipv6_missing"]))' <<<"$status" >/dev/null
+done
+ok "feed and ordinary export retain shell status and self-test"
 if grep -REn 'LEGACY_POLL_SERIES|poll-legacy|file_snapshot|file_byte_limited|log:file:' "$app"; then
 	die "legacy polling in native cut"
 fi
@@ -1074,7 +1093,20 @@ done
 for path in "$poll/"*.uc "$poll/poll-native-1" "$exec_dir/fwlive-wan-native/"*; do
 	[[ $(stat -c %a "$path") == 600 ]] || die "wrong private data mode for $path"
 done
-for removed in fwlive-adaptive-cap.sh fwlive-log-filter.sh fwlive-is-firewall-event.{sh,awk} \
+for file in fwlive-logging-status{,-worker}.uc; do
+	cmp "$exec_dir/$file" "$ROOT/$PKG/root/usr/libexec/$file"
+done
+sh -eu -c '
+	. "$1"
+	command -v restore_wan_log_baseline >/dev/null
+	command -v wan_log_capture_toggle >/dev/null
+	for fn in weak_device_detected logging_blockers_append logging_warnings_append \
+		collect_logging_blockers legacy_iptables_active collect_logging_warnings \
+		build_logging_status_json run_logging_selftest find_wan_zone_section; do
+		if command -v "$fn" >/dev/null; then echo "unexpected helper $fn" >&2; exit 1; fi
+	done
+' check "$exec_dir/fwlive-logging.sh"
+for removed in fwlive-logging-compat.sh fwlive-adaptive-cap.sh fwlive-log-filter.sh fwlive-is-firewall-event.{sh,awk} \
 	fwlive-poll/{fwlive-stock.sh,admission.sh,peer-dispatch.sh}; do
 	[[ ! -e "$exec_dir/$removed" ]] || die "unexpected shell reader $removed"
 done
