@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.69] — 2026-12-20
+
+### Changed
+
+- Launch the rules and reverse DNS workers without obsolete nft arguments. The optional OpenWrt 25.12 runtime now reports errors for both workers using neutral names (`fwlive-poll-runtime` 1-r7, #1703, #1705).
+- For maintainers using `--local-native`, install the ucode dispatcher as `fwlive.uc` and require `luci-lib-fwlive` 1-r9 or later. The standalone feed keeps its shell entry point (#1704, #1706).
+
+### Fixed
+
+- Keep rpcd discovery responsive if the dispatcher becomes unavailable between the launcher check and execution (#1706).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.68] — 2026-12-19
 
 ### Changed
@@ -1168,4 +1185,5 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.69]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.68...v0.1.69
 [v0.1.68]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.67...v0.1.68
