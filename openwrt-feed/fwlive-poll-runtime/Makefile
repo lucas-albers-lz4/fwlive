@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fwlive-poll-runtime
 PKG_VERSION:=1
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=Lucas Albers <lucas.b.albers@gmail.com>
 
@@ -20,10 +20,10 @@ define Build/Compile
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -std=c11 -Wall -Wextra -Werror \
 		$(CURDIR)/src/guard.c -o $(PKG_BUILD_DIR)/guard $(TARGET_LDFLAGS)
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -std=c11 -Wall -Wextra -Werror \
-		'-DNFT_PATH="/usr/libexec/fwlive-poll-runtime/rules.uc"' -DDEADLINE_MS=5000 -DMAX_BYTES=65536 \
+		'-DPEER_PATH="/usr/libexec/fwlive-poll-runtime/rules.uc"' -DDEADLINE_MS=5000 -DMAX_BYTES=65536 \
 		$(CURDIR)/src/read-peer.c -o $(PKG_BUILD_DIR)/reader-rules $(TARGET_LDFLAGS)
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -std=c11 -Wall -Wextra -Werror \
-		'-DNFT_PATH="/usr/libexec/fwlive-poll-runtime/resolve-peer"' -DDEADLINE_MS=3000 -DMAX_BYTES=16384 \
+		'-DPEER_PATH="/usr/libexec/fwlive-poll-runtime/resolve-peer"' -DDEADLINE_MS=3000 -DMAX_BYTES=16384 \
 		$(CURDIR)/src/read-peer.c -o $(PKG_BUILD_DIR)/reader-resolve $(TARGET_LDFLAGS)
 endef
 
