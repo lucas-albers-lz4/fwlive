@@ -10,8 +10,9 @@ Use only disposable guests for the tests below.
 rpcd starts the fixed launcher. It checks the ABI and guard and applies the
 status memory limit. Both exec transitions retain the original PID. The
 compiled guard checks its parent, sets the existing read-method death signal
-and executes the ucode dispatcher. The lab uses the guard's existing
-`fwlive.sh` pathname for the ucode entry point. It loads the method table
+and executes the ucode dispatcher. The native package compiles the
+guard for `fwlive.uc`. Only the archived overlay lab aliases that name to
+the older guard's `fwlive.sh` entry. It loads the method table
 from `dispatcher.uc` in that process. If the module or a static import
 cannot load, discovery emits `{}` and calls fail without a reply. There is no stock companion.
 

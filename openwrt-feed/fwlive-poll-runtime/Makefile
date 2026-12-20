@@ -18,6 +18,7 @@ endef
 
 define Build/Compile
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -std=c11 -Wall -Wextra -Werror \
+		'-DCOMPANION="/usr/libexec/fwlive-poll/fwlive.sh"' \
 		$(CURDIR)/src/guard.c -o $(PKG_BUILD_DIR)/guard $(TARGET_LDFLAGS)
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) -std=c11 -Wall -Wextra -Werror \
 		'-DPEER_PATH="/usr/libexec/fwlive-poll-runtime/rules.uc"' -DDEADLINE_MS=5000 -DMAX_BYTES=65536 \

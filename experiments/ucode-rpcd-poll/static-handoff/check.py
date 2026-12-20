@@ -57,7 +57,7 @@ def argument(node):
 
 def launches(clang, source):
     result = subprocess.run(
-        [clang, '-std=c11', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-x', 'c', '-'],
+        [clang, '-std=c11', '-DCOMPANION="/usr/libexec/fwlive-poll/fwlive.sh"', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-x', 'c', '-'],
         input=source, stdout=subprocess.PIPE, check=True,
     )
     arguments = Counter()
