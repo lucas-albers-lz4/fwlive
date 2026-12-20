@@ -52,11 +52,12 @@ by the existing lock and pending-change tests.
 Keep read-only selection separate from the transaction. Use a typed
 pre-write result for refusal, unsupported capture or a validated identity.
 Retain the current independent snapshot and staged-change checks. Keep the
-typed capture in process, including staged, legacy and selector evidence
-that the separate check arguments do not carry. Distinguish unsupported
+typed capture in process, including staged, legacy and selector evidence.
+The separate check receives the zone selector but omits it from the
+identity object passed to installedIdentity. Distinguish unsupported
 inputs from unexpected check failure. Pass a validated identity to the
-existing native owner once. Reject uncertainty
-after handoff without another writer. First measure which unsupported
+existing native owner once. Reject uncertainty after handoff
+without another writer. First measure which unsupported
 captures can be represented without weakening the current selection
 and binding rules. Preserve shell behavior as the comparison control.
 Do not remove compatibility writes on the strength of mocked traces.
@@ -64,4 +65,5 @@ Do not remove compatibility writes on the strength of mocked traces.
 Before implementing a new owner, review lock and descriptor lifetime,
 generation, raw non-log identity, delayed reload, rollback and interruption.
 Use private real UCI fixtures and compare persisted masks, deltas, markers,
-generation and reload intent as well as replies. Removal and independent marker recovery stay separate.
+generation and reload intent as well as replies. Removal and independent
+marker recovery stay separate.
