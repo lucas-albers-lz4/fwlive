@@ -16,7 +16,7 @@ cp -R "$pkg/root" "$fixture/root"
 (cd "$pkg" && sh current/prepare.sh "$fixture/root")
 lib=$fixture/root/usr/libexec
 wan=$lib/fwlive-wan-native
-cp "$here/test-owner-bindings.uc" "$wan/"
+cp "$here/owner-binding.uc" "$here/test-owner-bindings.uc" "$wan/"
 printf 'nf_log_ipv4\n' >"$fixture/ipv4"
 printf 'nf_log_ipv6\n' >"$fixture/ipv6"
 printf 'lo\n' >"$fixture/addresses"
