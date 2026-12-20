@@ -23,7 +23,19 @@ The extracted launcher, ucode entry, dispatcher, policy, admission,
 WAN adapter and load check matched their seven source files on both
 targets. The launcher and entry were 0700. The dispatcher was 0600.
 The two app archives and extracted LuCI web trees matched.
-The [Chromium suite](browser.md) passed on the packaged static files.
+A fresh run of the [Chromium procedure](browser.md#inputs-and-replay)
+passed using app APK SHA-256
+`a71e0547693dc04b44454e347c1c1a382fb7c371c813af1b33351befd3443ed0`.
+The following command returned
+`71d49fbb86f6e7f661d5ce852354ac0aa4f3615c6a95b7c8c54ad38a6ea3a5e7`
+from each extracted `www/luci-static` directory and from the
+`htdocs/luci-static` directory used by `npm run test:view`.
+
+```sh
+find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+The linked procedure records an earlier package run separately.
 The manual contrast and accessible-name checks remain open.
 
 ## Installed tests
@@ -35,6 +47,14 @@ kept the public 0.1.67 app and 1-r5 optional runtime pins for the return
 journey. The drivers checked all seven installed files against source.
 Forty altered input cases were rejected during staging across both targets.
 No guest used an application overlay.
+
+The hashes below identify private lab scripts only. The committed
+helpers retain the older package pins. The lab adapted
+`--rebuilt --skew --services` by replacing the launcher digest with
+seven file checks, inserting the discovery probes after service recovery
+and verifying the repaired files before removal. The migration copy
+used the new private versions, compared simulated and applied transactions,
+waited for the live WAN chain and verified those files across reboot.
 
 | Generated guest script | SHA-256 |
 |---|---|
