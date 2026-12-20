@@ -396,7 +396,7 @@ for arch in driver["runner"]["IMAGES"]:
     stage = work / arch
     stage.mkdir()
     args = SimpleNamespace(arch=arch, base=stage / "base", older=stage / "old",
-                           newer=stage / "new", image=stage / "mock.img")
+                           newer=stage / "new", image=stage / "mock.img", results=stage)
     inputs = driver["inputs"](args)
     pins = root / "docs/evidence/issue-1664" / f"{arch}.sha256"
     rows = [row.split("  ") for row in pins.read_text().splitlines()]
