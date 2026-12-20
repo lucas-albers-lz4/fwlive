@@ -1568,6 +1568,20 @@ The ordinary `test` job skips this lane without `UCODE_BIN`.
   this test-only change raised no new class of finding. Final package
   qualification and performance acceptance remain open.
 
+### C1 private qualification update (#1667, #1688)
+
+- Host. A complete synthetic plan checks both the absolute and relative
+  loaded RPC ceilings. At the boundary five high values pass and six
+  fail. The earlier incomplete plan remains a separate test.
+- Lab. The [optimized pair](../evidence/issue-1667/optimized.md)
+  completed 30 traced boots with a short-512 latency overage. The
+  [discovery candidate](../evidence/issue-1667/candidate.md) passed
+  installed file, login, recovery and reboot checks on both targets.
+  The first stock long-record group exceeded one RSS limit. No retries.
+- Limits. Guest pin changes were private. The committed replay profiles
+  still use their original inputs. This evidence does not authorize
+  promotion or replace the release audit.
+
 ### 2026-12-18 reference poll workload (#1662)
 
 - `lab` — [Submitted pair](../evidence/issue-1662/baseline.md) in isolated
@@ -2010,6 +2024,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| C1 qualification (#1667, #1688) | 2026-12-19 | Scoped host and lab | [Installed controls and comparator](#c1-private-qualification-update-1667-1688) retain overages for review. |
 | Optional and required runtime behavior (#1663) | 2026-12-19 | Scoped host, manual and lab | [Installed fallback checks](#installed-read-fallback-checks-1663) cover fixture separation, selection, refusals and repair. |
 | C1 reader kernel selection (#1691) | 2026-12-19 | Scoped source and host | [Kconfig and refusal checks](#2026-12-19-c1-kernel-selection-1691). Full review deferred to the release gate. |
 | Native Poll row encoding (#1687) | 2026-12-19 | Scoped source, host and lab | [Validation and encoding checks](#poll-row-validation-and-encoding-1687) cover both complete and sparse log rows. |

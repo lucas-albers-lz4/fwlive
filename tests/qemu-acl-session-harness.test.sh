@@ -194,6 +194,9 @@ echo "C1 refusal keeps discovery complete and calls silent"
 
 # Assemble each C1 script without starting a guest or importing pexpect.
 python3 - "$ROOT" "$work" <<'PY'
+from contextlib import redirect_stdout
+from io import StringIO
+from uuid import UUID
 from pathlib import Path
 import csv
 import runpy
@@ -220,6 +223,36 @@ for invalid in (rows[:-1], rows[::-1], [dict(rows[0], boot=rows[1]["boot"]), *ro
     except ValueError:
         continue
     raise AssertionError("accepted invalid control records")
+
+# Isolate the loaded p95 verdict from an incomplete plan. Keep synthetic
+# records in scratch. Five outliers leave rank 95 at the inclusive ceiling.
+def check_loaded(reference, ceiling, spikes, expected):
+    target = work / "synthetic-controls.csv"
+    with target.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0])
+        writer.writeheader()
+        for i, (profile, pair, build) in enumerate(controls["expected_order"](controls["PROFILES"]), 1):
+            row = dict.fromkeys(rows[0], 2)
+            row.update(profile=profile, pair=pair, build=build, boot=UUID(int=i),
+                       trace_sha256="0" * 64, log_sha256="1" * 64)
+            if profile == "short-512":
+                for j in range(1, 21):
+                    value = reference if build == "submitted" else ceiling + int(pair == 1 and j <= spikes)
+                    row[f"loaded_{j}_ms"] = value
+            writer.writerow(row)
+    out = StringIO()
+    with redirect_stdout(out):
+        result = controls["main"](target)
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 19 and "HOLD" not in out.getvalue()
+    assert result == int(expected == "OVER")
+    value = ceiling + int(expected == "OVER")
+    assert f"short-512 loaded_ms {reference} {value} {ceiling} {expected}" in lines
+    assert sum(line.endswith("OVER") for line in lines) == result
+
+for reference, ceiling in [(4.0, 14.0), (100.0, 115.0)]:
+    check_loaded(reference, ceiling, 5, "PASS")
+    check_loaded(reference, ceiling, 6, "OVER")
 
 guest = runpy.run_path(str(c1 / "smoke.py"))["guest"]
 installed = guest(installed=True)
