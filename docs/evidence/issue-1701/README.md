@@ -29,6 +29,7 @@ A failed worker never authorizes a retry through another writer.
 Start with a source split. Keep status and the self-test in one feed module.
 The feed RPC loads it only on those two shell routes. The C1 exporter omits
 that file, with no new rewriting of RPC code. The wrapper moves into its test.
+
 Removing the readiness cache flag requires an explicit successful return
 from compute_nf_log_state. A negative IPv6 probe must still produce JSON
 under strict shell options.
@@ -58,10 +59,17 @@ ucode.
 
 ### Private OpenWrt 25.12.5 builds
 
-Build with the same SDK and SOURCE_DATE_EPOCH=1797724885 on both sides.
-The archived C1 control at 2cfbb8d has the same shipped inputs as a5f88fa.
-The standalone control is a5f88fa. Candidate runtime inputs are from
-cded60e. Packages retain the existing versions for these private tests.
+Both builds used the same SDK per target and SOURCE_DATE_EPOCH=1797724885.
+The [archived C1 control](../issue-1667/candidate.md#package-identity)
+matched the [x86-64](../issue-1667/candidate-x86.sha256) and
+[ARM64](../issue-1667/candidate-arm.sha256) manifests. A fresh native cut
+at `a5f88fa4cf32a4c426e7ee0333d360171e92b38a` reproduced the control
+files and modes after staging the same Spanish catalog. The local commit
+stamp is excluded from the comparison.
+
+The standalone control is the same a5f88fa checkout. The candidate uses
+the runtime files from cded60e. The private packages retain the existing
+versions. App and library totals exclude locales and the system resolver.
 
 | Payload | APK bytes before → after | Installed bytes before → after |
 | --- | ---: | ---: |
@@ -74,9 +82,11 @@ Both SDKs produced C1 app SHA-256
 `ba2be03ce97834585803d72bdfb2057d02270d75aa8ef0812e65b130e2d313a2`.
 Only fwlive-logging.sh changed in the extracted native payload.
 Both libraries and the app hooks matched their controls byte for byte.
-The standalone app adds the 0644 module and two lazy source sites per
-companion. Its optional runtime stayed identical. The extra 38 bytes
-beyond the feed script delta come from the package file list.
+
+The standalone 25.12 app adds a 0644 module and two source sites in each
+of its two companions. The scripts grow by 396 bytes and the package file
+list grows by 38 bytes. Together they add 434 installed bytes. Compression
+limits the APK increase to 94 bytes. The optional runtime stayed identical.
 
 ## Read-only comparison and stopping point
 
@@ -90,12 +100,13 @@ nine-zone scans remain supported.
 
 The bounded reader can decide on a 256-byte IPv4 selector. At 257 bytes
 it delegates, as it does for an active IPv6 family with an oversized
-selector. The shell can still find a usable backend. An all-space 65,536-byte
-IPv6 inventory needs no logger. One more space triggers delegation while
-the shell still allows Enable. Appending a loopback row with a missing
-logger changes the shell result to nf_log_missing. Disable ignores these
-readiness probes. Neither a default success nor a default refusal preserves
-all these outcomes.
+selector. The shell can still find a usable backend.
+
+An all-space 65,536-byte IPv6 inventory needs no logger. One more space
+triggers delegation while the shell still allows Enable. Appending a
+loopback row with a missing logger changes the shell result to
+nf_log_missing. Disable ignores these readiness probes. Neither a default
+success nor a default refusal preserves all these outcomes.
 
 Keep the existing explicit preflight fallback. Replacing the final shell
 reader would need another way to handle oversized inputs and prove the
@@ -128,6 +139,7 @@ controls and candidates restored the prior package inventory.
 For C1, repeated the [installed transition suite](../issue-1664/wan-transitions.md)
 on x86-64 and ARM64, including upgrade, reinstall, downgrade and removal.
 Each guest recorded six post-upgrade and seven pre-deinstall invocations.
+
 A separate recovery run on each architecture compared all ten status
 fields six times and verified the installed payload at five checkpoints.
 It exercised direct shell toggles, bound v2 recovery, removal with the
