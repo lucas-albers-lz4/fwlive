@@ -72,7 +72,7 @@ and [rebuilt private pair](../evidence/issue-1667/rebuilt.md#package-identity).
 ```sh
 lab=experiments/ucode-rpcd/c1/smoke.py
 python3 "$lab" --public "$ARCH" "$IMAGE" "$BASE" "$PUBLIC" "$NEW_PUBLIC_RESULTS"
-python3 "$lab" --rebuilt --skew "$ARCH" "$IMAGE" "$BASE" "$PRIVATE" "$NEW_C1_RESULTS"
+python3 "$lab" --rebuilt --skew "$ARCH" "$IMAGE" "$BASE" "$PAIR" "$NEW_C1_RESULTS"
 ```
 
 | Condition | Public feed with optional runtime | Installed C1 |
