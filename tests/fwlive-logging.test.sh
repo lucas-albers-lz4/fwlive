@@ -15,6 +15,13 @@ skip() {
 }
 
 . "$LOGGING_SH"
+# shellcheck disable=SC1090,SC1091
+. "${LOGGING_SH%/*}/fwlive-logging-compat.sh"
+
+find_wan_zone_section() {
+	find_wan_zone_section_state
+	printf '%s' "$WAN_ZONE_FOUND"
+}
 
 KEEP_D="$ROOT/openwrt-feed/luci-app-fwlive/root/lib/upgrade/keep.d/luci-app-fwlive"
 [ -f "$KEEP_D" ] || die "keep.d luci-app-fwlive missing"

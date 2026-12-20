@@ -192,6 +192,7 @@ if [[ "$ARTIFACT_ONLY" -eq 0 ]]; then
 	FWLIVE_DIR="$FWLIVE_PKG/htdocs/luci-static/resources"
 	RPCD_BIN="$FWLIVE_PKG/root/usr/libexec/rpcd/fwlive"
 	LIBEXEC_LOGGING="$FWLIVE_PKG/root/usr/libexec/fwlive-logging.sh"
+	LIBEXEC_COMPAT="$FWLIVE_PKG/root/usr/libexec/fwlive-logging-compat.sh"
 	LIBEXEC_ADAPTIVE="$FWLIVE_PKG/root/usr/libexec/fwlive-adaptive-cap.sh"
 	LIBEXEC_FILTER="$FWLIVE_PKG/root/usr/libexec/fwlive-log-filter.sh"
 	LIBEXEC_ISFW="$FWLIVE_PKG/root/usr/libexec/fwlive-is-firewall-event.sh"
@@ -231,6 +232,12 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 		ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 			"cat > /usr/libexec/fwlive-logging.sh && chmod +x /usr/libexec/fwlive-logging.sh" \
 			< "$LIBEXEC_LOGGING"
+	fi
+	if [[ -f "$LIBEXEC_COMPAT" ]]; then
+		echo "Syncing fwlive-logging-compat.sh..."
+		ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
+			"cat > /usr/libexec/fwlive-logging-compat.sh && chmod 644 /usr/libexec/fwlive-logging-compat.sh" \
+			< "$LIBEXEC_COMPAT"
 	fi
 	if [[ -f "$LIBEXEC_ADAPTIVE" ]]; then
 		echo "Syncing fwlive-adaptive-cap.sh (#306)..."
