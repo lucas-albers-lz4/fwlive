@@ -299,6 +299,9 @@ for submitted in (True, False):
 for name, script in [("submitted", guest(True)), ("overlay", guest()), ("installed", installed), ("services", services)]:
     assert (probe in script) == (name == "services")
     assert ((c1 / "overlay.inc").read_text() in script) == (name == "overlay")
+    assert ((c1 / "discovery.inc").read_text() in script) == (name == "overlay")
+    if name == "overlay":
+        assert script.index("PASS missing $part") < script.index("PASS discovery refusal")
     assert ((c1 / "installed.inc").read_text() in script) == (name in ("installed", "services"))
     assert ("revision luci-lib-fwlive" in script) == (name != "submitted")
     (work / name).write_text(script)
@@ -373,3 +376,49 @@ LOGIN
 # A shell that skips the heredoc can exit successfully after defining login.
 printf '%s\n' unavailable recover exhausted | cmp - "$work/scenarios"
 echo "C1 session readiness, retry and diagnostic checks passed"
+
+# Check both WAN transition archives offline without QEMU or private APKs.
+wan="$ROOT/experiments/wan-contract/c1-apk-guest.sh"
+sh -n "$wan"
+shellcheck "$wan"
+if sh "$wan" --disposable-qemu x86_64 wrong-mode; then exit 1; fi
+python3 - "$ROOT" "$work" <<'PY'
+from pathlib import Path
+import re
+import runpy
+import sys
+from types import ModuleType, SimpleNamespace
+
+root, work = map(Path, sys.argv[1:])
+sys.modules["pexpect"] = ModuleType("pexpect")
+driver = runpy.run_path(str(root / "experiments/wan-contract/c1-apk.py"))
+for arch in driver["runner"]["IMAGES"]:
+    stage = work / arch
+    stage.mkdir()
+    args = SimpleNamespace(arch=arch, base=stage / "base", older=stage / "old",
+                           newer=stage / "new", image=stage / "mock.img")
+    inputs = driver["inputs"](args)
+    pins = root / "docs/evidence/issue-1664" / f"{arch}.sha256"
+    rows = [row.split("  ") for row in pins.read_text().splitlines()]
+    assert len(rows) == 10 and [name for _, name in rows] == sorted(inputs)
+    assert all(re.fullmatch("[0-9a-f]{64}", digest) for digest, _ in rows)
+    assert len({digest for digest, _ in rows}) == 10
+    for name, source in inputs.items():
+        label, filename = name.split("/")
+        folder = getattr(args, label)
+        if label != "base" and filename != "fwlive-feed.rsa.pub":
+            folder /= "25.12/all"
+        assert source == folder / filename
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b"synthetic")
+    # Admit only a mock disk. The archive pins must independently stop staging.
+    args.image.write_bytes(b"mock")
+    driver["runner"]["IMAGES"][arch] = driver["digest"](args.image)
+    try:
+        driver["stage"](args, stage)
+    except ValueError as error:
+        assert "fixture differs" in str(error)
+    else:
+        raise AssertionError("accepted unpinned WAN inputs")
+PY
+echo "WAN transition input and guest mode checks passed"

@@ -43,6 +43,16 @@ Rules against the cached schema fails with local exit 251 and HTTP result
 error −32000). Restoring the component and restarting restores the schema
 and an nft reply. The 25.12 feed still selects its stock companion.
 
+The C1 overlay also checks the companion and interpreter before exec on
+`list`. The companion loads the dispatcher in the guarded PID. If the
+dispatcher cannot load, initialize or return a nonempty signature during
+discovery, the companion
+returns `{}` and exits 125. Calls never run a second time. The overlay
+tests a missing companion, an empty dispatcher and a malformed policy import,
+with a new login after every restart. The earlier installed profiles retain
+their original probes. This does not cover arbitrary executable corruption
+or replacement between a file check and exec.
+
 Removing `peers-1` disables both peers. Removing just the Rules reader
 gives exit 124 with no output and the same RPC failure `[5]`, while PTR
 still answers. The LuCI Rules declaration uses `reject: true` so a failed
@@ -62,7 +72,7 @@ and [rebuilt private pair](../evidence/issue-1667/rebuilt.md#package-identity).
 ```sh
 lab=experiments/ucode-rpcd/c1/smoke.py
 python3 "$lab" --public "$ARCH" "$IMAGE" "$BASE" "$PUBLIC" "$NEW_PUBLIC_RESULTS"
-python3 "$lab" --rebuilt --skew "$ARCH" "$IMAGE" "$BASE" "$PRIVATE" "$NEW_C1_RESULTS"
+python3 "$lab" --rebuilt --skew "$ARCH" "$IMAGE" "$BASE" "$PAIR" "$NEW_C1_RESULTS"
 ```
 
 | Condition | Public feed with optional runtime | Installed C1 |
@@ -158,9 +168,17 @@ restore helper. The native host suite also runs
 hook and native restore worker with real UCI in private directories and a
 reload stub. It checks the two upgrade guards, recovery when the worker or
 adapter is missing, refusal with operator changes or unbound markers,
-and a failed reload followed by an explicit retry. Installed qualification
-in #1664 and #1667 still covers package-manager dispatch, actual firewall
-reloads, and cross-version transitions on the proposed pair.
+and a failed reload followed by an explicit retry.
+
+The [installed C1 transition test](../evidence/issue-1664/wan-transitions.md)
+uses two private APK pairs with different versions and the same recovery
+code. It checks actual hook dispatch on upgrade, same-version reinstall,
+downgrade and removal, including removal with a staged edit or a committed
+operator mask. It compares UCI state to the live nftables rule before and
+after a failed restore reload and an explicit retry. This complements the
+host traces that distinguish shell fallback from replay. Keep both shell
+recovery routes for incomplete installations. The package tests use
+working adapters and workers.
 
 ### C1 worker lifetime
 

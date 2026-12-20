@@ -922,7 +922,7 @@ cp -a "$ROOT/$runtime" "$LOCALE_REPO/openwrt-feed/"
 sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=42/' "$LOCALE_REPO/$runtime/Makefile"
 c1=experiments/ucode-rpcd/c1
 mkdir -p "$LOCALE_REPO/$c1"
-cp "$ROOT/$c1/"{dispatcher.uc,policy.uc,admission.uc,fwlive,wan.sh,hot.uc} "$LOCALE_REPO/$c1/"
+cp "$ROOT/$c1/"{entry.uc,dispatcher.uc,policy.uc,admission.uc,fwlive,wan.sh,hot.uc} "$LOCALE_REPO/$c1/"
 # Harmless source formatting must survive checkout and SDK preparation.
 printf '\n// Preserve this spacing.  \n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
 git -C "$LOCALE_REPO" add "$runtime" "$c1"
@@ -1064,7 +1064,8 @@ poll="$exec_dir/fwlive-poll"
 [[ $(find "$exec_dir/rpcd" -type f -printf '%f\n') == fwlive ]]
 cmp "$exec_dir/rpcd/fwlive" "$ROOT/$c1/fwlive"
 cmp "$app/root/usr/share/rpcd/acl.d/luci-app-fwlive.json" "$ROOT/$PKG/root/usr/share/rpcd/acl.d/luci-app-fwlive.json"
-cmp "$poll/fwlive.sh" "$LOCALE_REPO/$c1/dispatcher.uc"
+cmp "$poll/fwlive.sh" "$ROOT/$c1/entry.uc"
+cmp "$poll/dispatcher.uc" "$LOCALE_REPO/$c1/dispatcher.uc"
 for file in policy.uc admission.uc wan.sh; do cmp "$poll/$file" "$ROOT/$c1/$file"; done
 diff -r "$exec_dir/fwlive-wan-native" "$ROOT/$PKG/current/wan"
 for path in "$exec_dir/rpcd/fwlive" "$poll" "$poll/fwlive.sh" "$poll/wan.sh" "$exec_dir/fwlive-wan-native"; do
@@ -1082,7 +1083,7 @@ git -C "$LOCALE_REPO" commit -qam 'dispatcher tracker probe'
 if "$cut" --local-native "$CUT_WORK/tracker" >"$CUT_WORK/tracker.log" 2>&1; then
 	die "native fixture accepted C1 tracker reference"
 fi
-grep -Fq 'fwlive-poll/fwlive.sh' "$CUT_WORK/tracker.log"
+grep -Fq 'fwlive-poll/dispatcher.uc' "$CUT_WORK/tracker.log"
 git -C "$LOCALE_REPO" restore --source=HEAD^ -- "$c1/dispatcher.uc"
 rm "$LOCALE_REPO/$c1/policy.uc"
 ln -s dispatcher.uc "$LOCALE_REPO/$c1/policy.uc"
