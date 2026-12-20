@@ -202,6 +202,89 @@ EOF_JSON
 	fi
 	check_state
 }
+interrupt_case() {
+	setup
+	target=$((start ^ 1))
+	clean_host
+	set -- -S -- "$wan/test-native-owner.uc" "$dir" owner "$action" "$event"
+	if [ -n "${UCODE_MODULE_DIR:-}" ]; then set -- -L "$UCODE_MODULE_DIR" "$@"; fi
+	python3 "$here/interrupt-owner.py" "${UCODE_BIN:-ucode}" "$@"
+	mask=$target
+	changed=false
+	trace=handoff
+	case "$event" in
+		after-stage)
+			mask=$start
+			changed=true
+			[ -s "$dir/writer/firewall" ] || fail 'lost private staging' ;;
+		during-reload|before-reply) trace='handoff reload' ;;
+	esac
+	[ "$(paste -sd ' ' "$dir/trace")" = "$trace $event" ] || fail 'unexpected pre-kill trace'
+	[ "$(cli get firewall.wide.log)" = "$mask" ] || fail 'wrong committed mask at death'
+	[ "$(cat "$dir/generation")" = 1 ] || fail 'generation at death'
+	[ ! -s "$dir/delta/firewall" ] || fail 'leaked observer delta'
+	if [ "$event" != after-stage ]; then
+		[ ! -s "$dir/writer/firewall" ] || fail 'leftover private staging'
+	fi
+	if [ "$action" = enable ]; then
+		printf 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan lan\n\nwide\n2\n' | cmp - "$dir/baseline" || fail 'lost baseline'
+	else
+		[ ! -e "$dir/baseline" ] || fail 'unexpected baseline'
+	fi
+	trace='handoff reload'
+	if [ "$event" = before-reply ]; then
+		[ ! -e "$dir/reload-intent" ] || fail 'intent survived finalization'
+		trace=handoff
+	else
+		jq -e --arg action "$action" --arg start "$start" --arg target "$target" '
+			.generation == 1 and .action == $action and .previous == $start and .target == $target
+		' "$dir/reload-intent" >/dev/null || fail 'missing recovery evidence'
+	fi
+
+	# An operator edit after a crash must survive an explicit retry.
+	if [ "$event" = after-commit ]; then
+		cp "$dir/reload-intent" "$dir/intent.saved"
+		cp "$file" "$dir/reference"
+		cli set firewall.local.log=6
+		cp "$dir/delta/firewall" "$dir/operator.saved"
+		mv "$dir/trace" "$dir/committed"
+		blocked=$(event=normal worker owner)
+		printf '%s\n' "$blocked" | jq -e '
+			. == {kind:"reply",body:{ok:false,changed:false,wan_zone:"wide",error:"firewall_changes_pending"}}
+		' >/dev/null || fail "pending retry: $blocked"
+		[ "$(cat "$dir/trace")" = handoff ] || fail 'unexpected reload'
+		cmp "$dir/operator.saved" "$dir/delta/firewall" || fail 'operator edits changed'
+		cmp "$dir/reference" "$file" || fail 'committed config changed'
+		cmp "$dir/intent.saved" "$dir/reload-intent" || fail 'intent changed'
+		[ "$(cat "$dir/generation")" = 1 ] || fail 'advanced generation'
+		cli revert firewall.local.log
+	fi
+
+	# A separate, explicit request after inspecting the interrupted state.
+	mv "$dir/trace" "$dir/interrupted"
+	result=$(event=normal worker owner)
+	printf '%s\n' "$result" | jq -e --argjson changed "$changed" '
+		. == {kind:"reply",body:{ok:true,changed:$changed,wan_zone:"wide"}}
+	' >/dev/null || fail "retry: $result"
+	selector=wide
+	section=wide
+	base=2
+	generation=2
+	mask=$target
+	check_state
+	echo "PASS $action $event and explicit retry"
+}
+
+if [ "${1:-}" = --interruptions ]; then
+	dir=$owner
+	for action in enable disable; do
+		for event in after-stage after-commit during-reload before-reply; do
+			interrupt_case
+		done
+	done
+	exit 0
+fi
+
 for action in enable disable; do
 	for event in normal anonymous noop policy mask reshape pending busy clear legacy replace missing quoted empty rollback lost unmapped capture-throw; do
 		dir=$control

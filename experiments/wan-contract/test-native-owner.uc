@@ -2,7 +2,7 @@
 'use strict';
 
 // Host worker only. Both routes use the same private libuci transaction.
-import { open, rename, unlink } from 'fs';
+import { stdin, stdout, open, rename, unlink } from 'fs';
 import { fixtureUci } from './direct.uc';
 import { checkedIdentity, transactWithState } from './lifecycle.uc';
 import { fixtureState } from './state.uc';
@@ -27,10 +27,23 @@ function check(expected, method) {
 	return checkedIdentity(uci, state, expected, method);
 }
 
+// Stop at a synchronous fixture hook until the parent kills this process.
+// A closed pipe must fail the case, never allow the transaction to resume.
+function barrier(point) {
+	if (event !== point)
+		return;
+	mark(point);
+	print(point + '\n');
+	stdout.flush();
+	stdin.read(1);
+	die('interruption barrier released unexpectedly');
+}
+
 function reload() {
 	const peer = open(state.lock, 'r+');
 	assert(peer && peer.lock('xn') && peer.close(), 'lock held during reload');
 	mark('reload');
+	barrier('during-reload');
 	return event !== 'rollback';
 }
 
@@ -61,7 +74,9 @@ function transaction(method, expected) {
 		assert(peer.close());
 	}
 	const result = transactWithState(dir, state, action, reload,
-		wait ? edit : null, wait ? 1 : 0, null, null, expected);
+		wait ? edit : null, wait ? 1 : 0,
+		() => barrier('after-stage'), () => barrier('after-commit'), expected);
+	barrier('before-reply');
 	if (event === 'busy')
 		assert(peer.close());
 	if (event === 'lost')

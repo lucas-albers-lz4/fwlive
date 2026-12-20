@@ -177,3 +177,36 @@ The last cases inject callback failures. They do not kill a process.
 The direct call avoids a shell handoff in the model. This does not measure
 installed process count, cost, isolation, service interruption or recovery.
 Keep independent restoration and the existing package paths unchanged.
+
+## Process interruption
+
+Run on a Linux host with Python 3 and the 25.12 host fixture tools.
+These opt-in commands are separate from the standard CI suite.
+
+```sh
+dash experiments/wan-contract/test-native-owner.sh --interruptions
+busybox ash experiments/wan-contract/test-native-owner.sh --interruptions
+```
+
+For both Enable and Disable, the Python parent waits for a named barrier
+on a private pipe, checks the transaction lock from a separate process,
+sends SIGKILL to its own child, reaps it and checks that the lock is free.
+The shell examines the private UCI tree before making a new request.
+The interrupted worker cannot trigger another writer.
+
+| Interruption | Lock at barrier | State after death | Explicit same-action request |
+| --- | --- | --- | --- |
+| After private stage | Held | Original mask, staged delta and intent | Recover own staging, commit and reload |
+| After commit, before verification | Held | Target mask and intent | Reload without another mask change |
+| Inside simulated reload | Free | Target mask and intent | Repeat reload without another mask change |
+| After finalization, before reply | Free | Target mask, intent retired | No mask change or reload |
+
+After the commit interruption the test stages an operator edit before
+retrying. The request must refuse with firewall_changes_pending, preserving
+the committed file, operator delta, generation and intent. The fixture
+then withdraws its edit and issues the explicit request in the table.
+
+This measures worker death at fixed transaction boundaries. It does
+not simulate power loss, interruption inside libuci commit, an installed
+dispatcher or the effects of killing a real firewall reload. The fixture
+keeps all evidence on disk between processes. No automatic retry is proposed.
