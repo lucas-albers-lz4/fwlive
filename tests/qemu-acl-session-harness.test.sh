@@ -156,7 +156,32 @@ for target in x86 arm; do
 done
 grep -Fq '("optional",) if args.issue_1662 else ("standalone", "optional")' "$runner"
 poll="$ROOT/experiments/ucode-rpcd-poll/guest"
-shellcheck "$poll/baseline-1662.sh" "$poll/reply-memory.sh"
+shellcheck "$poll/baseline-1662.sh" "$poll/reply-memory.sh" "$poll/mixed-peers.sh"
+# Test the gate and procfs observer without booting a guest.
+if [[ "$(uname -s)" == Linux ]] && command -v cc >/dev/null; then
+	python3 -B "$poll/reply-memory-sampler-test.py"
+else
+	echo 'SKIP: Poll sampler tests require Linux and cc' >&2
+fi
+# A simulated missed two-client peak must end the matrix immediately.
+# Only exercise the loop with stubs, never the guest service setup.
+(
+	set -eu
+	cat > "$work/matrix" <<'EOF'
+set -eu
+work=$1
+sample_raw() { : >"$work/$2"; }
+verify_rows() { :; }
+measure() {
+	printf '%s %s %s\n' "$@" >>"$work/batches"
+	peak=1
+}
+EOF
+	sed -n '/^for planned in 50 500 2000; do/,$p' "$poll/reply-memory.sh" >> "$work/matrix"
+	if sh "$work/matrix" "$work" >"$work/miss" 2>&1; then exit 1; fi
+	grep -Fxq 'Expected concurrency was not observed' "$work/miss"
+	printf '50 1 1\n50 2 1\n' | cmp - "$work/batches"
+)
 # Bad workloads must fail at argument validation, even without a sampler.
 status=0
 FWLIVE_PERF_WORKLOAD=unknown sh "$poll/reply-memory.sh" --disposable-qemu stock "$work/missing" || status=$?

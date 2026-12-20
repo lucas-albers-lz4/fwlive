@@ -95,10 +95,15 @@ failed run. These observations do not quantify forwarding impact.
 
 ## Repeating the measurements
 
+For an exact replay of this historical table, check out `02cd571` before
+building the sampler and running the commands below. The current runner
+uses the same submitted packages with a [synchronized guest driver](../../../experiments/ucode-rpcd-poll/README.md)
+and a new sampler pin. Keep the two series separate.
+
 Use the same x86 inputs as the installed smoke. In the OpenWrt 25.12.5
 x86_64 SDK mount `experiments/ucode-rpcd-poll/guest` at `/src` and a writable
 output directory at `/out`. Run [`sh /src/build-reply-memory.sh`](../../../experiments/ucode-rpcd-poll/guest/build-reply-memory.sh)
-from the SDK root. The runner requires the measured sampler SHA-256
+from the SDK root. The historical runner requires the measured sampler SHA-256
 `62a34e2c513d2c97139550e3106dab5d5c567f4c27c7de1b6081ae9ba8bb2552`.
 From the repository root with the output directory available as `out`, run
 
