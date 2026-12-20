@@ -210,3 +210,10 @@ This measures worker death at fixed transaction boundaries. It does
 not simulate power loss, interruption inside libuci commit, an installed
 dispatcher or the effects of killing a real firewall reload. The fixture
 keeps all evidence on disk between processes. No automatic retry is proposed.
+
+The twelve cases per shell include Enable from an unmarked state and
+Disable both with and without a saved v2 baseline. For marked Disable
+the original marker must survive staging, commit, simulated reload entry
+and a blocked retry. It must be absent after successful finalization.
+These barriers bracket cleanup without interrupting individual file
+operations inside it.

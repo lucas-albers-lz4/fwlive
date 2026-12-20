@@ -203,7 +203,11 @@ EOF_JSON
 	check_state
 }
 interrupt_case() {
+	marker_mode=$1
 	setup
+	if [ "$marker_mode" = v2 ]; then
+		printf 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan lan\n\nwide\n2\n' >"$dir/baseline"
+	fi
 	target=$((start ^ 1))
 	clean_host
 	set -- -S -- "$wan/test-native-owner.uc" "$dir" owner "$action" "$event"
@@ -226,7 +230,7 @@ interrupt_case() {
 	if [ "$event" != after-stage ]; then
 		[ ! -s "$dir/writer/firewall" ] || fail 'leftover private staging'
 	fi
-	if [ "$action" = enable ]; then
+	if [ "$action" = enable ] || { [ "$marker_mode" = v2 ] && [ "$event" != before-reply ]; }; then
 		printf 'FWLIVE_WAN_LOG_BASELINE_V2\nwan\nwan lan\n\nwide\n2\n' | cmp - "$dir/baseline" || fail 'lost baseline'
 	else
 		[ ! -e "$dir/baseline" ] || fail 'unexpected baseline'
@@ -243,6 +247,7 @@ interrupt_case() {
 
 	# An operator edit after a crash must survive an explicit retry.
 	if [ "$event" = after-commit ]; then
+		if [ -e "$dir/baseline" ]; then cp "$dir/baseline" "$dir/marker.saved"; fi
 		cp "$dir/reload-intent" "$dir/intent.saved"
 		cp "$file" "$dir/reference"
 		cli set firewall.local.log=6
@@ -257,6 +262,11 @@ interrupt_case() {
 		cmp "$dir/reference" "$file" || fail 'committed config changed'
 		cmp "$dir/intent.saved" "$dir/reload-intent" || fail 'intent changed'
 		[ "$(cat "$dir/generation")" = 1 ] || fail 'advanced generation'
+		if [ "$action" = enable ] || [ "$marker_mode" = v2 ]; then
+			cmp "$dir/marker.saved" "$dir/baseline" || fail 'marker changed'
+		else
+			[ ! -e "$dir/baseline" ] || fail 'marker created'
+		fi
 		cli revert firewall.local.log
 	fi
 
@@ -272,14 +282,15 @@ interrupt_case() {
 	generation=2
 	mask=$target
 	check_state
-	echo "PASS $action $event and explicit retry"
+	echo "PASS $action $event ($marker_mode) and explicit retry"
 }
 
 if [ "${1:-}" = --interruptions ]; then
 	dir=$owner
 	for action in enable disable; do
 		for event in after-stage after-commit during-reload before-reply; do
-			interrupt_case
+			interrupt_case unmarked
+			if [ "$action" = disable ]; then interrupt_case v2; fi
 		done
 	done
 	exit 0
