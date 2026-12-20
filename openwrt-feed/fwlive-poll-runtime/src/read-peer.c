@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Lab-only fixed nft ruleset reader. The command becomes PID 1 in a
-// private PID namespace, so killing it also kills descendants.
+// Bounded reader for a fixed rules or resolver worker. The worker becomes
+// PID 1 in a private PID namespace so its descendants die with it.
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -17,8 +17,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef NFT_PATH
-#define NFT_PATH "/usr/sbin/nft"
+#ifndef PEER_PATH
+#error "Define PEER_PATH for the selected worker"
 #endif
 #ifndef DEADLINE_MS
 #define DEADLINE_MS 5000
@@ -35,7 +35,7 @@ static int64_t now_ms(void)
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static void run_nft(int data[2], int owner[2], int signal_fd, const sigset_t *original)
+static void run_peer(int data[2], int owner[2], int signal_fd, const sigset_t *original)
 {
 	struct pollfd guard = { .fd = owner[0], .events = POLLIN };
 
@@ -57,7 +57,7 @@ static void run_nft(int data[2], int owner[2], int signal_fd, const sigset_t *or
 		close(null_fd);
 	if (data[1] != STDOUT_FILENO)
 		close(data[1]);
-	execl(NFT_PATH, NFT_PATH, "list", "ruleset", (char *)NULL);
+	execl(PEER_PATH, PEER_PATH, (char *)NULL);
 	_exit(127);
 }
 
@@ -181,17 +181,17 @@ int main(int argc, char **argv)
 	int64_t start = now_ms();
 	if (signal_fd < 0 || !bytes || start < 0 || pipe2(data, O_CLOEXEC) < 0 ||
 	    pipe2(owner, O_CLOEXEC) < 0 || unshare(CLONE_NEWPID) < 0) {
-		perror("nft PID namespace setup");
+		perror("peer PID namespace setup");
 		return 125;
 	}
 
 	pid_t child = fork();
 	if (child < 0) {
-		perror("nft fork");
+		perror("peer fork");
 		return 125;
 	}
 	if (child == 0)
-		run_nft(data, owner, signal_fd, &original);
+		run_peer(data, owner, signal_fd, &original);
 	close(data[1]);
 	close(owner[0]);
 

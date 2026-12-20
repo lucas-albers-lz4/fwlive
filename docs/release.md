@@ -64,6 +64,11 @@ For a manual publication or a repeat run, use the same verified release tag.
 
 ## Release steps (automated CI)
 
+The [optional runtime](../openwrt-feed/fwlive-poll-runtime/Makefile) has
+its own package version and release number. A change to the compiled readers
+can advance the runtime revision independently of the app. The app Makefile
+and frontend must still agree on the app version.
+
 **Prepare the release commit**
 
 1. In the [app Makefile](../openwrt-feed/luci-app-fwlive/Makefile), set the third part of `PKG_VERSION` to the next unused number.

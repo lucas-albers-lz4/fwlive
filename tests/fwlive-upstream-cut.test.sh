@@ -1014,11 +1014,12 @@ release=$(sed -n 's/^PKG_RELEASE:=//p' "$lib/Makefile")
 [[ "$release" == 43 ]]
 [[ $(grep '^LUCI_EXTRA_DEPENDS:=' "$app/Makefile") == "LUCI_EXTRA_DEPENDS:=luci-lib-fwlive (>=$version-r$release)" ]]
 
-# Invoke the exported install recipe using placeholder compiler outputs.
+# Compile and install the exported library using the host toolchain.
 # This checks the registered package and private paths independently of SDK builds.
 mkdir "$CUT_WORK/build"
-touch "$CUT_WORK/rules.mk" "$CUT_WORK/build/"{guard,reader-rules,reader-resolve}
+touch "$CUT_WORK/rules.mk"
 cat >"$CUT_WORK/package.mk" <<'MAKE'
+TARGET_CC := cc
 INSTALL_BIN := install -m 0755
 INSTALL_DIR := install -d
 INSTALL_DATA := install -m 0644
@@ -1029,6 +1030,7 @@ check-conflict:
 	@test '$$(EXTRA_DEPENDS)' = '$$(expected_extra)'
 check: check-conflict
 	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
+	$$(Build/Compile)
 	$$(call Package/$(1)/install,$$(DESTDIR))
 endef
 MAKE
@@ -1041,6 +1043,23 @@ private="$CUT_WORK/installed/usr/libexec/fwlive-poll-runtime"
 for reader in reader-rules reader-resolve rules.uc resolve-peer; do
 	[[ -x "$private/$reader" ]] || die "library missing executable $reader"
 done
+# Each binary has exactly one fixed target. Only rules.uc invokes nft.
+for method in rules resolve; do
+	reader="$private/reader-$method"
+	target=rules.uc
+	other=resolve-peer
+	if [[ $method == resolve ]]; then target=resolve-peer; other=rules.uc; fi
+	grep -aFq "/usr/libexec/fwlive-poll-runtime/$target" "$reader"
+	if grep -aFq "/usr/libexec/fwlive-poll-runtime/$other" "$reader"; then
+		die "reader-$method contains the wrong peer"
+	fi
+	rc=0
+	# Namespace setup can also fail with 125, but emits a diagnostic.
+	"$reader" unexpected >"$CUT_WORK/unexpected" 2>"$CUT_WORK/unexpected.err" || rc=$?
+	[[ $rc == 125 && ! -s "$CUT_WORK/unexpected" && ! -s "$CUT_WORK/unexpected.err" ]] \
+		|| die "reader-$method did not reject arguments silently"
+done
+grep -Fq 'execl(PEER_PATH, PEER_PATH, (char *)NULL)' "$lib/src/read-peer.c"
 for marker in abi-1 peers-1 poll-native-1; do
 	[[ $(stat -c %a "$private/$marker") == 600 ]]
 done

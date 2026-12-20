@@ -1,6 +1,6 @@
 #!/usr/bin/ucode
 // SPDX-License-Identifier: Apache-2.0
-// Bounded Rules reader for the optional rpcd runtime.
+// Bounded firewall rule reader for Firewall Live View.
 'use strict';
 
 import { popen } from 'fs';
