@@ -74,8 +74,41 @@ printf ' nOnE \n' >"$fixture/ipv6"
 compare enable early
 : >"$fixture/addresses"
 compare enable
-awk 'BEGIN { printf "%0257d", 0 }' >"$fixture/ipv4"
-[ "$(capture enable early)" = null ]
+# The bounded ucode reader cannot replace the last shell caller outright.
+# Pin both sides of the delegation boundary on the same real UCI fixture.
+compare_readiness_fallback() {
+	[ "$(capture enable early)" = null ]
+	# Run the shell check separately, without a lock or a writer.
+	shell_result=$(if wan_log_capture_toggle enable; then
+		[ -z "$_toggle_capture_error" ] || exit 1
+		printf '%s' "$zone"
+	fi)
+	if [ "$1" = ready ]; then
+		[ "$shell_result" = '@zone[1]' ]
+	else
+		printf '%s' "$shell_result" | jq -e '.error == "nf_log_missing" and .changed == false' >/dev/null
+	fi
+	compare disable
+	[ ! -e "$fixture/lock" ] && [ ! -e "$fixture/baseline" ]
+}
+awk 'BEGIN { printf "%0256d", 0 }' >"$fixture/ipv4"
+compare enable
+printf x >>"$fixture/ipv4"
+compare_readiness_fallback ready
+printf 'nf_log_ipv4\n' >"$fixture/ipv4"
+printf 'lo\n' >"$fixture/addresses"
+awk 'BEGIN { printf "%0257d", 0 }' >"$fixture/ipv6"
+compare_readiness_fallback ready
+printf ' NONE \n' >"$fixture/ipv6"
+awk 'BEGIN { printf "%65536s", "" }' >"$fixture/addresses"
+compare enable
+printf ' ' >>"$fixture/addresses"
+compare_readiness_fallback ready
+printf 'lo\n' >>"$fixture/addresses"
+compare_readiness_fallback missing
+rm "$fixture/addresses"
+compare enable
+: >"$fixture/addresses"
 rm "$fixture/ipv4"
 compare enable early
 compare disable
