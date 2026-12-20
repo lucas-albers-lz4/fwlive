@@ -82,9 +82,10 @@ uci() {
 		-t "$FWLIVE_STATUS_TEST_SAVEDIR" "$@"
 }
 . "$1"
+. "$2"
 build_logging_status_json
-`, 'logging-status-shell', legacy], { encoding: 'utf8', env });
-		assert.deepEqual(JSON.parse(output), expected, 'v0.1.61 shell');
+`, 'logging-status-shell', legacy, path.join(path.dirname(legacy), 'fwlive-logging-compat.sh')], { encoding: 'utf8', env });
+		assert.deepEqual(JSON.parse(output), expected, 'feed shell');
 	}
 	const output = execFileSync(ucode, [...flags, driver], {
 		encoding: 'utf8',

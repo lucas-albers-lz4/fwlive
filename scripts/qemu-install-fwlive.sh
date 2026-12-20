@@ -192,6 +192,7 @@ if [[ "$ARTIFACT_ONLY" -eq 0 ]]; then
 	FWLIVE_DIR="$FWLIVE_PKG/htdocs/luci-static/resources"
 	RPCD_BIN="$FWLIVE_PKG/root/usr/libexec/rpcd/fwlive"
 	LIBEXEC_LOGGING="$FWLIVE_PKG/root/usr/libexec/fwlive-logging.sh"
+	LIBEXEC_COMPAT="$FWLIVE_PKG/root/usr/libexec/fwlive-logging-compat.sh"
 	LIBEXEC_ADAPTIVE="$FWLIVE_PKG/root/usr/libexec/fwlive-adaptive-cap.sh"
 	LIBEXEC_FILTER="$FWLIVE_PKG/root/usr/libexec/fwlive-log-filter.sh"
 	LIBEXEC_ISFW="$FWLIVE_PKG/root/usr/libexec/fwlive-is-firewall-event.sh"
@@ -224,6 +225,20 @@ if [[ "$ARTIFACT_ONLY" -eq 0 && -f "$RPCD_BIN" ]]; then
 	# hook here would make uninstall smokes validate the source tree, not the IPK/APK.
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"mkdir -p /usr/libexec/rpcd /usr/libexec /usr/share/rpcd/acl.d"
+	# A short SSH stream can look like a successful EOF. Publish the module
+	# only after verifying the complete payload in the destination directory.
+	compat_hash=$(sha256sum < "$LIBEXEC_COMPAT")
+	compat_hash=${compat_hash%% *}
+	[[ "$compat_hash" =~ ^[a-f0-9]{64}$ ]] || exit 1
+	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
+		"cd /usr/libexec && expected=$compat_hash || exit 1
+		set -eu
+		stage=\$(mktemp .fwlive-logging-compat.XXXXXX)
+		trap 'rm -f \"\$stage\"' EXIT
+		cat > \"\$stage\"
+		printf '%s  %s\n' \"\$expected\" \"\$stage\" | sha256sum -c - >/dev/null
+		chmod 644 \"\$stage\"
+		mv -f \"\$stage\" fwlive-logging-compat.sh" < "$LIBEXEC_COMPAT"
 	ssh -p "$OPENWRT_SSH_PORT" "${SSH_OPTS[@]}" "${OPENWRT_USER}@${OPENWRT_HOST}" \
 		"cat > /usr/libexec/rpcd/fwlive && chmod +x /usr/libexec/rpcd/fwlive" \
 		< "$RPCD_BIN"

@@ -49,6 +49,14 @@ case "$last" in
 	*'mkdir -p /www/luci-static/resources/'*) exit 0 ;;
 	*'mkdir -p /usr/libexec'*) exit 0 ;;
 	*'cat > /www/luci-static/resources/'*) exit 0 ;;
+	'cd /usr/libexec && expected='*)
+		cd "$FWLIVE_STUB_LIBEXEC" || exit 1
+		script="expected=${last#*expected=}"
+		if [ "${FWLIVE_STUB_SHORT:-0}" = 1 ]; then
+			head -c 32 | /bin/sh -c "$script"
+		else
+			/bin/sh -c "$script"
+		fi ;;
 	*'cat > /usr/libexec/'*) exit 0 ;;
 	*'cat > /usr/share/'*) exit 0 ;;
 	*'/etc/init.d/rpcd restart'*) exit 0 ;;
@@ -87,7 +95,23 @@ if grep -Eq 'cat > /www/|cat > /usr/libexec/|mkdir -p /www' "$TMP/apk-artifact.l
 	exit 1
 fi
 
+# Exercise the actual remote script in a private directory. A truncated
+# transfer must preserve the working file and stop before dispatcher sync.
+export FWLIVE_STUB_LIBEXEC="$TMP/libexec"
+mkdir "$FWLIVE_STUB_LIBEXEC"
+compat="$FWLIVE_STUB_LIBEXEC/fwlive-logging-compat.sh"
+printf 'previous module\n' >"$compat"
+if FWLIVE_STUB_SHORT=1 run_install "$TMP/short.log" "$TMP/fake.ipk" 2>/dev/null; then
+	echo 'truncated module unexpectedly installed' >&2
+	exit 1
+fi
+[[ $(cat "$compat") == 'previous module' ]]
+! grep -Fq 'cat > /usr/libexec/rpcd/fwlive' "$TMP/short.log" || exit 1
+! compgen -G "$FWLIVE_STUB_LIBEXEC/.fwlive-logging-compat.*" >/dev/null || exit 1
+
 run_install "$TMP/default.log" "$TMP/fake.ipk"
+cmp "$compat" "$ROOT/openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging-compat.sh"
+grep -Fq 'cat > /usr/libexec/rpcd/fwlive' "$TMP/default.log"
 
 grep -Eq 'cat > /www/luci-static/resources/view/status/fwlive.js' "$TMP/default.log"
 if grep -Fq 'opkg install --force-reinstall' "$TMP/default.log"; then
