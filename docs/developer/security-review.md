@@ -1531,6 +1531,24 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-20 — isolated WAN dispatcher prototype (#1708)
+
+- Source. The experimental C1 copy changes only toggle dispatch. Fixed
+  method actions and module paths keep request data out of command strings.
+  Only an explicit preflight delegation enters compatibility. Binding
+  ambiguity, failed loading and unknown transaction outcomes terminate.
+  The separate compatibility check refuses empty list items before a native
+  handoff or a CLI-only fallback. The ACL and package inputs are unchanged.
+- Host. The [private dispatcher comparison](../../experiments/wan-contract/owner-routing.md#isolated-c1-dispatcher)
+  checks discovery, unknown methods, argument count, ignored stdin fields,
+  persisted state and successful executable launches. Dropping a committed
+  reply produced a tracking error with one generation and one stub reload.
+  The opt-in fixture enters after authorization. The existing rpcd security
+  suite, shell self-test under BusyBox ash and ShellCheck cover the control.
+- Next. Verify guard lifetime, actual rpcd authorization, operator races and
+  service behavior on disposable guests before considering promotion.
+  No shipped boundary changed or full surface pass was triggered.
+
 ### C1 discovery failures during dispatcher loading (#1690)
 
 - Source. The launcher checks the fixed interpreter and companion for

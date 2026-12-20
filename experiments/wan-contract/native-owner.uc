@@ -34,6 +34,8 @@ export function runToggle(action, paths, proc, checkIdentity, transact) {
 		const mapped = installedReply(action, result, capture.zone);
 		if (mapped?.body)
 			return { kind: 'reply', body: mapped.body };
+		// Match preflight-entry.uc for a returned but unmapped result.
+		return { kind: 'failure', phase, zone: capture.zone };
 	} catch (e) {
 		// The caller must treat a transaction failure as outcome unknown.
 	}

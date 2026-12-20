@@ -217,3 +217,63 @@ the original marker must survive staging, commit, simulated reload entry
 and a blocked retry. It must be absent after successful finalization.
 These barriers bracket cleanup without interrupting individual file
 operations inside it.
+
+## Isolated C1 dispatcher
+
+[The candidate](dispatcher/dispatcher.uc) is a separate test layout. The
+test checks it against C1 outside toggle(). Neither dispatcher is generated
+or rewritten during the test or cut. Both use C1's entry.uc. The candidate
+loads [the direct call](dispatcher/dispatch-toggle.uc) only on a write method.
+Discovery does not import WAN modules. The caller supplies no action, path
+or selector through stdin. The two method names select fixed actions.
+
+Run with the same native 25.12 host tools as above. Set UCODE_BIN,
+UCODE_MODULE_DIR and FWLIVE_TEST_UCI_NATIVE to absolute paths in one prefix.
+Use a Linux host with Python 3, strace with -z support, awk, dash as /bin/sh,
+Bubblewrap and unprivileged user namespaces. No sudo or router is needed.
+
+```sh
+python3 experiments/wan-contract/dispatcher/test-dispatch.py
+```
+
+The sandbox has a private filesystem layout, uid 0 inside a user namespace,
+private process and network namespaces, synthetic network inputs and a stub
+firewall service. Its own procfs provides the real descriptor identity
+checks. POSIXLY_CORRECT prevents the glibc host interpreter from consuming
+the worker's --check argument after the script name. The test compares
+replies and saved file bytes against the original dispatcher and prepared
+WAN adapter. It traces successful execve calls starting with the interpreter.
+It excludes the sandbox launcher. These counts include a shell exec of the
+reload stub in the same PID and do not count fork-only children.
+
+| Each action | Control launches | Direct launches |
+| --- | ---: | ---: |
+| Ordinary change, including stub reload | 5 | 3 |
+| Already requested mask | 3 | 1 |
+| Staged edit refusal | 3 | 1 |
+
+The 28 comparisons include 22 matching outcomes and six intentional refusals
+across both actions. The control writes a WAN binding containing an empty
+list element. The candidate returns wan_zone_identity_changed without a
+write, including when a quoted item on the same or a different zone forced
+compatibility selection first. This conservative refusal also affects
+unchanged empty elements. An isolated quoted item still uses the shell.
+The fallback probe checks the original identity before the separate native
+handoff. If that identity is unavailable it inspects the selected typed
+bindings before permitting shell capture to proceed to the stock writer.
+An unsuccessful probe is terminal. The existing capture-error path still
+enters the locked refusal logic for error precedence.
+
+A four-call cycle checks that Enable, repeated Enable, Disable and repeated
+Disable share the expected baseline lifetime and two reloads. Six failure
+cases cover missing modules, a synthetic unmapped failure and an exception
+after a real commit. The latter leaves one generation and one reload.
+No failure starts a second writer. The dispatcher never calls wan.sh to
+resume compatibility, since that would run the original preflight again.
+
+This is host evidence for the entry and dispatcher after authorization.
+The test bypasses rpcd, ACL enforcement and the compiled parent guard. It
+does not establish guest latency, real reload effects, resistance to every
+concurrent binding change, or safety of removing shell recovery. The CLI
+comparison still cannot recover historical types from v2 markers. Keep
+this candidate outside the application, exporter and public feed.

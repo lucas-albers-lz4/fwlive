@@ -193,6 +193,8 @@ EOF_JSON
 		result=$(worker owner)
 		if [ -n "$delegate" ]; then
 			expected=$(jq -cn --arg reason "$delegate" '{kind:"delegate",reason:$reason}')
+		elif [ "$event" = unmapped ]; then
+			expected='{"kind":"failure","phase":"transaction","zone":"wide"}'
 		elif [ -n "$failure" ]; then
 			expected=$(jq -cn --arg phase "$failure" '{kind:"failure",phase:$phase}')
 		else
