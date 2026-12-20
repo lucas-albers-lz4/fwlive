@@ -13,7 +13,8 @@ assert(length(ARGV) === 7 && (action === 'enable' || action === 'disable') &&
 
 const expected = { id, name: ARGV[3], network: ARGV[4], device: ARGV[5], section: ARGV[6] };
 const identity = installedIdentity(expected);
-if (identity) {
+// Keep installed-entry.uc's argument limit. Larger identities stay local.
+if (identity && length(sprintf('%J', identity)) < 16384) {
 	if (bindingKind(identity) !== 'compatible')
 		exit(1);
 	print(identity);
@@ -22,7 +23,8 @@ if (identity) {
 
 // A quoted list item can require the CLI reader. Empty elements cannot
 // be distinguished from repeated spaces even by that reader.
-const selected = cursor('/etc/config', '/tmp/.uci', '/var/run/uci')?.get_all('firewall', id);
+const selected = identity ? json(identity) :
+	cursor('/etc/config', '/tmp/.uci', '/var/run/uci')?.get_all('firewall', id);
 if (!selected || selected['.type'] !== 'zone')
 	exit(1);
 for (let key in ['network', 'device'])

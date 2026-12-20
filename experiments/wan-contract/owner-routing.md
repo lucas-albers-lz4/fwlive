@@ -252,14 +252,17 @@ reload stub in the same PID and do not count fork-only children.
 | Already requested mask | 3 | 1 |
 | Staged edit refusal | 3 | 1 |
 
-The 28 comparisons include 22 matching outcomes and six intentional refusals
+The 32 comparisons include 24 matching outcomes and eight intentional refusals
 across both actions. The control writes a WAN binding containing an empty
 list element. The candidate returns wan_zone_identity_changed without a
 write, including when a quoted item on the same or a different zone forced
 compatibility selection first. This conservative refusal also affects
 unchanged empty elements. An isolated quoted item still uses the shell.
 The fallback probe checks the original identity before the separate native
-handoff. If that identity is unavailable it inspects the selected typed
+handoff. Identities at or over the existing 16 KiB encoded argument limit
+stay in the probe process. An ordinary 17,000-character custom option
+still permits the CLI route, while an empty device item on the same zone
+blocks it. If the identity is unavailable the probe inspects selected typed
 bindings before permitting shell capture to proceed to the stock writer.
 An unsuccessful probe is terminal. The existing capture-error path still
 enters the locked refusal logic for error precedence.

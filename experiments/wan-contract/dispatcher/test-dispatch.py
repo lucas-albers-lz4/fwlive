@@ -177,6 +177,12 @@ def scenario(tree, case, action):
         text += " list device 'eth0 eth1'\n"
         if case == "mixed":
             text = text.replace("list network 'lan'", "list network ''")
+    if case in ("large", "large-empty"):
+        text = text.replace(
+            " option name 'wan'", " option name 'wan'\n option custom '" + "x" * 17000 + "'"
+        )
+        if case == "large-empty":
+            text = text.replace(" list network 'lan'", " list network 'lan'\n list device ''")
     config.write_text(text)
 
 
@@ -191,8 +197,8 @@ def snapshot(tree):
 
 UC = "/usr/bin/ucode"
 RELOAD = ["/bin/sh", "/etc/init.d/firewall"]
-COMPAT = ("quoted", "anon-quoted", "other", "mixed", "quoted-empty")
-REFUSED = ("empty", "mixed", "quoted-empty")
+COMPAT = ("quoted", "anon-quoted", "other", "mixed", "quoted-empty", "large", "large-empty")
+REFUSED = ("empty", "mixed", "quoted-empty", "large-empty")
 SCHEMA = {
     "rules": {},
     "poll": {"addresses": []},
