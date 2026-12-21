@@ -70,6 +70,12 @@ python3 -B "$d/test-owner-guest.py" "$arch" "$image" "$base" "$feed" "$scratch/r
     --key-sha256 "$public_key_digest" --app-sha256 "$app_digest" --lib-sha256 "$lib_digest"
 ```
 
+For a second run use a new results directory and add `--both-timeout`.
+This keeps the lock until both clients have lost their replies. It
+restarts rpcd, checks system and logging status calls, repeats each
+request while the two owners are still blocked, and compares the saved
+state before permitting either reload to finish.
+
 The runner reuses the existing offline guest setup, verifies source image,
 base packages and candidate pins, and checks the signed index in the guest.
 It installs the packages, checks ownership and modes, holds the real fw4
@@ -102,6 +108,36 @@ descriptor samples including the initial reading were 11, with a service
 restart after round four. This short check cannot exclude long-term leaks.
 Chromium exercised normal and lost replies in both directions at widths
 of 1,366 and 390 pixels.
+
+## Additional qualification
+
+Both architectures handled a restart after two timeouts in either order.
+Duplicate actions left the committed configuration, generation, marker
+and intent unchanged. After release the owners drained, the intent was
+gone and nft matched the second action. This is evidence for recovery
+when the underlying service resumes. It does not prove recovery from a
+permanent hang.
+
+The final 20-scenario matrix included delayed reload success and failure,
+worker loss after rendering, explicit recovery and reboot, conflicting
+markers, staged edits, long selectors, hook lifetime, and upgrade and
+removal. All 20 x86-64 scenarios passed. ARM64 passed 19 as written.
+The final assertion of the rule-count run required oom_kill in
+/proc/vmstat. The ARM64 guest lacks this counter. Every toggle, live rule
+count and cleanup check passed. A diagnostic rerun confirmed the absent
+counter and found no out-of-memory event in the kernel log. The missing
+measurement remains unavailable. On the 900-rule case, Enable and Disable
+took 1.14 seconds each on x86-64 KVM and 20.71 and 20.86 seconds on
+emulated ARM64. Do not extrapolate these single samples to real routers.
+
+A separate local SDK build changed only the app package revision from
+0.1.69-r1 to 0.1.69-r2 to force a real upgrade from simplified C1.
+Extracted application files were identical to the tested candidate.
+On both targets the upgrade preserved idle and enabled settings, pending
+operator edits, and other mask bits. Reinstall, reboot, removal without
+the transaction worker and explicit Disable with empty binding elements
+also passed. These were offline packages with local indexes. No release
+version was changed.
 
 ## Promotion criteria
 

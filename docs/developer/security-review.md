@@ -3,7 +3,8 @@
 **2026-12-21 private WAN admission (#1716, #1721).** Scoped review of
 worker lifetime, reply size and validation, package modes, installed
 contention and separate recovery. The experiment admits one owner per
-action. A killed owner can leave its reload running. No scheduled retry,
+action. Both targets refused duplicates after two client timeouts and
+an rpcd restart. A killed owner can leave its reload running. No scheduled retry,
 ACL change or feed change. See [production readiness](../../experiments/wan-contract/owner-readiness.md).
 
 **2026-12-21 private reload owner (#1716).** Reviewed literal command

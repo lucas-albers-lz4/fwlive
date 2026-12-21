@@ -16,7 +16,7 @@ runner = runpy.run_path(str(ROOT / "scripts/qemu-installed-native-smoke.py"))
 digest = runner["digest"]
 
 
-def guest():
+def guest(both_timeout):
     # Share the board, read-only mount, package plan and nft assertions
     # with the archived upgrade lab, without touching its inputs or tests.
     source = (HERE.parent / "c1-apk-guest.sh").read_text()
@@ -30,7 +30,7 @@ def guest():
         if setup.count(old) != 1:
             raise ValueError(f"unexpected guest setup for {old}")
         setup = setup.replace(old, new)
-    return setup + "\n. ./owner-cases.sh\n"
+    return setup + f"\nboth_timeout={int(both_timeout)}\n. ./owner-cases.sh\n"
 
 
 def stage(args, work):
@@ -63,7 +63,7 @@ def stage(args, work):
         raise ValueError("unexpected private application")
     if digest(index / f"luci-lib-fwlive-1-r9-{args.arch}.apk") != args.lib_sha256:
         raise ValueError("unexpected private runtime")
-    (fixture / "guest.sh").write_text(guest())
+    (fixture / "guest.sh").write_text(guest(args.both_timeout))
     shutil.copyfile(HERE / "owner-cases.sh", fixture / "owner-cases.sh")
     manifest = "".join(
         f"{digest(path)}  {path.relative_to(fixture)}\n"
@@ -85,6 +85,11 @@ def main():
     parser.add_argument("--key-sha256", required=True)
     parser.add_argument("--app-sha256", required=True)
     parser.add_argument("--lib-sha256", required=True)
+    parser.add_argument(
+        "--both-timeout",
+        action="store_true",
+        help="also let the second call time out and restart rpcd before releasing fw4",
+    )
     parser.add_argument("--kvm", action="store_true")
     args = parser.parse_args()
     if args.kvm and args.arch != "x86_64":

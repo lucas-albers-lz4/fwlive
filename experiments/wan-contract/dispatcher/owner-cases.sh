@@ -67,7 +67,7 @@ for first in enable disable; do
 	original=$(cat "$generation")
 	check_busy "$first"
 	flock -n /etc/fwlive/logging.lock true
-	ubus -t 45 call fwlive "${second}_wan_logging" >"$work/next" &
+	ubus -t 45 call fwlive "${second}_wan_logging" >"$work/next" 2>&1 &
 	next=$!
 	if [ "$second" = enable ]; then target=3; else target=2; fi
 	# The generation advances before the intent and committed mask.
@@ -86,11 +86,28 @@ for first in enable disable; do
 	ubus -t 10 call system board >/dev/null
 	ubus -t 10 call fwlive logging_status >"$work/status"
 	kill -0 "$next"
+	if [ "$both_timeout" = 1 ]; then
+		rc=0
+		wait "$next" || rc=$?
+		[ "$rc" -ne 0 ]
+		grep 'No response' "$work/next"
+		sha256sum /etc/config/firewall "$marker" "$intent" "$generation" >"$work/both"
+		registration 1
+		ubus -t 10 call system board >/dev/null
+		ubus -t 10 call fwlive logging_status >"$work/status"
+		check_busy "$first"
+		check_busy "$second"
+		sha256sum -c "$work/both"
+		kill -0 "$holder"
+		echo "PASS both timed out, status available after restart $first $second"
+	fi
 	touch "$work/release"
 	wait "$holder"
-	wait "$next"
-	ucode -S -e 'import {stdin} from "fs"; const r=json(stdin);
-		assert(r.ok===true && r.changed===true);' <"$work/next"
+	if [ "$both_timeout" = 0 ]; then
+		wait "$next"
+		ucode -S -e 'import {stdin} from "fs"; const r=json(stdin);
+			assert(r.ok===true && r.changed===true);' <"$work/next"
+	fi
 	for _ in $(seq 1 15); do
 		if flock -n /var/run/fwlive-wan-enable true && flock -n /var/run/fwlive-wan-disable true; then break; fi
 		sleep 1
