@@ -1,5 +1,12 @@
 # Security review state
 
+**2026-12-20 WAN overlap (#1716).** Independent host dispatchers
+exercised both actions in both orders against shared private state.
+A late failed reload preserved the newer operation’s configuration,
+generation and marker decision. Guest measurements use a reload recorder.
+No production RPC, ACL, package or release changes. See the
+[concurrency evidence](../../experiments/wan-contract/native-only.md#concurrent-requests-and-late-failure-1716).
+
 **2026-12-20 private zone scan (#1716).** Host checks compare
 full and filtered writers with rules interleaved between named and
 anonymous zones. Disposable guest runs checked masks, reload counts and
@@ -10,7 +17,7 @@ package, ACL or release change. See the [scan limits and results](../../experime
 **2026-12-20 WAN boundary follow-up (#1716).** Host fixtures with
 native UCI and recorded reloads compare text-equivalent v2 bindings,
 runtime override loss, selection and expansion across the input cap.
-Staged bytes survive both tested refusal paths. The legacy marker lacks
+Staged bytes survive both tested refusal paths. The v2 marker lacks
 type and file provenance. The extra status and Disable allowance is confined
 to a temporary tree. No shipped, ACL or export changes. See the
 [boundary evidence](../../experiments/wan-contract/native-only.md#binding-and-input-boundaries-1716).

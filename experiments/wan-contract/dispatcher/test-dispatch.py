@@ -90,8 +90,8 @@ echo reload >>/tmp/reloads
     service.chmod(0o700)
 
 
-def run(root, tree, *args, request=b"{}", restore=False):
-    trace = tree / "exec.trace"
+def run(root, tree, *args, request=b"{}", restore=False, trace_name="exec.trace"):
+    trace = tree / trace_name
     # POSIX option ordering keeps --check in ARGV on glibc, as on musl.
     cmd = [
         "strace",

@@ -171,3 +171,59 @@ Prefer the filtered scan for further experiments. The 512 KiB allowance
 remains provisional. Neither input length nor the preflight check guarantees
 a memory bound on a subsequent locked read. Keep override refusal, v2
 writes and the independent recovery helper.
+
+## Concurrent requests and late failure (#1716)
+
+Run `python3 -B experiments/wan-contract/dispatcher/test-overlap.py`
+with the Linux prerequisites above. Two independent dispatchers share the
+same private configuration, lock and volatile state. Each invocation gets a
+separate exec trace. The first reload waits at a gate. Read status and
+complete a second toggle before letting the first reload fail.
+
+The full and filtered native-only trees each passed all four ordered pairs
+of Enable and Disable. The newer operation advanced the generation, settled
+the reload intent and left the expected mask and v2 marker. Repeating the
+same action during the outstanding reload issued a second reload with no
+second mask change. The older call reported firewall_reload_failed with
+changed=null. All sampled file contents after the newer operation stayed
+identical across the late failure except the gate and recorder signals.
+This checks final state, not the absence of transient file operations.
+
+### Supplemental concurrent guest observations
+
+Three fresh networkless x86-64 guests used the same 128 MiB, one-vCPU
+OpenWrt setup and filtered split-limit overlay as the zone scan. Each
+fixture started two Disable calls and one status read without waiting
+between launches. The small fixture used `padded(tree, 180)`. Small and
+expanded fixtures were enabled before the batch. The dense fixture already
+had mask 3. Each row covers three batches.
+
+| Input | Batch elapsed seconds | Highest sampled sum of process RSS (KiB) | Lowest sampled guest MemAvailable (KiB) |
+| --- | ---: | ---: | ---: |
+| Small | 1.02–1.04 | 2,932–4,136 | 30,576–31,136 |
+| Expanded, 3,800 rules | 1.27–1.30 | 9,952–11,476 | 24,484–25,444 |
+| Dense, 7,000 rules | 1.50–1.58 | 16,036–18,228 | 15,708–16,884 |
+
+Each batch returned one changed and one unchanged success, recorded one
+reload, ended at mask 2 and left neither marker nor intent. All nine status
+reads observed the earlier enabled state. A concurrent read cannot confirm
+the outcome of a write still in progress. In a separate gated test on each
+guest, a delayed failed Enable reload after a successful Disable preserved
+the newer firewall and generation hashes. The older reply reported null
+and the marker and intent stayed absent. The initial trial used fractional
+sleep unsupported by guest BusyBox. It was excluded and the three complete
+runs used whole-second gate waits.
+
+Elapsed time uses /proc/uptime around launch, sampling and waits. The lock
+retry interval is one second. No per-call wait attribution was measured.
+The sampler read /proc/meminfo and the three dispatchers’ /proc/PID/status
+files in succession. RSS sums can count shared pages twice, omit children
+and miss peaks. One small batch sampled only two PIDs together. Reloads
+were recorded, not applied. The guest also held the private lab packages.
+These measurements do not establish available memory under real firewall
+reloads or a safe production input limit.
+
+Keep the filtered candidate for evaluation. Next measure the effect of a
+real reload on free memory using valid disposable firewall rules before
+choosing any new limit. Track override handling in #1718, diagnostic
+accuracy in #1719 and stale UI controls in #1720 separately.
