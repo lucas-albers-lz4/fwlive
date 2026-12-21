@@ -34,7 +34,22 @@ compat_toggle() {
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
 	fi
-	if reply=$(ucode -S "$entry" "$@" "$selection") && [ -n "$reply" ]; then
+	if reply=$(ucode -S "$entry" "$@" "$selection") &&
+		[ -n "$reply" ] &&
+		printf '%s' "$reply" | ucode -S -e '
+			import { stdin } from "fs";
+			// Accept only a complete, canonical installedReply for this zone.
+			const raw = stdin.read("all");
+			let r;
+			try { r = json(raw); } catch (e) { exit(1); }
+			if (type(r) !== "object" || type(r.ok) !== "bool" ||
+			    type(r.changed) !== "bool" || r.wan_zone !== ARGV[0] ||
+			    length(keys(r)) !== (r.ok ? 3 : 4) ||
+			    (!r.ok && (type(r.error) !== "string" || !length(r.error))) ||
+			    sprintf("%J", r) !== raw)
+				exit(1);
+		' "$zone"
+	then
 		printf '%s' "$reply"
 	else
 		# The worker may have committed before losing its reply.

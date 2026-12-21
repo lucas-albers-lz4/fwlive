@@ -467,14 +467,45 @@ return function(action) {
     module.with_name("original.uc").rename(module)
 
     # Force a real native compatibility handoff, then discard the result
-    # after its commit. Test both an empty successful exit and nonzero exit.
+    # after its commit. Cover empty, failed, truncated and malformed replies.
     entry = module.with_name("installed-entry.uc")
     original = entry.read_text()
     assert original.count("if (reply.body)") == 1
-    for status in (0, 1):
-        entry.write_text(original.replace("if (reply.body)", f"exit({status});\nif (reply.body)"))
+    # Preserve the installed mapper's complete error, even after a change.
+    entry.write_text(
+        original.replace(
+            "if (reply.body)",
+            """printf('%J', {
+    ok: false, changed: true, wan_zone: zone, error: 'rollback_tracking_failed'
+});
+exit(0);
+if (reply.body)""",
+        )
+    )
+    for action in ("enable", "disable"):
+        tree = tmp / "compat-known" / action
+        scenario(tree, "other", action)
+        proc, paths = run(root, tree, "call", action + "_wan_logging")
+        assert proc.returncode == 0 and not proc.stderr, proc.stderr
+        reply = json.loads(proc.stdout)
+        assert reply == dict(
+            ok=False, changed=True, wan_zone="wide", error="rollback_tracking_failed"
+        ), reply
+        committed_once(snapshot(tree), paths, action)
+        replies.append([action, "lost", reply])
+        print("PASS", action, "compat known error")
+
+    for mode, fault in (
+        ("empty", "exit(0);"),
+        ("failed", "exit(1);"),
+        ("partial", """print('{"ok":'); exit(0);"""),
+        ("incomplete", """printf('%J', { ok: true }); exit(0);"""),
+        ("wrong-zone", """printf('%J', { ...reply.body, wan_zone: 'elsewhere' }); exit(0);"""),
+        ("trailing", """printf('%Jx', reply.body); exit(0);"""),
+    ):
+        entry.write_text(original.replace("if (reply.body)", f"{fault}\nif (reply.body)"))
         for action in ("enable", "disable"):
-            tree = tmp / f"compat-lost-{status}" / action
+            tree = tmp / f"compat-lost-{mode}" / action
             scenario(tree, "other", action)
             proc, paths = run(root, tree, "call", action + "_wan_logging")
             assert proc.returncode == 0 and not proc.stderr, proc.stderr
@@ -485,7 +516,7 @@ return function(action) {
             assert paths.count(APP + "wan-compat.sh") == 1 and APP + "wan.sh" not in paths
             committed_once(snapshot(tree), paths, action)
             replies.append([action, "lost", reply])
-            print("PASS", action, "compat lost reply", status)
+            print("PASS", action, "compat lost reply", mode)
     return replies
 
 
