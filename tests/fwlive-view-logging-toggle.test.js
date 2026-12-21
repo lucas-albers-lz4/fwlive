@@ -178,6 +178,11 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, error: 'firewall_override_present' },
+		'A temporary firewall configuration is active. WAN logging cannot be changed safely.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'wan_zone_identity_changed' },
 		'WAN zone verification failed. Review pending firewall changes before retrying.',
 		false
@@ -329,6 +334,10 @@ async function testDisableVariants() {
 	await testDisableReply(
 		{ ok: false, error: 'no_wan_zone' },
 		'No WAN zone found; cannot toggle logging without one.'
+	);
+	await testDisableReply(
+		{ ok: false, error: 'firewall_override_present' },
+		'A temporary firewall configuration is active. WAN logging cannot be changed safely.'
 	);
 	await testDisableReply(
 		{ ok: false, error: 'wan_zone_identity_changed' },

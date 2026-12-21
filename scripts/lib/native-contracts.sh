@@ -32,6 +32,7 @@ native_wan() {
 			"${interpreter[@]}" experiments/wan-contract/native.sh "$mode"
 		done
 		"${interpreter[@]}" tests/fwlive-logging-native-budget.test.sh
+		"${interpreter[@]}" tests/fwlive-logging-native-override.test.sh
 		for mode in empty quoted; do
 			"${interpreter[@]}" tests/fwlive-logging-native-budget.test.sh "$mode"
 		done

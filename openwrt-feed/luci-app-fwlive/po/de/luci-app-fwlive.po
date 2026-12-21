@@ -1307,3 +1307,7 @@ msgstr "Keine Ereignisse entsprechen den Filtern"
 
 msgid "Source IP"
 msgstr "Quell-IP"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:74
+msgid "A temporary firewall configuration is active. WAN logging cannot be changed safely."
+msgstr "Eine temporäre Firewall-Konfiguration ist aktiv. Die WAN-Protokollierung kann nicht sicher geändert werden."

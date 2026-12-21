@@ -69,6 +69,10 @@ function toggleFailureNotice(code, fallback) {
 			return _('Cannot enable logging until kernel log modules are installed.');
 		case 'firewall_changes_pending':
 			return _('Another change is staged for the firewall; apply or revert it first.');
+		case 'firewall_override_present':
+			return _(
+				'A temporary firewall configuration is active. WAN logging cannot be changed safely.'
+			);
 		case 'wan_zone_limit_exceeded':
 			return wanScanLimitNotice();
 		case 'no_wan_zone':
