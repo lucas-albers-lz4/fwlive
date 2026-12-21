@@ -401,3 +401,40 @@ untouched. A capable reader could restore it later. This directly invokes
 the helper in isolation. Package hooks, removal and installed dispatch are
 outside this test. Keep v2 writes and independent recovery until a missing
 worker or downgrade can be handled without stranding an active v3 baseline.
+
+## Independent v3 recovery experiment
+
+The final cases in `test-typed-marker.sh` move the prepared WAN worker
+directory aside for each restore. The test sources a private copy of the
+existing shell helper with its resolver renamed, then loads a
+[restore adapter](recovery-check.sh). The adapter asks a
+[read-only validator](recovery-check.uc) to reconstruct the expected v3
+prefix from the resolved UCI section. Its only local module is a separate
+copy of the typed prefix encoder. This requires a working ucode interpreter
+and its fs and uci modules. A missing validator prevents restoration.
+
+The shell still selects the WAN, acquires the lock, stages and commits
+the log option, reloads outside the lock and decides when to retire the
+marker. The validator checks the binding and exact mask spelling on each
+resolution. The shell compares its output with the first accepted response.
+The only value used as a target is the validated off mask. The remaining
+bytes are compared as quoted text. Reload intent, native staging and legacy
+evidence block this path. The test explicitly selects this adapter before
+any transaction. It never retries a possible native write in shell.
+
+Both fields were exercised with split, quoted, empty-element and missing
+bindings. An anonymous zone with an unset mask also recovered. Changed
+types, a list-valued log mask, pending edits and malformed evidence blocked
+recovery. The validator checks the raw observer delta at marker reads to
+catch data the CLI cannot parse. The shell's own staged log change is
+allowed during resolution and checked by the existing commit guard. A failed
+reload left the committed mask and marker for an explicit reload-only
+retry. A binding edit, a v2 replacement and a simultaneous matching v3
+marker and binding replacement during reload each prevented retirement.
+
+One named split-device restore under host dash launched the validator
+13 times in an execve trace. The CLI and ucode calls add work and do not
+make independent UCI edits atomic. No timing claim follows from this count.
+The test uses private UCI and a simulated reload. It bypasses installed
+dispatch and package removal. Older packages lack this validator. Keep
+v2 writes until lifecycle, dependency loss and downgrade are addressed.

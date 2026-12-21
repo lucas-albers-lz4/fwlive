@@ -53,12 +53,12 @@ import { pinFormat, intentRecord } from './dual-reader.uc';
 : >"$fixture/lock"
 file=$fixture/config/firewall
 fixture_marker=$fixture/baseline
-native() {
+native() (
 	for path in /tmp/.uci/firewall /var/run/uci/firewall; do
 		[ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
 	done
 	"$FWLIVE_TEST_UCI_NATIVE" -c "$fixture/config" -C "$fixture/overrides" -t "$fixture/delta" "$@"
-}
+)
 worker() {
 	set -- -S -- "$1/test-typed-marker.uc" "$fixture" "$2" "${3:-}"
 	if [ -n "${UCODE_MODULE_DIR:-}" ]; then set -- -L "$UCODE_MODULE_DIR" "$@"; fi
@@ -375,3 +375,190 @@ printf '%s' "$answer" | jq -e '.reloads == 1 and .result.changed == false and .r
 [ ! -e "$fixture_marker" ]
 [ ! -e "$fixture/reload-intent" ]
 echo 'PASS untagged intent with v3 marker left for typed-only worker'
+
+# Test an independent read-only validator with the original shell writer.
+mkdir "$fixture/check"
+cp "$here/typed-prefix.uc" "$here/recovery-check.uc" "$fixture/check/"
+sed 's/^wan_log_resolve_baseline_restore_zone()/original_resolve_baseline_restore_zone()/' \
+	"$lib/fwlive-logging.sh" >"$fixture/check/logging.sh"
+# shellcheck disable=SC2034,SC2329
+independent() (
+	FWLIVE_WAN_LOG_BASELINE_FILE=$fixture_marker
+	FWLIVE_WAN_LOG_LOCK_FILE=$fixture/lock
+	FWLIVE_WAN_LOG_GENERATION_FILE=$fixture/generation
+	# shellcheck source=/dev/null
+	. "$fixture/check/logging.sh"
+	# shellcheck source=/dev/null
+	. "$here/recovery-check.sh"
+	uci() ( native "$@" )
+	logger() { :; }
+	reload_firewall() {
+		echo reload >>"$fixture/reloads"
+		case "$event" in
+			ok) native export firewall >/dev/null ;;
+			fail) return 1 ;;
+			pending) printf 'unparsed\n' >"$fixture/delta/firewall" ;;
+			swap) mv "$fixture/replacement" "$fixture_marker" ;;
+			edit|paired)
+				native set "firewall.wide.$field=wan lan" && native commit firewall || return 1
+				if [ "$event" = paired ]; then mv "$fixture/scalar.v3" "$fixture_marker"; fi ;;
+		esac
+	}
+	restore_wan_log_baseline
+)
+recover() {
+	event=$1
+	[ ! -e "$fixture/absent" ]
+	mv "$old" "$fixture/absent"
+	rc=0
+	independent >"$fixture/out" 2>"$fixture/err" || rc=$?
+	mv "$fixture/absent" "$old"
+	if [ "$event" = ok ]; then
+		if [ "$rc" != 0 ]; then cat "$fixture/err" >&2; exit 1; fi
+	else
+		[ "$rc" = 1 ] || exit 1
+	fi
+}
+for field in network device; do
+	for shape in quoted split empty missing; do
+		configure "$shape"
+		success "$new" enable
+		cp "$file" "$fixture/enabled"
+		if [ "$shape" = missing ]; then
+			printf " list %s ''\n" "$field" >>"$file"
+		else
+			text=$(native get "firewall.wide.$field")
+			native set "firewall.wide.$field=$text"
+			native commit firewall
+		fi
+		snapshot
+		recover refuse
+		preserved
+		cp "$fixture/enabled" "$file"
+		recover ok
+		[ "$(cat "$fixture/reloads")" = reload ]
+		rm "$fixture/reloads"
+		[ "$(native get firewall.wide.log)" = 002 ]
+		[ ! -e "$fixture_marker" ]
+		echo "PASS independent $field $shape rejects edit and restores original"
+	done
+done
+
+configure split
+success "$new" enable
+cp "$fixture_marker" "$fixture/original.v3"
+for conflict in reload-intent baseline.legacy writer/firewall; do
+	printf '002\n' >"$fixture/$conflict"
+	snapshot
+	recover refuse
+	[ "$(cat "$fixture/$conflict")" = 002 ]
+	rm "$fixture/$conflict"
+	preserved
+done
+cp "$file" "$fixture/enabled"
+sed -i 's/option log/list log/' "$file"
+[ "$(native get firewall.wide.log)" = 3 ]
+snapshot
+recover refuse
+preserved
+cp "$fixture/enabled" "$file"
+printf 'unparsed\n' >"$fixture/delta/firewall"
+snapshot
+recover refuse
+[ "$(cat "$fixture/delta/firewall")" = unparsed ]
+rm "$fixture/delta/firewall"
+preserved
+echo 'PASS independent recovery preserves list-valued log and unparsed delta'
+native set firewall.wide.input=DROP
+cp "$fixture/delta/firewall" "$fixture/pending"
+snapshot
+recover refuse
+cmp "$fixture/pending" "$fixture/delta/firewall"
+native revert firewall
+preserved
+printf 'extra\n' >>"$fixture_marker"
+snapshot
+recover refuse
+preserved
+cp "$fixture/original.v3" "$fixture_marker"
+mv "$fixture/check/recovery-check.uc" "$fixture/offline"
+snapshot
+recover refuse
+preserved
+mv "$fixture/offline" "$fixture/check/recovery-check.uc"
+echo 'PASS independent recovery refuses conflicts, staging, malformed record and missing validator'
+
+# An unsuccessful reload retains the baseline. Retry must reload without
+# changing the already restored value or advancing generation again.
+recover fail
+[ "$(native get firewall.wide.log)" = 002 ]
+cmp "$fixture/original.v3" "$fixture_marker"
+[ "$(cat "$fixture/reloads")" = reload ]
+snapshot
+recover ok
+cmp "$file" "$fixture/config.saved"
+cmp "$fixture/generation" "$fixture/gen.saved"
+[ ! -e "$fixture_marker" ]
+[ "$(wc -l <"$fixture/reloads")" -eq 2 ]
+rm "$fixture/reloads"
+echo 'PASS independent failed reload retains marker for explicit reload-only retry'
+
+success "$new" enable
+recover pending
+[ "$(cat "$fixture/reloads")" = reload ]
+rm "$fixture/reloads"
+cmp "$fixture/original.v3" "$fixture_marker"
+[ "$(cat "$fixture/delta/firewall")" = unparsed ]
+rm "$fixture/delta/firewall"
+[ "$(native get firewall.wide.log)" = 002 ]
+recover ok
+[ "$(cat "$fixture/reloads")" = reload ]
+rm "$fixture/reloads"
+[ ! -e "$fixture_marker" ]
+echo 'PASS independent staging during reload retains evidence'
+
+# A type-only edit can have exactly the same CLI text. A swapped v2 record
+# can have the same off mask. Neither authorizes retirement after reload.
+# A simultaneous marker and binding replacement matches the new UCI
+# state but must still fail the original transaction's pinned comparison.
+configure split
+native set firewall.wide.device="wan lan"
+native commit firewall
+success "$new" enable
+cp "$fixture_marker" "$fixture/scalar.v3"
+cp "$fixture_marker" "$fixture/scalar.saved"
+success "$dual" restore
+for change in swap edit paired; do
+	configure split
+	success "$new" enable
+	cmp "$fixture/original.v3" "$fixture_marker"
+	cp "$fixture/v2" "$fixture/replacement"
+	recover "$change"
+	[ "$(cat "$fixture/reloads")" = reload ]
+	rm "$fixture/reloads"
+	[ "$(native get firewall.wide.log)" = 002 ]
+	if [ "$change" = swap ]; then
+		cmp "$fixture/v2" "$fixture_marker"
+	else
+		if [ "$change" = paired ]; then
+			cmp "$fixture/scalar.saved" "$fixture_marker"
+		else
+			cmp "$fixture/original.v3" "$fixture_marker"
+		fi
+		native export firewall >"$fixture/export"
+		grep -q "option device 'wan lan'" "$fixture/export"
+	fi
+	# End the synthetic case without authorizing another writer.
+	rm "$fixture_marker"
+	echo "PASS independent $change during reload retained evidence"
+done
+
+configure quoted
+sed -i "/option log/d; s/config zone 'wide'/config zone/" "$file"
+success "$new" enable
+recover ok
+[ "$(cat "$fixture/reloads")" = reload ]
+native export firewall >"$fixture/export"
+if grep -q 'option log' "$fixture/export"; then exit 1; fi
+[ ! -e "$fixture_marker" ]
+echo 'PASS independent anonymous zone and unset log restored'
