@@ -184,12 +184,85 @@ def test_gate(binary, directory):
     assert (directory / 'timeout').exists()
 
 
+def test_mixed_cleanup(binary, directory):
+    # Exercise the driver traps and gate with real FIFO waiters and a private
+    # lock. Skip guest service setup, HTTP and the procfs measurement itself.
+    driver = (HERE / 'reply-memory.sh').read_text()
+    peers = (HERE / 'mixed-peers.sh').read_text().replace('/etc/config/firewall', '"$work/firewall"')
+
+    def section(start, end):
+        pos = driver.index(start)
+        return driver[pos:driver.index(end, pos)]
+
+    script = 'set -eu\n' + peers + section('absent() {', 'for path in')
+    script += section('drain_clients() {', 'password=$(cat')
+    script += section('run_lane() {', 'measure() {') + r'''
+work=$1
+sampler=$2
+fault=$3
+mode=mixed
+mixed_work=$work
+peer=$work
+: >"$work/firewall"
+: >"$peer/silent"
+: >"$work/fetched"
+peer_marker=1
+clients=''
+lanes=2
+system_changed=0 rpcd_changed=0 owns_adaptive=0
+adaptive_state=$work/state adaptive_off=$work/off
+target='' before='' before_signatures=''
+signatures() { :; }
+sha256sum() { if [ "$fault" = restore ]; then echo changed; fi; }
+ubus() { :; }
+stop_sampler() { :; }
+fetch() { echo poll >>"$work/fetched"; }
+ticks() { awk '{printf "%.0f", $1 * 100}' /proc/uptime; }
+ucode() { sleep 0.01; }
+mixed_rules_waiting() { :; }
+mixed_resolver_waiting() { :; }
+mixed_peers_active() {
+	: >"$work/peers-ready"
+	if [ "$fault" != helper ]; then kill -TERM "$$"; fi
+}
+flock() {
+	if [ "$1" = -u ]; then
+		[ "$fault" != unlock ] || return 1
+		# Only the parent knows the PID of the release helper.
+		if [ "$fault" = helper ] && [ -z "$rules_release" ]; then
+			: >"$work/helper-failed"
+			return 1
+		fi
+		: >"$work/unlocked"
+	fi
+	command flock "$@"
+}
+'''
+    # In the helper case both polls start. Enter cleanup after the batch
+    # and require the delayed unlock failure to suppress restoration too.
+    script += section('for lane in $(seq "$lanes"); do', 'elapsed=$((') + 'exit 1\n'
+    for fault in ('cancel', 'unlock', 'restore', 'helper'):
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            run = subprocess.run(['sh', '-c', script, 'mixed', tmp, binary, fault],
+                                 text=True, capture_output=True, timeout=5)
+            work = Path(tmp)
+            assert run.returncode == 1 and (work / 'peers-ready').exists(), run.stderr
+            assert 'Measurement evidence retained' in run.stderr, run.stderr
+            assert ('PASS restored rpcd' in run.stdout) == (fault == 'cancel'), (fault, run.stdout)
+            assert (work / 'unlocked').exists() == (fault != 'unlock')
+            assert not (work / 'silent').exists() and not (work / 'gate').exists()
+            assert (work / 'helper-failed').exists() == (fault == 'helper')
+            assert (work / 'fetched').read_text() == ('poll\npoll\n' if fault == 'helper' else '')
+    print('PASS mixed cancellation keeps both polls idle and distinguishes unlock and helper failures')
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix='fwlive-rss-test-') as tmp:
         cc = ['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror']
         scripted_scans(tmp, cc)
         binary = str(Path(tmp) / 'sampler')
         subprocess.run([*cc, str(HERE / 'reply-memory-sampler.c'), '-o', binary], check=True)
+        test_mixed_cleanup(binary, Path(tmp))
         test_gate(binary, Path(tmp))
         actor = subprocess.Popen(['python3', '-u', '-c', ACTOR], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, text=True)
