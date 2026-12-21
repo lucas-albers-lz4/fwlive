@@ -93,10 +93,13 @@ The 25.12 executable RPC entry point replaces itself with the ucode reader
 for status calls and sets a 32 MiB virtual memory ceiling before exec. The
 reader preflights the effective firewall file and saved delta together at
 256 KiB. Refused preflight, failed libuci load, detected input changes or
-a JSON reply over 64 KiB yield the conservative no-WAN reply with independent
-procfs diagnostics. libuci can silently ignore a saved delta that it cannot
-open. The metadata recheck is best effort for root-managed files and uses
-second-resolution timestamps. The memory ceiling still applies if a file
+a JSON reply over 64 KiB now yield the `wan_status_unavailable` blocker
+with independent procfs diagnostics (#1719). In this case `wan_log:false`
+is a placeholder and the logging state is unknown. Only a completed scan can
+report `no_wan_zone`. Earlier APK results below predate this diagnostic.
+libuci can silently ignore a saved delta that it cannot open. The metadata
+recheck is best effort for root-managed files and uses second-resolution
+timestamps. The memory ceiling still applies if a file
 grows between checks. Address-space exhaustion can end the RPC without a
 structured reply. The ceiling does not bound storage or libuci lock waits.
 
