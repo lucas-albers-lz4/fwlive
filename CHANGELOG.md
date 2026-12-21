@@ -9,24 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.70] — 2026-12-21
+
 ### Changed
 
-- The private LuCI package pair uses the native WAN owner by default.
-  The public feed keeps its existing launchers (#1730).
 - LuCI explains when a WAN logging change is still waiting for confirmation.
-  The local native export also offers Retry Disable when a saved
-  change still needs a firewall reload (#1716).
-- On OpenWrt 25.12, Live View now reports when it cannot read WAN logging
-  status and links to the firewall zone settings. Previously, a large
-  firewall configuration could trigger a false missing-zone warning (#1719).
-- The native LuCI package omits the feed-only shell status and self-test
-  helpers. The feed retains both. WAN selection and recovery share checks
-  for network membership and unique zone names (#1707).
+  If a worker reply is lost or rollback cannot be verified, the result stays
+  unconfirmed. LuCI never automatically repeats the write (#1713, #1714, #1715, #1717).
+- The private LuCI package pair selects the native WAN owner by default and
+  offers Retry Disable when a saved change still needs a reload. It retains
+  independent shell recovery. The public feed keeps its existing launchers
+  (#1707, #1709, #1716, #1729, #1730, #1731).
 
 ### Fixed
 
-- Keep the selected view and message layout highlighted when a LuCI theme
-  omits colors or the browser lacks `color-mix()` support (#1654).
+- On OpenWrt 25.12, Live View distinguishes an unreadable WAN logging status
+  from a missing zone and links to the firewall settings (#1719, #1725).
+- WAN logging changes stop when a runtime firewall override is present.
+  Recovery keeps the saved baseline for a later attempt (#1718, #1724).
+- The selected view and message layout stay highlighted when a LuCI theme
+  omits colors or the browser lacks `color-mix()` support (#1654, #1723).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
 
 ## [v0.1.69] — 2026-12-20
 
@@ -1204,5 +1212,6 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.70]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.69...v0.1.70
 [v0.1.69]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.68...v0.1.69
 [v0.1.68]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.67...v0.1.68
