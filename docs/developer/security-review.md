@@ -1579,6 +1579,18 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-21 — private Enable control and serializer matrix (#1727)
+
+- The [updated recovery build](../../experiments/wan-contract/integration-readiness.md#recovery-controls-and-serializer-checks)
+  uses a fixed status blocker and translated text nodes. The worker
+  checks the smaller combined input limit for an inactive selected
+  zone. The final stability check and independent writer checks remain.
+  No configuration contents pass to the message or the browser.
+- The browser follows the existing status and write permissions. No
+  extra RPC, command, ACL grant or release change. The serializer
+  comparison uses disposable networkless overlays, read-only fixtures
+  and a temporary configuration directory on each guest.
+
 ### 2026-12-21 — private recovery allowance (#1727)
 
 - The [recovery experiment](../../experiments/wan-contract/integration-readiness.md#bounded-recovery-trial)

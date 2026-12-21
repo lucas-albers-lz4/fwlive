@@ -156,9 +156,8 @@ SHA-256 `30f8cf88d4f9869b6a376f83eb56d60a742b445a01cbec80971e12cd9358fb24`.
 Status needs the extra room because the toolbar returns before rendering
 Disable on `wan_status_unavailable`. With the old limit, even a capable
 writer would have been unreachable through that toolbar. No new RPC
-fields or privileges are required. When the recovered file remains
-above 256 KiB, status correctly reports logging off, but the toolbar
-can offer an Enable that will refuse. Address this before promotion.
+fields or privileges are required. In the first recovery build the toolbar could still offer Enable after
+recovery left a file above 256 KiB. See the updated trial below.
 
 The host comparison used the same 277,552-byte file and recovery records
 left by the original failed Disable. Status found the active zone and
@@ -197,3 +196,65 @@ MemAvailable sample during the successful retry.
 Neither run establishes a worst case. The padding option consumes
 bytes with limited structural complexity. Configurations with many
 small sections can have different allocation and parsing costs.
+
+## Recovery controls and serializer checks
+
+The updated `--recovery` build retains both byte limits. The status
+worker adds `wan_enable_size_limit` to the existing blockers array if
+it finds an inactive WAN zone and the combined input exceeds 256 KiB.
+The toolbar and empty state then explain the size limit and link to
+firewall settings. An active WAN zone still exposes Disable through
+512 KiB. Beyond that, status remains unavailable. The write forecast
+remains authoritative because normalization can expand a small input.
+
+Both SDKs produced the same 82,521-byte private app.
+SHA-256 `e837a16003f2c5e177902dd1fb50afd67b624dead1876a249002ec0a2da1ac23`.
+Run the host integration test and installed recovery comparison above.
+The host now feeds seven actual worker replies into the view harness,
+including staged changes exactly at and just above the Enable limit.
+
+In Chromium at 1,366 and 390 pixels, the installed x86-64 guest offered
+Disable on an active file above 256 KiB. Clicking it made one write and
+one status refresh. The file stayed above the Enable limit. The notice
+appeared and the toolbar no longer offered a toggle. The earlier
+uci/get denial during page setup was still present.
+
+### Stock serializer matrix
+
+Use an unpacked stock x86-64 image for each pinned release with the
+same QEMU prerequisites as the owner tests. Each run creates a fresh
+networkless overlay. Supply a new result directory for each run.
+
+```sh
+for version in 23.05.5 24.10.8 25.12.5; do
+    /usr/bin/python3 -B experiments/wan-contract/dispatcher/test-serializer.py \
+        "$version" "$images/openwrt-x86-64-$version.img" "$scratch/serializer-$version"
+done
+```
+
+The same forecast module ran against the stock ucode UCI binding on
+all three images. Each guest used a temporary configuration directory
+and compared the forecast with the larger of the actual commit and
+rollback lengths. The five transitions covered setting, adding, deleting
+and restoring a zero-padded mask. Each matched one byte below, at and
+one byte above its target limit, for 45 boundary comparisons in total.
+Fixtures include anonymous and named sections, an empty option, lists,
+apostrophes and UTF-8. This checks the serializer on those releases.
+The full private installation trial targets 25.12.5 only.
+
+### How many rules fit?
+
+The limits count bytes of configuration, including unrelated settings.
+A host libuci export with one named WAN zone (56 bytes) gave these
+examples. Counts are the first rule count **over** the stated limit.
+The rules are repeated examples with fixed-width names where applicable.
+
+| Example rule | Bytes per rule | Over 256 KiB | Over 512 KiB |
+| --- | ---: | ---: | ---: |
+| WAN source and DROP target | 53 | 4,946 | 9,892 |
+| Same with TCP | 73 | 3,591 | 7,182 |
+| Named TCP rule with LAN destination and port 443 | 143 | 1,833 | 3,666 |
+| Same with IPv4, three source networks and logging | 270 | 971 | 1,942 |
+
+These figures describe UCI file sizes. The number of rules emitted by
+fw4 can differ, and large lists can consume the budget in fewer sections.

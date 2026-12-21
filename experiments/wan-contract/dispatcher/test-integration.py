@@ -4,6 +4,7 @@
 
 from pathlib import Path
 import argparse
+import json
 import os
 import runpy
 import shutil
@@ -129,6 +130,38 @@ option padding 'X'
 
 
 
+def size_notice(root, scratch):
+    view = scratch / "size-view"
+    shutil.copytree(root.parent / "htdocs", view / "openwrt-feed/luci-app-fwlive/htdocs")
+    shutil.copytree(HERE.parents[2] / "tests/lib", view / "tests/lib")
+    script = view / "tests/test-size-notice.js"
+    shutil.copyfile(HERE / script.name, script)
+    limit = b["LIMIT"]
+    delta = "firewall.local.log='6'\n"
+    cases = []
+    for label, size, active, staged, expected in (
+        ("exact", limit, False, "", "enable"),
+        ("one-over", limit + 1, False, "", "size"),
+        ("active", 2 * limit, True, "", "disable"),
+        ("recovered", 2 * limit, False, "", "size"),
+        ("unavailable", 2 * limit + 1, False, "", "unavailable"),
+        ("staged-over", limit + 1 - len(delta), False, delta, "size"),
+        ("staged-exact", limit - len(delta), False, delta, "enable"),
+    ):
+        tree = scratch / ("notice-" + label)
+        b["padded"](tree, size, enabled=active)
+        if staged:
+            (tree / "tmp/.uci/firewall").write_text(staged)
+        proc, _ = t["run"](root, tree, "call", "logging_status")
+        assert proc.returncode == 0 and not proc.stderr
+        result = json.loads(proc.stdout)
+        blockers = {"size": ["wan_enable_size_limit"], "unavailable": ["wan_status_unavailable"]}
+        assert result["blockers"] == blockers.get(expected, []), (label, result)
+        assert result["wan_log"] is active
+        cases.append([label, result, expected])
+    subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
+
+
 def recovery_trial(source, scratch):
     pair = scratch / "recovery"
     prepare(source, pair, recovery=True)
@@ -136,6 +169,7 @@ def recovery_trial(source, scratch):
     app = root / t["APP"][1:]
     (app / "fwlive.uc").rename(app / "entry.uc")
     limit = b["LIMIT"]
+    size_notice(root, scratch)
     unavailable = (None, False, ["wan_status_unavailable"])
 
     def refuse(tree, action):
@@ -217,7 +251,8 @@ def recovery_trial(source, scratch):
             refuse(tree, "disable")
         else:
             assert b["call"](root, tree, "disable")[0]["changed"]
-            assert config.stat().st_size == target and b["status"](root, tree) == ("wide", False, [])
+            assert config.stat().st_size == target
+            assert b["status"](root, tree) == ("wide", False, ["wan_enable_size_limit"])
             refuse(tree, "enable")
         print("PASS recovery output", target)
 

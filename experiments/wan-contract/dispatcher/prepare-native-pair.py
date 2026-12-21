@@ -92,6 +92,38 @@ def install_notices(app):
     )
 
 
+SIZE_NOTICE = "Enabling logging requires a firewall configuration of 256 KiB or less."
+
+
+def install_recovery_notice(app):
+    replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
+    worker = app / "root/usr/libexec/fwlive-logging-status-worker.uc"
+    replace(
+        worker,
+        "const result = loggingStatus(loaded ? config : null);",
+        """const result = loggingStatus(loaded ? config : null);
+// A readable recovery file can exceed Enable's combined input budget.
+// Keep the active zone visible so the operator can still reach Disable.
+if (loaded && result.wan_zone != null && !result.wan_log &&
+    firewallInputStamp(null, 256 * 1024) === null)
+	push(result.blockers, 'wan_enable_size_limit');""",
+    )
+    logging = app / "htdocs/luci-static/resources/fwlive/logging.js"
+    replace(
+        logging,
+        "if (blockers.indexOf('no_wan_zone')",
+        """if (blockers.indexOf('wan_enable_size_limit') >= 0) return 'wan_enable_size_limit';
+	if (blockers.indexOf('no_wan_zone')""",
+    )
+    replace(
+        logging,
+        "function wanLookupNotice(blocker) {",
+        """function wanLookupNotice(blocker) {
+	if (blocker === 'wan_enable_size_limit')
+		return _('""" + SIZE_NOTICE + """');""",
+    )
+
+
 def install_forecast(root, *, recovery=False):
     """Only the private comparison tree gets the pre-write prediction."""
     replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
@@ -199,6 +231,8 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                     admission["install"](root)
                     if integration:
                         install_notices(app)
+                    if recovery:
+                        install_recovery_notice(app)
                     if forecast:
                         install_forecast(root, recovery=recovery)
                     # The local export already has upstream-shaped paths.
@@ -207,6 +241,8 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                         [scanner, "applications/luci-app-fwlive"], cwd=pair
                     )
                     notice = WAIT_NOTICE if integration else "The router could not start the WAN logging change."
+                    if recovery and SIZE_NOTICE.encode() not in catalog:
+                        raise ValueError("missing Enable size notice in catalog")
                     if notice.encode() not in catalog:
                         raise ValueError("missing private WAN notice in catalog")
                     (app / "po/templates/luci-app-fwlive.pot").write_bytes(catalog)

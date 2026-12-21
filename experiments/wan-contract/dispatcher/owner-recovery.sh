@@ -25,6 +25,7 @@ sed '1d' "$work/export" >"$config"
 sha256sum "$config" "$marker" "$generation" >"$work/frozen"
 measure logging_status recovery
 [ "$(jsonfilter -i "$work/reply" -e '@.wan_log')" = true ]
+[ "$(jsonfilter -i "$work/reply" -e '@.blockers[0]')" != wan_enable_size_limit ]
 measure enable_wan_logging recovery
 refusal wan_logging_unavailable
 stage
@@ -55,6 +56,7 @@ absent "$intent"
 measure logging_status recovered
 [ "$(jsonfilter -i "$work/reply" -e '@.wan_log')" = false ]
 [ "$(jsonfilter -i "$work/reply" -e '@.wan_zone')" = '@zone[1]' ]
+[ "$(jsonfilter -i "$work/reply" -e '@.blockers[0]')" = wan_enable_size_limit ]
 measure enable_wan_logging recovered
 refusal wan_logging_unavailable
 echo 'PASS 512 KiB recovery, staged limit, compensation and retry'
