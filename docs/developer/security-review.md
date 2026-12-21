@@ -1579,6 +1579,20 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-21 — private integration trial (#1716, #1727)
+
+- Host. The [input comparison](../../experiments/wan-contract/integration-readiness.md)
+  reproduced an unavailable Disable after normalization. A separate
+  namespace-only prediction refused a new over-budget Enable before
+  generation, marker or intent publication. The selector probe now
+  proves the smaller boundary reached identity capture.
+- Lab. The delayed reply notice uses fixed translations and the existing
+  status text node. Its timer sends no RPC. Browser observations apply
+  to the private package. The size prediction is absent from that package.
+  The ACL, installed launcher and signing workflow remain unchanged.
+- Next. Keep the scope on input growth and existing oversized recovery
+  before promotion. No release or new shipped surface in this pass.
+
 ### 2026-12-20 — experimental direct WAN identity size (#1708)
 
 - Source. The [direct preflight](../../experiments/wan-contract/owner-routing.md#larger-identities-in-the-direct-dispatcher)

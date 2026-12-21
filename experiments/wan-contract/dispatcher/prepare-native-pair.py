@@ -16,14 +16,14 @@ HERE = Path(__file__).resolve().parent
 SOURCE = "4d10c09529a51e6971467d1fcbb2e3dafeafda27"
 
 
-def install_study(app, *, integrated=False):
+def install_study(app, *, integrated=False, reserve=True):
     """Apply the reviewed fixes to this private copy before specializing recovery."""
     wave = runpy.run_path(str(HERE / "test-wave3.py"))
     recovery = runpy.run_path(str(HERE / "test-recovery.py"))
     root = app / "root"
     if not integrated:
         wave["overlay"](root)
-    wave["install"](root, recovery["specialize"])
+    wave["install"](root, recovery["specialize"], reserve=reserve)
     if not integrated:
         for path in (
             "htdocs/luci-static/resources/fwlive/logging.js",
@@ -42,7 +42,59 @@ def install_study(app, *, integrated=False):
     )
 
 
-def prepare(source, destination, study=False, owner=False, stop=False, bounded=False):
+WAIT_NOTICE = "Still waiting for the router to confirm the WAN logging change."
+
+
+def install_notices(app):
+    # Private browser trial. Stop the timer as soon as the write settles,
+    # including when only the subsequent status read is slow.
+    replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
+    view = app / "htdocs/luci-static/resources/view/status/fwlive.js"
+    replace(
+        view,
+        "const res = await opts.call();",
+        """const timer = setTimeout(() => {
+				if (this.viewDisposed) return;
+				this.loggingWaiting = _('""" + WAIT_NOTICE + """');
+				this.updateLoggingToolbarUi();
+			}, 8000);
+			let res;
+			try {
+				res = await opts.call();
+			} finally {
+				clearTimeout(timer);
+				if (this.loggingWaiting) {
+					this.loggingWaiting = '';
+					if (!this.viewDisposed) this.updateLoggingToolbarUi();
+				}
+			}""",
+    )
+    replace(
+        view,
+        "loggingBusy: this.loggingBusy,",
+        "loggingBusy: this.loggingBusy,\n\t\t\tloggingWaiting: this.loggingWaiting,",
+    )
+    replace(
+        view,
+        "this.loggingNotice || '',",
+        "this.loggingWaiting || '',\n\t\t\tthis.loggingNotice || '',",
+    )
+    logging = app / "htdocs/luci-static/resources/fwlive/logging.js"
+    replace(
+        logging,
+        "setLiveText(live, state.loggingNotice || '');",
+        "setLiveText(live, state.loggingWaiting || state.loggingNotice || '');",
+    )
+    replace(
+        logging,
+        "The router could not start the WAN logging change.",
+        "The router could not start this request. An earlier WAN logging change may still be in progress.",
+    )
+
+
+def prepare(source, destination, study=False, owner=False, stop=False, bounded=False, integration=False):
+    if integration:
+        bounded = True
     if bounded:
         stop = True
     if not __debug__:
@@ -72,7 +124,7 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
         root = app / "root"
         native["replace"](app / "Makefile", " fwlive-poll/wan.sh", "")
         if study or owner or stop:
-            install_study(app, integrated=bounded)
+            install_study(app, integrated=bounded, reserve=not integration)
             if owner or stop:
                 worker = runpy.run_path(str(HERE / "test-owner-pipe.py"))
                 worker["install"](root)
@@ -81,12 +133,15 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                 if bounded:
                     admission = runpy.run_path(str(HERE / "test-reload-admission.py"))
                     admission["install"](root)
+                    if integration:
+                        install_notices(app)
                     # The local export already has upstream-shaped paths.
                     # Rescan after the experiment-only UI notice is added.
                     catalog = subprocess.check_output(
                         [scanner, "applications/luci-app-fwlive"], cwd=pair
                     )
-                    if b"The router could not start the WAN logging change." not in catalog:
+                    notice = WAIT_NOTICE if integration else "The router could not start the WAN logging change."
+                    if notice.encode() not in catalog:
                         raise ValueError("missing private WAN notice in catalog")
                     (app / "po/templates/luci-app-fwlive.pot").write_bytes(catalog)
                     # The SDK preserves source permissions for shared paths.
@@ -127,5 +182,10 @@ if __name__ == "__main__":
         action="store_true",
         help="use a reviewed WAN-stack export and one live owner per action",
     )
+    parser.add_argument(
+        "--integration",
+        action="store_true",
+        help="try bounded owners with shipped input limits and delayed reply notices",
+    )
     args = parser.parse_args()
-    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded)
+    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded, args.integration)

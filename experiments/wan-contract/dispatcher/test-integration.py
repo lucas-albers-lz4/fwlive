@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Compare shipped and split input budgets on private bounded C1 exports."""
+
+from pathlib import Path
+import argparse
+import os
+import runpy
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+prepare = runpy.run_path(str(HERE / "prepare-native-pair.py"))["prepare"]
+b = runpy.run_path(str(HERE / "test-boundaries.py"))
+t = b["t"]
+
+
+def projected_bytes(tree):
+    # Host comparison only. Ask libuci for the normalized file before a
+    # write. Account for any new mask separately in the boundary cases.
+    # Do not let the CLI consult host overrides or pending changes.
+    command = [
+        "bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+        "--ro-bind", "/lib", "/lib", "--ro-bind", t["LIB"], t["LIB"],
+        "--ro-bind", t["UCI"], "/bin/uci", "--ro-bind", tree / "etc", "/etc",
+        "--tmpfs", "/tmp", "--dir", "/tmp/.uci", "--dir", "/var/run/uci",
+    ]
+    if Path("/lib64").exists():
+        command.extend(["--ro-bind", "/lib64", "/lib64"])
+    command.extend(["/bin/uci", "-N", "export", "firewall"])
+    output = subprocess.check_output(command, timeout=10)
+    header = b"package firewall\n"
+    assert output.startswith(header)
+    return len(output) - len(header)
+
+
+def forecast(root, scratch):
+    # Inject the experiment only into the host namespace copy. The probe
+    # records a count, never any configuration values or identifiers.
+    replace = b["experiment"]["replace"]
+    wan = root / t["WAN"][1:]
+    shutil.copyfile(HERE / "projected-size.uc", wan / "projected-size.uc")
+    replace(
+        wan / "lifecycle.uc",
+        "function begin(uci, state, action, hooks, expected) {",
+        """import { projectedSize } from './projected-size.uc';
+function begin(uci, state, action, hooks, expected) {""",
+    )
+    replace(
+        wan / "lifecycle.uc",
+        "const changed = previous !== target;",
+        """const changed = previous !== target;
+	if (changed && action === 'enable') {
+		const count = projectedSize(view, target);
+		require('fs').writefile('/tmp/forecast', '' + count);
+		if (count > 256 * 1024)
+			return { error: 'forecast_limit' };
+	}""",
+    )
+    replace(
+        wan / "native-owner.uc",
+        "const mapped = installedReply(action, result, capture.zone);",
+        """if (result.error === 'forecast_limit')
+			return { kind: 'failure', phase: 'capture' };
+		const mapped = installedReply(action, result, capture.zone);""",
+    )
+    owner_only = [t["UC"], "/bin/sh", t["UC"]]
+    staged = scratch / "forecast-staged"
+    t["initialize"](staged)
+    delta = staged / "tmp/.uci/firewall"
+    delta.write_text("firewall.local.log='6'\n")
+    # The installed transaction normally creates its lock on first use.
+    (staged / "etc/fwlive").mkdir()
+    (staged / "etc/fwlive/logging.lock").touch()
+    original = t["snapshot"](staged)
+    reply, paths = b["call"](root, staged, "enable")
+    assert reply["error"] == "firewall_changes_pending" and reply["changed"] is False
+    assert paths == owner_only and not (staged / "tmp/forecast").exists()
+    assert original == t["snapshot"](staged)
+    print("PASS staged operator edit precedes forecast")
+
+    for mask in ("2", "", "0002"):
+        for offset in (-1, 0, 1):
+            tree = scratch / f"forecast-{mask}-{offset}"
+            t["initialize"](tree)
+            config = tree / b["BASE"]
+            raw = config.read_text()
+            if mask:
+                raw = raw.replace("log '2'", f"log '{mask}'")
+            else:
+                raw = raw.replace(" option log '2'\n", "")
+            raw += "config rule\noption target DROP\n" * 800
+            raw += """config rule 'sample'
+list note "l'été"
+list note "café"
+option padding 'X'
+"""
+            config.write_text(raw)
+            # Actual export, plus the log option if the writer adds it.
+            expected = b["LIMIT"] + offset
+            extra = expected - projected_bytes(tree) - (len("\toption log '1'\n") if not mask else 0)
+            assert extra > 0
+            config.write_text(raw.replace("'X'", "'" + "x" * (extra + 1) + "'"))
+            assert config.stat().st_size < b["LIMIT"]
+            initial = config.read_bytes()
+            if mask == "0002":
+                (tree / "tmp/fail").touch()
+            reply, paths = b["call"](root, tree, "enable")
+            assert (tree / "tmp/forecast").read_text() == str(expected), reply
+            if offset > 0:
+                assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable")
+                assert paths == owner_only and config.read_bytes() == initial
+                assert not (tree / b["MARKER"]).exists()
+                for name in ("wan-log-generation", "wan-log-reload-intent", "wan-writer/firewall"):
+                    assert not (tree / "var/run/fwlive" / name).exists()
+            elif mask == "0002":
+                assert reply["error"] == "firewall_reload_failed", reply
+                assert config.stat().st_size == expected and b"option log '0002'" in config.read_bytes()
+                assert b["status"](root, tree)[0] == "wide"
+            else:
+                assert reply["ok"] and config.stat().st_size == expected
+                assert b["call"](root, tree, "disable")[0]["ok"]
+                assert not (tree / b["MARKER"]).exists()
+            print("PASS forecast", expected, "original log", repr(mask))
+
+
+def trial(source, scratch, integration):
+    mode = "integration" if integration else "bounded"
+    pair = scratch / mode
+    prepare(source, pair, bounded=True, integration=integration)
+    root = pair / "applications/luci-app-fwlive/root"
+    # The host namespace fixture uses the source entry name.
+    app = root / t["APP"][1:]
+    (app / "fwlive.uc").rename(app / "entry.uc")
+    for case in ("exact", "over", "growth"):
+        tree = scratch / (mode + "-" + case)
+        b["padded"](tree, b["LIMIT"] + (case == "over"), 3800 if case == "growth" else 0)
+        config = tree / b["BASE"]
+        marker = tree / b["MARKER"]
+        initial = config.read_bytes()
+        if case != "over":
+            predicted = projected_bytes(tree)
+            assert (predicted > b["LIMIT"]) == (case == "growth")
+            assert config.read_bytes() == initial and not marker.exists()
+        reply, paths = b["call"](root, tree, "enable")
+        refused = dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable")
+        if case == "over":
+            assert reply == refused and "/etc/init.d/firewall" not in paths
+            assert config.read_bytes() == initial and not marker.exists()
+            print("PASS over-limit refusal", mode)
+            continue
+        assert reply == dict(ok=True, changed=True, wan_zone="wide")
+        assert paths.count("/etc/init.d/firewall") == 1
+        saved = config.read_bytes()
+        assert len(saved) == predicted, (len(saved), predicted)
+        baseline = marker.read_bytes()
+        if case == "growth":
+            assert b["LIMIT"] < len(saved) <= 2 * b["LIMIT"]
+        status = b["status"](root, tree)
+        reply, paths = b["call"](root, tree, "disable")
+        if integration and case == "growth":
+            # Negative control. This configuration disqualifies the uniform
+            # limit from promotion even though removal can still recover.
+            assert status == (None, False, ["wan_status_unavailable"])
+            assert reply == refused and "/etc/init.d/firewall" not in paths
+            assert config.read_bytes() == saved and marker.read_bytes() == baseline
+            print("OBSERVED Disable refused after growth", len(initial), len(saved))
+            bare = scratch / "bare"
+            helper = Path("usr/libexec/fwlive-logging.sh")
+            (bare / helper.parent).mkdir(parents=True)
+            shutil.copyfile(root / helper, bare / helper)
+            shutil.rmtree(tree / "var/run/fwlive")
+            proc, paths = t["run"](bare, tree, restore=True)
+            assert proc.returncode == 0 and paths.count("/etc/init.d/firewall") == 1
+        else:
+            assert status == ("wide", True, [])
+            assert reply == dict(ok=True, changed=True, wan_zone="wide")
+            assert paths.count("/etc/init.d/firewall") == 1
+        assert b["masks"](tree, b["BASE"]) == [2, 4] and not marker.exists()
+        print("PASS final mask", mode, case, len(initial), len(saved))
+
+    if integration:
+        forecast(root, scratch)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="private WAN stack export")
+    args = parser.parse_args()
+    if not __debug__:
+        raise RuntimeError("assertions required")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as directory:
+        for integration in (False, True):
+            trial(args.source, Path(directory), integration)

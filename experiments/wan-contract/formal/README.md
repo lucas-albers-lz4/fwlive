@@ -98,8 +98,9 @@ It excludes partial writes, concurrent application outside the lock,
 and changes by detached hooks.
 
 The fresh-read model passed NoRegression in 136 states. Cached input
-failed by applying an older revision after a newer one. A stronger claim
-also failed with fresh input. An operator can commit **after** rendering
+failed by applying an older revision after a newer one.
+
+A stronger claim also failed with fresh input. An operator can commit **after** rendering
 and **before** application. The live revision can then lag the latest
 commit without ever moving backwards. No setting of a deadline changes
 this sequence. The full runner checks three positive configurations and
@@ -109,6 +110,7 @@ nine expected counterexamples.
 
 Follow the [installed test setup](../owner-readiness.md#reproduce-the-installed-test).
 Pass `--reorder` to test-owner-guest.py with a fresh results directory.
+
 The disposable fixture pauses two same-action reloads before service
 locking. For each it verifies the owner command through the ancestor
 chain and interrupts the worker. Both children remain. The test checks
@@ -119,6 +121,7 @@ edit, and submits the opposite operation explicitly.
 
 The second child drains with an unrelated edit staged. Its nft input
 must equal the newest request's input and the staged file must survive.
+
 The oldest child drains after a committed WAN mask edit and a new named DROP rule. The mask
 alone matches the first request, so both the captured input and the live
 input_wan chain must contain the new rule. The live logging rules
@@ -139,6 +142,7 @@ A session can retain the previous sample. The observer measures seconds
 since the first matching observation on a monotonic clock, independent of
 wall time. At 30, 120 and 300 seconds it reports delayed, prolonged and
 possibly stalled evidence. These are experimental display thresholds.
+
 A new action or generation, loss of evidence, or backward clock reading
 resets the interval. Discard history on reconnect or reboot. The guest
 uses separate samples around owner death and synthetic times for boundary

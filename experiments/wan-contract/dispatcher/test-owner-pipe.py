@@ -106,7 +106,8 @@ def selector_before_identity(tmp, owner):
     wave["replace"](
         copy / wan / "direct-preflight.uc",
         "const id = section['.name'];",
-        "const id = exit(77);",
+        """assert(require('fs').writefile('/tmp/identity-probe', 'seen') === 4);
+	const id = exit(77);""",
     )
     for action in wave["ACTIONS"]:
         for size in (16383, 16384):
@@ -116,12 +117,16 @@ def selector_before_identity(tmp, owner):
             wave["replace"](tree / wave["BASE"], "zone 'wide'", f"zone '{section}'")
             before = t["snapshot"](tree)
             reply, paths = wave["call"](copy, tree, action)
+            probe = tree / "tmp/identity-probe"
             if size == 16383:
+                assert probe.read_bytes() == b"seen"
+                probe.unlink()
                 # Probe reached. Nonzero worker exit is deliberately inconclusive.
                 assert reply == dict(
                     ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown"
                 )
             else:
+                assert not probe.exists()
                 assert reply == dict(
                     ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"
                 )

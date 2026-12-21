@@ -59,25 +59,27 @@ def overlay(root):
         )
 
 
-def install(root, transform=None):
+def install(root, transform=None, *, reserve=True):
     """Convert a separate updated C1 copy to the filtered layout."""
     if not __debug__:
         raise RuntimeError("fixture transformations require assertions")
     t["install_candidate"](root)
     native["install"](root)
     scan["narrow"](root)
-    boundary["reserve_disable_capacity"](root)
+    if reserve:
+        boundary["reserve_disable_capacity"](root)
     # The updated mapper now handles unverified compensation directly.
     wan = root / WAN
     (wan / "original-map.uc").replace(wan / "installed-map.uc")
     # The filtered owner has no shell fallback to diagnose this refusal.
     # Leave the independent snapshot and transaction checks in place.
+    before = "const before = snapshot(paths, limit);" if reserve else "const before = snapshot(paths);"
     replace(
         wan / "direct-preflight.uc",
-        "const before = snapshot(paths, limit);",
+        before,
         """if (lstat(paths.overrides + '/firewall'))
 		return { body: { ok: false, changed: false, wan_zone: null, error: 'firewall_override_present' } };
-	const before = snapshot(paths, limit);""",
+	""" + before,
     )
     if transform:
         transform(root)

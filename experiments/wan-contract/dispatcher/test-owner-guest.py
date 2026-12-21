@@ -12,8 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-runner = runpy.run_path(str(ROOT / "scripts/qemu-installed-native-smoke.py"))
-digest = runner["digest"]
+ARCHES = ("x86_64", "aarch64_generic")
 
 
 def guest(both_timeout):
@@ -33,7 +32,8 @@ def guest(both_timeout):
     return setup + f"\nboth_timeout={int(both_timeout)}\n. ./owner-cases.sh\n"
 
 
-def stage(args, work):
+def stage(args, work, runner):
+    digest = runner["digest"]
     image = work / "base.img"
     shutil.copyfile(args.image, image)
     if digest(image) != runner["IMAGES"][args.arch]:
@@ -81,7 +81,7 @@ def stage(args, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arch", choices=runner["IMAGES"])
+    parser.add_argument("arch", choices=ARCHES)
     parser.add_argument("image", type=Path)
     parser.add_argument("base", type=Path, help="archived OpenWrt base index and resolver APK")
     parser.add_argument("feed", type=Path, help="private signed index, public key and APKs")
@@ -101,11 +101,12 @@ def main():
     args = parser.parse_args()
     if args.kvm and args.arch != "x86_64":
         parser.error("--kvm requires x86_64")
+    runner = runpy.run_path(str(ROOT / "scripts/qemu-installed-native-smoke.py"))
     os.umask(0o077)
     args.results.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(prefix="fwlive-owner-") as directory:
         work = Path(directory)
-        stage(args, work)
+        stage(args, work, runner)
         runner["boot"](args.arch, "wan-transitions", work, args.results, tcg=not args.kvm)
 
 
