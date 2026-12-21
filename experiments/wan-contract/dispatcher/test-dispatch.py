@@ -65,8 +65,14 @@ def prepare(root, candidate):
     shutil.copyfile(source / adapter, app / adapter)
     (app / adapter).chmod(0o700)
     if candidate:
-        for module in ("owner-binding.uc", "native-owner.uc", "direct-preflight.uc"):
+        for module in (
+            "owner-binding.uc",
+            "native-owner.uc",
+            "direct-preflight.uc",
+        ):
             shutil.copyfile(HERE.parent / module, wan / module)
+        (wan / "installed-map.uc").rename(wan / "original-map.uc")
+        shutil.copyfile(HERE / "installed-map.uc", wan / "installed-map.uc")
         for module in ("dispatch-toggle.uc", "compat-check.uc"):
             shutil.copyfile(HERE / module, wan / module)
 
@@ -416,6 +422,49 @@ def committed_once(files, paths, action):
     assert paths.count("/etc/init.d/firewall") == 1
 
 
+def failed_reload_races(roots, tmp):
+    # Change staging while the reload runs outside the lock. The committed
+    # mask must not be compensated over an operator's edit, or replayed.
+    for route in ("normal", "other"):
+        for action in ("enable", "disable"):
+            snapshots = []
+            for candidate, root in enumerate(roots):
+                tree = tmp / "reload-race" / route / action / str(candidate)
+                scenario(tree, route, action)
+                delta = b"firewall.local.log='6'\n"
+                service = tree / "etc/init.d/firewall"
+                service.write_text(
+                    service.read_text().replace(
+                        "[ ! -e /tmp/fail ]",
+                        """
+echo "firewall.local.log='6'" >/tmp/.uci/firewall
+exit 1""",
+                    )
+                )
+                proc, paths = run(root, tree, "call", action + "_wan_logging")
+                assert proc.returncode == 0 and not proc.stderr, proc.stderr
+                files = snapshot(tree)
+                committed_once(files, paths, action)
+                assert files["tmp/.uci/firewall"] == delta
+                assert "var/run/fwlive/wan-log-reload-intent" in files
+                reply = json.loads(proc.stdout)
+                assert reply == dict(
+                    ok=False,
+                    changed=None if candidate else False,
+                    wan_zone="wide",
+                    error="firewall_reload_failed",
+                ), reply
+                # A subsequent explicit request must respect the pending edit.
+                proc, paths = run(root, tree, "call", action + "_wan_logging")
+                assert proc.returncode == 0 and not proc.stderr, proc.stderr
+                assert json.loads(proc.stdout)["error"] == "firewall_changes_pending"
+                assert "/etc/init.d/firewall" not in paths
+                assert snapshot(tree) == files
+                snapshots.append(files)
+            assert snapshots[0] == snapshots[1]
+            print("PASS failed reload with staged edit", route, action)
+
+
 def failures(root, tmp):
     # A missing lazy dependency must not affect discovery. Also discard a real
     # committed result inside a private wrapper and verify no writer replay.
@@ -564,6 +613,7 @@ def main(tmp):
             compare(roots, tmp, action, case)
     cycle(roots, tmp)
     identity_budget(roots[1], tmp)
+    failed_reload_races(roots, tmp)
     check_notices(tmp, failures(roots[1], tmp))
 
 

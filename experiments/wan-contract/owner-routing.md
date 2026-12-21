@@ -304,6 +304,24 @@ concurrent binding change, or safety of removing shell recovery. The CLI
 comparison still cannot recover historical types from v2 markers. Keep
 this candidate outside the application, exporter and public feed.
 
+### Failed reload during a staged edit
+
+The dispatcher fixture stages an operator change from the reload callback
+and fails that reload on both actions through direct and native compatibility
+dispatch. The lock is released before the callback. Reacquisition and
+generation, identity, baseline and staging checks still belong to the
+existing transaction. Compensation must refuse to overwrite pending edits.
+Both implementations keep the committed target, one generation, the pending
+delta and the reload intent. An explicit retry refuses without another reload.
+
+The control reports changed=false even though the target remains committed.
+The prototype keeps the firewall_reload_failed warning and uses changed=null
+when rollback is unconfirmed. A confirmed rollback keeps changed=false.
+The [private mapper](dispatcher/installed-map.uc) wraps the installed module
+under the name original-map.uc. Use this extra pair for the current candidate.
+Neither lock lifetime nor the restore result changes. This check covers
+native transactions only. Legacy shell writes keep their existing replies.
+
 ### Lost reply guest and browser checks
 
 On disposable OpenWrt 25.12.5 x86-64 and ARM64 guests, install the private

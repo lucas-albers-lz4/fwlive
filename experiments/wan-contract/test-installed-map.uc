@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
-import { installedReply } from './installed-map.uc';
+import { installedReply } from './dispatcher/installed-map.uc';
 function equal(a, b) { assert(sprintf('%J', a) == sprintf('%J', b)); }
 equal(installedReply('enable', { error: 'legacy_baseline_present' }, 'wan'),
 	{ status: 0, body: { ok: false, changed: false, wan_zone: 'wan', error: 'legacy_baseline_present' } });
@@ -12,6 +12,8 @@ for (let action in ['enable', 'disable']) {
 			{ status: 0, body: { ok: true, changed, wan_zone: '@zone[1]' } });
 	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: true }, '@zone[1]'),
 		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: false }, '@zone[1]'),
+		{ status: 0, body: { ok: false, changed: null, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
 	equal(installedReply(action, { error: 'firewall_commit_raced' }, '@zone[1]'),
 		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_commit_raced' } });
 }

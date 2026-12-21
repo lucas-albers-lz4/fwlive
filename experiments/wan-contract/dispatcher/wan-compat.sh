@@ -43,7 +43,9 @@ compat_toggle() {
 			let r;
 			try { r = json(raw); } catch (e) { exit(1); }
 			if (type(r) !== "object" || type(r.ok) !== "bool" ||
-			    type(r.changed) !== "bool" || r.wan_zone !== ARGV[0] ||
+			    r.wan_zone !== ARGV[0] ||
+			    (type(r.changed) !== "bool" && !(r.ok === false &&
+			     r.error === "firewall_reload_failed" && exists(r, "changed") && r.changed === null)) ||
 			    length(keys(r)) !== (r.ok ? 3 : 4) ||
 			    (!r.ok && (type(r.error) !== "string" || !length(r.error))) ||
 			    sprintf("%J", r) !== raw)
