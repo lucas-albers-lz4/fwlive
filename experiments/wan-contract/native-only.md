@@ -12,6 +12,10 @@ The test prepares two private trees, using C1 as the control. It modifies
 only the temporary copy of the dispatcher experiment. No build or export
 step uses these text substitutions.
 
+The [baseline-only recovery study](recovery-study.md) extends this evidence
+with the WAN bugfix stack, a smaller independent helper and real reloads.
+The figures below describe the earlier layouts.
+
 ## Shell retained
 
 | Private layout | Logging helper | WAN adapters | Total |
