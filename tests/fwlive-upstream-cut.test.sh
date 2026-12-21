@@ -937,6 +937,25 @@ for option in --replace --allow-dirty; do
 	fi
 done
 git -C "$LOCALE_REPO" config status.showUntrackedFiles no
+# An empty status stream is meaningful only when Git succeeded.
+mkdir "$CUT_WORK/git-status-bin"
+cat > "$CUT_WORK/git-status-bin/git" <<'SH'
+#!/bin/sh
+if [ "$1" = status ] && [ "$5" = "$FAIL_STATUS_PATH" ]; then
+	exit 71
+fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$CUT_WORK/git-status-bin/git"
+for src in "$owner_src" "$runtime" "$c1"; do
+	if REAL_GIT="$(command -v git)" FAIL_STATUS_PATH="$src" PATH="$CUT_WORK/git-status-bin:$PATH" \
+		"$cut" --local-native "$native" >"$CUT_WORK/status.log" 2>&1; then
+		die "native export ignored failed Git status for $src"
+	fi
+	grep -Fxq "ERROR: cannot check Git status under $src" "$CUT_WORK/status.log" || die "wrong status failure for $src"
+	[[ ! -e "$native" ]] || die "status failure left output"
+done
+ok "native export refuses a failed Git status for every selected source"
 touch "$LOCALE_REPO/$c1/uncommitted"
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture accepted dirty C1 sources"
@@ -1231,10 +1250,15 @@ for probe in missing symlink tracker; do
 		tracker) printf '\n// issue #56789\n' >>"$LOCALE_REPO/$dispatcher" ;;
 	esac
 	git -C "$LOCALE_REPO" commit -qam "owner $probe probe"
-	if "$cut" --local-native "$CUT_WORK/owner-$probe" >"$CUT_WORK/$probe.log" 2>&1; then
+	if LC_ALL=C "$cut" --local-native "$CUT_WORK/owner-$probe" >"$CUT_WORK/$probe.log" 2>&1; then
 		die "default cut accepted $probe owner dispatcher"
 	fi
-	grep -Fq 'dispatcher.uc' "$CUT_WORK/$probe.log" || die "unexpected $probe failure"
+	case "$probe" in
+		missing) reason='pathspec' ;;
+		symlink) reason='symlink is not supported' ;;
+		tracker) reason='post-rewrite artifact leakage' ;;
+	esac
+	grep -F "$reason" "$CUT_WORK/$probe.log" | grep -F 'dispatcher.uc' >/dev/null || die "unexpected $probe failure"
 	git -C "$LOCALE_REPO" restore --source=HEAD^ --staged --worktree -- "$dispatcher"
 	git -C "$LOCALE_REPO" commit -qam 'restore owner dispatcher'
 done

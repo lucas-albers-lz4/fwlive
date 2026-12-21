@@ -22,8 +22,9 @@ pending state. Host interruption checks cover both sides of the write.
 OpenWrt 25.12.5 guests on x86-64 and arm64 exercised upgrade from the
 public app with its automatic runtime dependency to a higher private
 app revision, including a pending firewall edit and uninstall recovery.
-A same-version reinstall can leave the old app in place. Manually pinned
-runtimes and physical router performance remain unverified.
+A same-version reinstall can leave the old app in place. The #1730 guest
+checks below also cover an explicit 1-r7 pin. No automatic migration
+ships for pinned installs. Physical router performance remains unverified.
 
 **2026-12-21 runtime firewall override (#1718).** Shell capture and locked
 writes refuse a visible /var/run/uci/firewall, including dangling symlinks.
@@ -1597,7 +1598,9 @@ should carry a note saying what would raise it.
 - Source and host. Only the private two-package export changes its
   default. The explicit shell comparison mode is local. Both selectors
   together or outside that mode fail. Dirty, missing and symlinked owner
-  sources stop the cut. There is no fallback to the shell dispatcher.
+  sources stop the cut. Host tests inject an empty, unsuccessful Git
+  status for each of the owner, runtime and C1 trees. Each failure stops
+  the export before it creates output. There is no fallback to the shell dispatcher.
 - The 512 KiB status ceiling is separate from the 256 KiB Enable and
   512 KiB Disable limits on combined input and on projected writes.
   Independent v2 shell removal remains available without the worker.

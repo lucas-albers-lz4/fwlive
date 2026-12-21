@@ -38,6 +38,18 @@ OWNER=native/luci-app-fwlive/root/usr/libexec
 NATIVE_HEAD=HEAD
 RUNTIME=openwrt-feed/fwlive-poll-runtime
 C1=experiments/ucode-rpcd/c1
+require_clean_native_source() {
+	local dirty
+	if ! dirty=$(git status --porcelain --untracked-files=all -- "$1"); then
+		echo "ERROR: cannot check Git status under $1" >&2
+		exit 1
+	fi
+	if [[ -n "$dirty" ]]; then
+		echo "ERROR: uncommitted changes under $1" >&2
+		exit 1
+	fi
+}
+
 OUT=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -72,23 +84,14 @@ fi
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	if [[ "$WAN_CONTROL" == 0 ]]; then
 		WAN_OWNER=1
-		if [[ -n "$(git status --porcelain --untracked-files=all -- "$OWNER")" ]]; then
-			echo "ERROR: uncommitted changes under $OWNER" >&2
-			exit 1
-		fi
+		require_clean_native_source "$OWNER"
 	fi
 	if [[ -z "$OUT" || "$REPLACE_CANONICAL" == 1 || "$ALLOW_DIRTY" == 1 ]]; then
 		echo "ERROR: --local-native requires a new directory and cannot use --replace or --allow-dirty" >&2
 		exit 1
 	fi
-	if [[ -n "$(git status --porcelain --untracked-files=all -- "$RUNTIME")" ]]; then
-		echo "ERROR: uncommitted changes under $RUNTIME" >&2
-		exit 1
-	fi
-	if [[ -n "$(git status --porcelain --untracked-files=all -- "$C1")" ]]; then
-		echo "ERROR: uncommitted changes under $C1" >&2
-		exit 1
-	fi
+	require_clean_native_source "$RUNTIME"
+	require_clean_native_source "$C1"
 	NATIVE_ROOT="$OUT"
 	OUT="$NATIVE_ROOT/applications/luci-app-fwlive"
 	NATIVE_RUNTIME="$NATIVE_ROOT/libs/luci-lib-fwlive"

@@ -89,12 +89,12 @@ and uninstall. By default the runtime is a dependency.
 
 Add --pin-runtime alongside --public-from to request the old runtime at
 1-r7 explicitly. The guest first requires the simulated upgrade to fail
-with a conflict against that APK world entry. It then simulates deleting
-the explicit runtime request with the public app still installed.
-Proceed only if the simulation shows zero package changes. The public app
-keeps the old runtime installed as a dependency. Verify the world change,
-unchanged inventory, active rule and pending edit before simulating the
-three-operation upgrade again. A different plan needs separate review.
+with a conflict against that APK world entry. It simulates removing the
+explicit runtime request, then applies the change only if the plan
+contains zero package operations. The public app keeps the runtime
+installed as a dependency. The guest verifies the world change,
+unchanged inventory, active rule and pending edit. It then simulates
+and applies the three-operation upgrade. A different plan needs separate review.
 This is a disposable lab test, never an automatic package hook.
 
 Replace --public-from and its argument with --budget recovery to test
