@@ -53,7 +53,7 @@ ucode() {
 					enable|disable) [ "${10}" = identity ] || exit 1 ;;
 				esac
 				[ "$scenario" != failed ] || return 1
-				[ "$3" = restore ] || printf '{"ok":true}'
+				[ "$3" = restore ] || printf '{"ok":true}\t'
 			fi ;;
 		*) exit 1 ;;
 	esac
@@ -115,7 +115,7 @@ transaction $action" ;;
 			case "$scenario" in
 				success) [ "$reply" = '{"ok":true}' ] ;;
 				refused) [ -z "$reply" ] ;;
-				*) case "$reply" in *'"error":"rollback_tracking_failed"'*) ;; *) exit 1 ;; esac ;;
+				*) case "$reply" in *'"error":"wan_logging_outcome_unknown"'*) ;; *) exit 1 ;; esac ;;
 			esac
 		done
 	done

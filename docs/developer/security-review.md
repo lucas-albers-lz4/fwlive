@@ -1,5 +1,16 @@
 # Security review state
 
+**2026-12-20 WAN reply completion (#1713).** Scoped shell and RPC review.
+Both native toggle workers append a JSON whitespace terminator after
+serialization. A failed or truncated worker cannot select another writer.
+Only a successful exact preflight fallback delegates. The check-only
+identity and removal paths are unchanged. This handles lost suffixes from
+trusted emitters, without parsing arbitrary output. No new command input,
+grants or HTML sinks. The shell routing traces exercise both actions.
+The preflight tests use real emitters with transaction doubles. View tests
+verify one write, one refresh and the warning for uncertain or older
+tracking errors. A failed refresh can leave the previous control visible.
+
 **2026-12-14 native Poll orchestration delta.** The prepared 25.12 app
 normalizes the requested window inside the existing authorized ucode reader.
 After acquiring an admission slot and verifying the runtime fingerprint, the

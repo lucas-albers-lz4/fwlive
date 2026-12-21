@@ -142,6 +142,7 @@ async function testEnableReply(reply, expectedNotice, shouldPersist) {
 		'enable failure notices must use the fail class'
 	);
 	assert.equal(x.view.loggingBusy, false, 'enable finally must clear busy');
+	assert.equal(x.calls(), 1);
 	assert.equal(x.statusLoads(), 1, 'enable must refresh status once');
 	assert.equal(
 		x.emptyUpdates(),
@@ -187,8 +188,13 @@ async function testEnableVariants() {
 		false
 	);
 	await testEnableReply(
+		{ ok: false, changed: null, error: 'wan_logging_outcome_unknown' },
+		'WAN logging may have changed. Check the current logging status before trying again.',
+		false
+	);
+	await testEnableReply(
 		{ ok: false, error: 'rollback_tracking_failed' },
-		'Could not track the logging change safely; logging was not changed.',
+		'WAN logging may have changed. Check the current logging status before trying again.',
 		false
 	);
 	await testEnableReply(
@@ -298,6 +304,7 @@ async function testDisableReply(reply, expectedNotice) {
 		'disable failure notices must use the fail class'
 	);
 	assert.equal(x.view.loggingBusy, false, 'disable finally must clear busy');
+	assert.equal(x.calls(), 1);
 	assert.equal(x.statusLoads(), 1, 'disable must refresh status once');
 	assert.equal(x.emptyUpdates(), 2, 'disable updates empty state in refresh and finally');
 	assert.equal(
@@ -332,8 +339,12 @@ async function testDisableVariants() {
 		'Could not acquire the logging lock.'
 	);
 	await testDisableReply(
+		{ ok: false, changed: null, error: 'wan_logging_outcome_unknown' },
+		'WAN logging may have changed. Check the current logging status before trying again.'
+	);
+	await testDisableReply(
 		{ ok: false, error: 'rollback_tracking_failed' },
-		'Could not track the logging change safely; logging was not changed.'
+		'WAN logging may have changed. Check the current logging status before trying again.'
 	);
 	await testDisableReply(
 		{ ok: false, error: 'firewall_reload_failed' },

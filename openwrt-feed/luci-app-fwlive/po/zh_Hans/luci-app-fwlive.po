@@ -237,8 +237,8 @@ msgid "Could not snapshot the current logging state."
 msgstr "无法快照当前日志记录状态。"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:73
-msgid "Could not track the logging change safely; logging was not changed."
-msgstr "无法安全跟踪日志记录的更改；日志记录未更改。"
+msgid "WAN logging may have changed. Check the current logging status before trying again."
+msgstr "WAN 日志记录设置可能已更改。请先检查当前日志记录状态，然后再重试。"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:83
 msgid "Could not write the WAN zone log option."

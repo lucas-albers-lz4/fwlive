@@ -79,8 +79,11 @@ function toggleFailureNotice(code, fallback) {
 			);
 		case 'lock_failed':
 			return _('Could not acquire the logging lock.');
+		case 'wan_logging_outcome_unknown':
 		case 'rollback_tracking_failed':
-			return _('Could not track the logging change safely; logging was not changed.');
+			return _(
+				'WAN logging may have changed. Check the current logging status before trying again.'
+			);
 		case 'legacy_baseline_present':
 			return _(
 				'Review the old WAN logging backup at /etc/fwlive/wan-log-baseline and move it to a safe location before enabling logging.'
