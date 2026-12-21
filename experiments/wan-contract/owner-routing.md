@@ -389,6 +389,8 @@ pending staging leave the original bytes intact. This does not reconstruct
 historical UCI types from flat v2 text. Preserve ambiguous evidence for
 manual recovery where detectable. Do not introduce v3 writes.
 
+See the [private package results and shipping decision](package-evaluation.md).
+
 ## Larger identities in the direct dispatcher
 
 The [experiment preflight](direct-preflight.uc) differs from the prepared
