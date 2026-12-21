@@ -1,5 +1,13 @@
 # Security review state
 
+**2026-12-20 WAN boundary follow-up (#1716).** Host fixtures with
+native UCI and recorded reloads compare text-equivalent v2 bindings,
+runtime override loss, selection and expansion across the input cap.
+Staged bytes survive both tested refusal paths. The legacy marker lacks
+type and file provenance. The extra status and Disable allowance is confined
+to a temporary tree. No shipped, ACL or export changes. See the
+[boundary evidence](../../experiments/wan-contract/native-only.md#binding-and-input-boundaries-1716).
+
 **2026-12-20 private native-only WAN experiment (#1716).** Reviewed
 dispatcher refusal, typed binding serialization, one-writer traces and
 independent v2 recovery in temporary user and mount namespaces. No package,
