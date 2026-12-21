@@ -65,6 +65,8 @@ def stage(args, work, runner):
         raise ValueError("unexpected private runtime")
     (fixture / "guest.sh").write_text(guest(args.both_timeout))
     case = "owner-reorder.sh" if args.reorder else "owner-cases.sh"
+    if args.budget:
+        case = "owner-budget.sh"
     shutil.copyfile(HERE / case, fixture / "owner-cases.sh")
     if args.reorder:
         for script in ("observe-intent.uc", "guest-observe.uc", "test-observe-intent.uc"):
@@ -79,6 +81,19 @@ def stage(args, work, runner):
     subprocess.run(["mkfs.ext4", "-q", "-d", "stage", "fixture.ext4", "16M"], cwd=work, check=True)
 
 
+def verify_budget(results, mode):
+    log = (results / "wan-transitions.log").read_bytes().splitlines()
+    expected = [b"PASS independent removal after oversized refusal"]
+    if mode == "forecast":
+        expected.extend([b"PASS failed reload, staged edit and preserved prior evidence",
+                         b"PASS missing option at normalized boundary"])
+    else:
+        expected.append(b"PASS unguarded timing comparison")
+    for line in expected:
+        if line not in log:
+            raise ValueError(f"missing {mode} evidence: {line!r}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arch", choices=ARCHES)
@@ -90,6 +105,8 @@ def main():
     parser.add_argument("--app-sha256", required=True)
     parser.add_argument("--lib-sha256", required=True)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--budget", choices=("forecast", "control"),
+                       help="check normalization limits and independent recovery on a private pair")
     modes.add_argument("--reorder", action="store_true",
                        help="interrupt two owners before service locking and release in reverse order")
     modes.add_argument(
@@ -108,6 +125,8 @@ def main():
         work = Path(directory)
         stage(args, work, runner)
         runner["boot"](args.arch, "wan-transitions", work, args.results, tcg=not args.kvm)
+        if args.budget:
+            verify_budget(args.results, args.budget)
 
 
 if __name__ == "__main__":

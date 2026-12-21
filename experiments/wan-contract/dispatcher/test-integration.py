@@ -38,32 +38,12 @@ def projected_bytes(tree):
 def forecast(root, scratch):
     # Inject the experiment only into the host namespace copy. The probe
     # records a count, never any configuration values or identifiers.
-    replace = b["experiment"]["replace"]
-    wan = root / t["WAN"][1:]
-    shutil.copyfile(HERE / "projected-size.uc", wan / "projected-size.uc")
-    replace(
-        wan / "lifecycle.uc",
-        "function begin(uci, state, action, hooks, expected) {",
-        """import { projectedSize } from './projected-size.uc';
-function begin(uci, state, action, hooks, expected) {""",
-    )
-    replace(
-        wan / "lifecycle.uc",
-        "const changed = previous !== target;",
-        """const changed = previous !== target;
-	if (changed && action === 'enable') {
-		const count = projectedSize(view, target);
-		require('fs').writefile('/tmp/forecast', '' + count);
-		if (count > 256 * 1024)
-			return { error: 'forecast_limit' };
-	}""",
-    )
-    replace(
-        wan / "native-owner.uc",
-        "const mapped = installedReply(action, result, capture.zone);",
-        """if (result.error === 'forecast_limit')
-			return { kind: 'failure', phase: 'capture' };
-		const mapped = installedReply(action, result, capture.zone);""",
+    runpy.run_path(str(HERE / "prepare-native-pair.py"))["install_forecast"](root)
+    b["experiment"]["replace"](
+        root / t["WAN"][1:] / "lifecycle.uc",
+        "const count = projectedSize(view, target);",
+        """const count = projectedSize(view, target);
+		require('fs').writefile('/tmp/forecast', '' + count);""",
     )
     owner_only = [t["UC"], "/bin/sh", t["UC"]]
     staged = scratch / "forecast-staged"
@@ -123,6 +103,30 @@ option padding 'X'
                 assert b["call"](root, tree, "disable")[0]["ok"]
                 assert not (tree / b["MARKER"]).exists()
             print("PASS forecast", expected, "original log", repr(mask))
+    for phase, anchor in (("early", "if (!snapshotMatches(uci, view))"),
+                          ("late", "saveReloadIntent(state, plan);")):
+        copy = shutil.copytree(root, scratch / f"instrumented-{phase}")
+        edit = r"require('fs').writefile('/etc/config/firewall', view.original + '# operator edit\n');"
+        injection = edit + "\n\t\t" + anchor if phase == "early" else anchor + "\n\t" + edit
+        b["experiment"]["replace"](copy / t["WAN"][1:] / "lifecycle.uc", anchor, injection)
+        tree = scratch / f"race-{phase}"
+        t["initialize"](tree)
+        config = tree / b["BASE"]
+        edited = config.read_bytes() + b"# operator edit\n"
+        reply, paths = b["call"](copy, tree, "enable")
+        assert reply["error"] == "firewall_commit_raced" and reply["changed"] is False, reply
+        assert paths == owner_only and config.read_bytes() == edited
+        marker = tree / b["MARKER"]
+        intent = tree / "var/run/fwlive/wan-log-reload-intent"
+        generation = tree / "var/run/fwlive/wan-log-generation"
+        for record in (marker, intent, generation):
+            assert record.exists() == (phase == "late"), record
+        if phase == "late":
+            retry, _ = b["call"](root, tree, "disable")
+            assert retry["ok"] and not marker.exists() and not intent.exists(), retry
+            assert config.read_bytes() == edited
+        print("PASS intervening operator edit", phase)
+
 
 
 def trial(source, scratch, integration):

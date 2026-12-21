@@ -3,7 +3,8 @@
 **Keep this package in the lab.** In this private build, removing the
 fallback while retaining the 256 KiB limit can prevent Disable after Enable.
 The shipped fallback can still disable in the earlier comparison.
-The separate host prediction experiment is excluded from both SDK builds.
+The optional `--forecast` build checks the expected commit and rollback
+sizes before Enable. The original `--integration` build serves as the control.
 
 ## Reproduce
 
@@ -15,6 +16,7 @@ and the LuCI scanner. The assembly script works on an unpacked copy.
 d=experiments/wan-contract/dispatcher
 python3 -B "$d/test-integration.py" "$scratch/native"
 python3 -B "$d/prepare-native-pair.py" --integration "$scratch/native" "$scratch/integration"
+python3 -B "$d/prepare-native-pair.py" --forecast "$scratch/native" "$scratch/forecast"
 node "$d/test-wait-notice.cjs" "$scratch/integration"
 ```
 
@@ -48,12 +50,18 @@ bytes. At the larger size the probe refused before writing new recovery
 state or launching a reload. At the two smaller sizes we verified Disable
 or compensation after a failed reload.
 
-The format calculation depends on libuci. A fresh cursor and a later
-external edit can invalidate a prediction. Existing oversized inputs also
-need a recovery path. Keep the check experimental until #1727 covers
-those cases, preservation of prior evidence and constrained guest costs.
+The host test also inserts a comment into the firewall file immediately
+after prediction and separately after intent publication. Both calls
+return `firewall_commit_raced` and preserve the edit. The early case
+creates no records. The late case keeps the generation, baseline and
+intent. A Disable retry retires the baseline and intent with the edit intact.
 
-## Browser and package checks
+The forecast compares the original bytes after counting and again when
+opening the writer. The existing final comparison remains in place.
+This cannot exclude an external edit after the last comparison. Changes
+in libuci formatting also require rechecking these boundaries.
+
+## Original browser and package checks
 
 The browser shows a neutral status message after eight seconds without
 a toggle reply. This threshold lets the user see feedback before the
@@ -75,3 +83,58 @@ with the new app and index pins and `--reorder`. Both guests passed in both acti
 on x86-64 at 1,366 and 390 pixels. The lab logs an
 existing uci/get access denial during page setup. The same error appeared
 on the earlier bounded package. No permissions were added.
+
+## Installed forecast comparison
+
+Build the two variants separately with the same offline SDKs and record
+the private index key and APK digests as in the guest instructions above.
+Run `test-owner-guest.py` with a fresh result directory for each pair.
+Use `--budget control` with `--integration` and `--budget forecast` with
+`--forecast`. Each mode requires its own evidence in the serial log.
+Repeat `--reorder` separately with the forecast package.
+
+The two forecast app builds matched at 82,296 bytes, up 722 bytes.
+SHA-256 `53c7e29c371c1ae27a96da26ead376ac4a0231d08c1cbbabddc0a1b7c5e4d71c`.
+The count file and operator edit hooks exist only in the host test.
+Reordered interruptions passed on both forecast guests.
+
+The exact fixture uses 1,200 inert sections, a list with UTF-8 and an
+apostrophe, and retained padding sized by the guest serializer. The
+stock and exact fixtures check Enable, status, applied rules and Disable.
+The forecast cases additionally check the following outcomes.
+
+* A failed reload restores `0002` at exactly 262,144 bytes. A staged edit
+  takes precedence over size refusal. After unstaging, a one-byte excess
+  refuses Enable and preserves the firewall, generation, intent and v2
+  baseline byte for byte. Returning to the limit lets Disable retire
+  the records without another mask change.
+* A missing log option needs 16 bytes. With 15 bytes free, Enable refuses
+  without publishing new records. With 16 bytes free, it succeeds and
+  Disable removes the option.
+* A previously enabled file padded beyond the input limit still refuses
+  explicit Disable in both packages. Independent removal restores the
+  original configuration and applied rules on this fixture.
+
+### Cost observations
+
+One paired run per guest, one vCPU each. Times are elapsed milliseconds
+around ubus including service reload for Enable, with 10 ms resolution.
+The table reports the lowest guest-wide MemAvailable sample during
+the exact Enable. The sampler sleeps 50 ms between reads. Only three
+samples landed in each exact x86 call, so transient peaks can be missed.
+
+| Guest | Package | Stock Enable (ms) | Exact Enable (ms) | Exact Disable (ms) | Available (KiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| x86-64 KVM 128 MiB | control | 80 | 110 | 120 | 36,496 |
+| x86-64 KVM 128 MiB | forecast | 60 | 130 | 120 | 36,984 |
+| ARM64 emulated 512 MiB | control | 2,630 | 2,560 | 2,530 | 427,040 |
+| ARM64 emulated 512 MiB | forecast | 2,440 | 2,780 | 2,570 | 426,792 |
+
+Exact Enable took longer with prediction in this run. The stock times
+moved the other way. Concurrent guests, emulation and a single pair
+limit what we can infer about overhead or physical router performance.
+
+Keep prediction as the preferred experiment for new Enable requests.
+It leaves the input cap intact. Before promotion, decide how to handle
+already oversized files on explicit Disable and check serializer parity
+on each supported libuci version. Removal is a separate recovery test.

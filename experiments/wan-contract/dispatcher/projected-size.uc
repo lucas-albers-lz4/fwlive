@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Host experiment only. Compare against libuci file.c, uci_export_package()
+// Private experiment only. Compare against libuci file.c, uci_export_package()
 // without package header or generated section names. Counts one snapshot.
 // No serialized copy, cursor changes, external calls or path arguments.
 function bytes(text) {

@@ -1579,6 +1579,20 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-21 — private forecast package (#1727)
+
+- The [installed trial](../../experiments/wan-contract/integration-readiness.md#installed-forecast-comparison)
+  counts normalized bytes under the existing lock before a changing
+  Enable publishes recovery state. It reserves space for compensation.
+  The host test alone records the count and injects operator edits.
+- A changed snapshot after counting or on opening the writer stops
+  the write. The final precommit comparison remains. External writers
+  can still race after that comparison. Serializer changes need retesting.
+- The guest fixture uses a temporary reload failure in disposable QEMU.
+  It checks staged edits, retained evidence, retry and independent removal.
+  Explicit Disable still refuses already oversized inputs. The 256 KiB
+  limit, shipped launcher, ACLs and release workflow are unchanged.
+
 ### 2026-12-21 — private integration trial (#1716, #1727)
 
 - Host. The [input comparison](../../experiments/wan-contract/integration-readiness.md)

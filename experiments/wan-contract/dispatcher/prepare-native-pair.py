@@ -92,7 +92,64 @@ def install_notices(app):
     )
 
 
-def prepare(source, destination, study=False, owner=False, stop=False, bounded=False, integration=False):
+def install_forecast(root):
+    """Only the private comparison tree gets the pre-write prediction."""
+    replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
+    wan = root / "usr/libexec/fwlive-wan-native"
+    shutil.copyfile(HERE / "projected-size.uc", wan / "projected-size.uc")
+    replace(
+        wan / "lifecycle.uc",
+        "function begin(uci, state, action, hooks, expected) {",
+        """import { snapshotMatches } from './direct.uc';
+import { projectedSize } from './projected-size.uc';
+function begin(uci, state, action, hooks, expected) {""",
+    )
+    replace(
+        wan / "lifecycle.uc",
+        "const changed = previous !== target;",
+        """const changed = previous !== target;
+	if (changed && action === 'enable') {
+		const count = projectedSize(view, target);
+		if (!snapshotMatches(uci, view))
+			return { error: 'firewall_commit_raced' };
+		if (count > 256 * 1024)
+			return { error: 'forecast_limit' };
+	}""",
+    )
+    replace(
+        wan / "native-owner.uc",
+        "const mapped = installedReply(action, result, capture.zone);",
+        """if (result.error === 'forecast_limit')
+			return { kind: 'failure', phase: 'capture' };
+		const mapped = installedReply(action, result, capture.zone);""",
+    )
+    replace(
+        wan / "direct.uc",
+        "export function writeUci(uci, expected, target, identity, hooks) {",
+        """export function snapshotMatches(uci, view) {
+	return configBytes(uci) === view.original;
+};
+
+export function writeUci(uci, expected, target, identity, hooks, forecastInput) {""",
+    )
+    replace(
+        wan / "direct.uc",
+        "if (view.previous !== expected || view.identity !== identity)",
+        """if (forecastInput !== null && view.original !== forecastInput)
+		return { error: 'firewall_commit_raced' };
+	if (view.previous !== expected || view.identity !== identity)""",
+    )
+    replace(
+        wan / "lifecycle.uc",
+        "writeUci(uci, previous, target, identity, hooks);",
+        "writeUci(uci, previous, target, identity, hooks, action === 'enable' ? view.original : null);",
+    )
+
+
+def prepare(source, destination, study=False, owner=False, stop=False, bounded=False,
+            integration=False, forecast=False):
+    if forecast:
+        integration = True
     if integration:
         bounded = True
     if bounded:
@@ -135,6 +192,8 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                     admission["install"](root)
                     if integration:
                         install_notices(app)
+                    if forecast:
+                        install_forecast(root)
                     # The local export already has upstream-shaped paths.
                     # Rescan after the experiment-only UI notice is added.
                     catalog = subprocess.check_output(
@@ -187,5 +246,9 @@ if __name__ == "__main__":
         action="store_true",
         help="try bounded owners with shipped input limits and delayed reply notices",
     )
+    parser.add_argument(
+        "--forecast", action="store_true",
+        help="compare the integration pair with a locked Enable size check",
+    )
     args = parser.parse_args()
-    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded, args.integration)
+    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded, args.integration, args.forecast)
