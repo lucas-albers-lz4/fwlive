@@ -85,11 +85,13 @@ def scenario(tree, case, action):
         replace(config, " option name 'wan'", " option name 'wan'\n list device 'wan lan'")
 
 
-def main(tmp):
+def main(tmp, transform=None):
     roots = [tmp / "control", tmp / "native"]
     for i, root in enumerate(roots):
         t["prepare"](root, i)
     install(roots[1])
+    if transform:
+        transform(roots[1])
     for action in ("enable", "disable"):
         for case in (
             "normal",

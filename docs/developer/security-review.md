@@ -1,5 +1,12 @@
 # Security review state
 
+**2026-12-20 private zone scan (#1716).** Host checks compare
+full and filtered writers with rules interleaved between named and
+anonymous zones. Disposable guest runs checked masks, reload counts and
+marker retirement. Guest setup reloaded the stock firewall before the
+measured toggles used a reload recorder. No distributed
+package, ACL or release change. See the [scan limits and results](../../experiments/wan-contract/native-only.md#zone-only-transaction-scan).
+
 **2026-12-20 WAN boundary follow-up (#1716).** Host fixtures with
 native UCI and recorded reloads compare text-equivalent v2 bindings,
 runtime override loss, selection and expansion across the input cap.

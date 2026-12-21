@@ -125,3 +125,49 @@ for the tested expansion without guaranteeing every possible output fits.
 Do not raise router limits until measuring memory and time on a constrained
 guest with dense configurations. A status failure above the limit still
 looks like a missing zone. Keep independent removal recovery and v2 writes.
+
+## Zone-only transaction scan
+
+Run `python3 -B experiments/wan-contract/dispatcher/test-zone-scan.py`.
+This repeats both host matrices with a temporary writer using the cursor's
+zone filter instead of materializing every firewall section in ucode. It
+still checks the original section indexes, complete selected identity and
+duplicate names. The status selector still examines every section. Two
+additional fixtures compare named and anonymous targets between unrelated
+rules against the unfiltered writer, including snapshots after each action.
+
+### Supplemental guest observations
+
+Three fresh boots per variant on OpenWrt 25.12.5 x86-64 KVM, one vCPU,
+128 MiB, no NIC. A disposable installed package received file overlays
+from the split-limit tree above, with and without the zone scan. Call the
+ucode dispatcher directly with the firewall init script bind-mounted to a
+reload recorder. No real firewall application or HTTP timing is measured.
+
+Recreate the input bytes using `padded` in the boundary harness with
+(size, count, enabled) of (262144, 3800, False) and (524288, 7000, True).
+The first sequence runs Enable, status and Disable. The second runs status
+and Disable. Verify mask 3 after Enable, active status, mask 2 after Disable,
+marker retirement and respectively two and one recorded reloads.
+The overlaid direct.uc SHA-256 values were
+`8e7298eee1f5e64b6adfa70acbccc137a538fdc4c571a0888383fb7b6366d68b`
+and `11acc7fc1ad9f7194e1698edeb67863ca844bc6aef35173e32493e93b2205872`
+respectively for full and filtered scans.
+
+| Operation | Full scan seconds | Filtered seconds | Full scan KiB | Filtered KiB |
+| --- | ---: | ---: | ---: | ---: |
+| 3,800 rules Enable | 0.46–0.47 | 0.32–0.37 | 13,984–14,040 | 9,768–9,864 |
+| 3,800 rules Disable | 0.46–0.47 | 0.31–0.33 | 13,944–14,060 | 9,780–9,892 |
+| 7,000 rules Disable | 0.86–0.88 | 0.58–0.61 | 24,596–24,636 | 16,872–16,988 |
+
+Elapsed time brackets each process using guest /proc/uptime and includes
+sampling overhead. Memory is the highest observed VmHWM from repeated
+/proc/PID/status reads for that process only. Short peaks can be missed.
+Runs were sequential by variant, without controlling host load. These
+synthetic inputs have many rules and just two zones. The savings may be
+much smaller on ordinary routers or configurations dominated by zones.
+
+Prefer the filtered scan for further experiments. The 512 KiB allowance
+remains provisional. Neither input length nor the preflight check guarantees
+a memory bound on a subsequent locked read. Keep override refusal, v2
+writes and the independent recovery helper.

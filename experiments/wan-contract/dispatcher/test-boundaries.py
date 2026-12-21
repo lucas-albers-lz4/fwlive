@@ -228,11 +228,13 @@ def selection(tmp, roots):
         print("PASS selection", case, expected)
 
 
-def main(tmp):
+def main(tmp, transform=None):
     roots = [tmp / "control", tmp / "native", tmp / "room"]
     for i, root in enumerate(roots[:2]):
         t["prepare"](root, i)
     experiment["install"](roots[1])
+    if transform:
+        transform(roots[1])
     helper = Path("usr/libexec/fwlive-logging.sh")
     (tmp / "bare" / helper.parent).mkdir(parents=True)
     shutil.copyfile(roots[1] / helper, tmp / "bare" / helper)
