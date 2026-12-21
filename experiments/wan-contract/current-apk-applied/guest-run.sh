@@ -4,7 +4,7 @@ set -eu
 [ "$(id -u)" = 0 ] && [ "$PWD" = /tmp/fw1505-hook-lab ] || exit 2
 [ "$(cat /tmp/sysinfo/board_name)" = qemu-standard-pc-q35-ich9-2009 ]
 grep -qx "DISTRIB_RELEASE='25.12.5'" /etc/openwrt_release
-ucode -S -e 'import { lstat } from "fs"; const d=lstat(ARGV[0]); assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700); for (let n in ["hook", "installed-fixture.uc", "installed-map.uc", "direct.uc", "lifecycle.uc", "state.uc", "lock.uc", "test-lifecycle.uc", "guest-run.sh", "worker.sh", "applied-reader", "applied-ns"]) { let f=lstat(ARGV[0]+"/"+n); assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0022)); }' "$PWD"
+ucode -S -e 'import { lstat } from "fs"; const d=lstat(ARGV[0]); assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700); for (let n in ["hook", "installed-fixture.uc", "installed-map.uc", "direct.uc", "wan-policy.uc", "lifecycle.uc", "state.uc", "lock.uc", "test-lifecycle.uc", "guest-run.sh", "worker.sh", "applied-reader", "applied-ns"]) { let f=lstat(ARGV[0]+"/"+n); assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0022)); }' "$PWD"
 for digest in "$2" "$3" "$4"; do case "$digest" in *[!0-9a-f]*|'') exit 2;; esac; [ "${#digest}" = 64 ]; done
 printf '%s  %s\n' "$2" luci-app-fwlive-0.1.61-r2.apk "$3" luci-app-fwlive-0.1.61-r1505.apk "$4" luci-app-fwlive-0.1.61-r1506.apk | sha256sum -c -
 package=luci-app-fwlive

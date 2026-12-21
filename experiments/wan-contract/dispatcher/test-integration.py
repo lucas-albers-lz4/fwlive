@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Check the complete local owner export in isolated host namespaces."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+APP = "/usr/libexec/fwlive-poll/"
+WAN = "/usr/libexec/fwlive-wan-native/"
+UCODE = Path(os.environ["UCODE_BIN"]).resolve(strict=True)
+UCI = Path(os.environ["FWLIVE_TEST_UCI_NATIVE"]).resolve(strict=True)
+LIB = Path(os.environ["UCODE_MODULE_DIR"]).resolve(strict=True).parent
+FIREWALL = """config zone 'wide'
+ option name 'wan'
+ list network 'wan'
+ list network 'lan'
+ option log '2'
+config zone 'local'
+ option name 'lan'
+ option log '4'
+"""
+
+
+BASE = "etc/config/firewall"
+MARKER = "etc/fwlive/wan-log-baseline-v2"
+LIMIT = 256 * 1024
+
+
+def call(root, tree, action):
+    proc, paths = run(root, tree, "call", action + "_wan_logging")
+    assert proc.returncode == 0 and not proc.stderr, (action, proc.stderr, proc.stdout)
+    return json.loads(proc.stdout), paths
+
+
+def initialize(tree):
+    for name in (
+        "etc/config",
+        "etc/init.d",
+        "proc/sys/net/netfilter/nf_log",
+        "proc/net",
+        "tmp/.uci",
+        "var/run/uci",
+    ):
+        (tree / name).mkdir(parents=True)
+    (tree / "etc/config/firewall").write_text(FIREWALL)
+    (tree / "proc/sys/net/netfilter/nf_log/2").write_text("nf_log_ipv4\n")
+    (tree / "proc/sys/net/netfilter/nf_log/10").write_text("nf_log_ipv6\n")
+    (tree / "proc/net/if_inet6").write_text("lo\n")
+    service = tree / "etc/init.d/firewall"
+    service.write_text("""#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = reload ] || exit 90
+echo reload >>/tmp/reloads
+[ ! -e /tmp/fail ]
+""")
+    service.chmod(0o700)
+
+
+def run(root, tree, *args, request=b"{}"):
+    trace = tree / "exec.trace"
+    # POSIX option ordering keeps --check in ARGV on glibc, as on musl.
+    cmd = [
+        "strace",
+        "-z",
+        "-f",
+        "-qq",
+        "-s",
+        "256",
+        "-e",
+        "trace=execve",
+        "-o",
+        trace,
+        "bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--uid",
+        "0",
+        "--gid",
+        "0",
+        "--clearenv",
+        "--setenv",
+        "POSIXLY_CORRECT",
+        "1",
+        "--setenv",
+        "PATH",
+        "/usr/bin:/bin:/tools",
+        "--setenv",
+        "LC_ALL",
+        "C",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--chdir",
+        "/",
+    ]
+    for src, dest in [
+        (shutil.which("awk"), "/usr/bin/awk"),
+        ("/usr/bin", "/tools"),
+        ("/bin/sh", "/bin/sh"),
+        ("/lib", "/lib"),
+        (LIB, LIB),
+        (UCODE, "/usr/bin/ucode"),
+        (UCI, "/usr/bin/uci"),
+        (root / "usr/libexec", "/usr/libexec"),
+        (tree / "proc/sys", "/proc/sys"),
+        (tree / "proc/net", "/proc/net"),
+    ]:
+        cmd.extend(["--ro-bind", src, dest])
+    if Path("/lib64").exists():
+        cmd.extend(["--ro-bind", "/lib64", "/lib64"])
+    for folder in ("etc", "tmp", "var"):
+        cmd.extend(["--bind", tree / folder, "/" + folder])
+    cmd.extend(["/usr/bin/ucode", "-S", APP + "fwlive.uc", *args])
+    proc = subprocess.run(cmd, input=request, capture_output=True, timeout=20)
+    launches = [line for line in trace.read_text().splitlines() if line.endswith("= 0")]
+    paths = [re.search(r'execve\("([^"]+)"', line)[1] for line in launches]
+    assert paths[1:2] == [UC], (paths, proc.stderr)
+    return proc, paths[1:]
+
+
+def growth_while_waiting(root, scratch):
+    for action, limit in (("enable", LIMIT), ("disable", 2 * LIMIT)):
+        for mask in ("2", "3"):
+            tree = scratch / f"waiting-{action}-{mask}"
+            initialize(tree)
+            cfg = tree / BASE
+            raw = FIREWALL.replace("log '2'", f"log '{mask}'").encode()
+            cfg.write_bytes(raw)
+            lock = tree / "etc/fwlive/logging.lock"
+            lock.parent.mkdir()
+            with ThreadPoolExecutor(max_workers=1) as pool, lock.open("w") as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX)
+                future = pool.submit(call, root, tree, action)
+                # The private writer directory is created only after capture.
+                deadline = time.monotonic() + 5
+                while not (tree / "var/run/fwlive/wan-writer").exists():
+                    assert time.monotonic() < deadline and not future.done(), (action, mask)
+                    time.sleep(0.005)
+                # A comment disappears during normalization, so an output-only
+                # check would allow this input even on the write path.
+                cfg.write_bytes(raw + b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                assert cfg.stat().st_size == limit + 1
+                before = snapshot(tree)
+                fcntl.flock(stream, fcntl.LOCK_UN)
+                reply, paths = future.result()
+            assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
+            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+            print("PASS input growth after capture", action, mask)
+
+
+def snapshot(tree):
+    return {
+        str(p.relative_to(tree)): p.read_bytes()
+        for name in ("etc", "tmp", "var")
+        for p in (tree / name).rglob("*")
+        if p.is_file()
+    }
+
+
+UC = "/usr/bin/ucode"
+SCHEMA = {
+    "rules": {},
+    "poll": {"addresses": []},
+    "resolve": {"addresses": []},
+    "logging_status": {},
+    "enable_wan_logging": {},
+    "disable_wan_logging": {},
+}
+
+
+def discovery(root, tree):
+    initial = snapshot(tree)
+    for args, status, body in [
+        (["list"], 0, SCHEMA),
+        (["call", "__selftest"], 1, {"error": "Method not found"}),
+        (["call", "enable_wan_logging", "disable"], 1, None),
+        (["call"], 1, None),
+    ]:
+        proc, paths = run(root, tree, *args)
+        assert paths == [UC] and not proc.stderr, (args, paths, proc.stderr)
+        assert proc.returncode == status, args
+        assert (json.loads(proc.stdout) if proc.stdout else None) == body, args
+    assert snapshot(tree) == initial
+
+
+def masks(tree, path):
+    return [int(x) for x in re.findall(r"option\s+log\s+'(\d+)'", (tree / path).read_text())]
+
+
+def status(root, tree):
+    proc, _ = run(root, tree, "call", "logging_status")
+    assert proc.returncode == 0 and not proc.stderr
+    reply = json.loads(proc.stdout)
+    return reply["wan_zone"], reply["wan_log"], reply["blockers"]
+
+
+def padded(tree, size, count=0, enabled=False):
+    initialize(tree)
+    config = tree / BASE
+    text = FIREWALL.replace("log '2'", "log '3'") if enabled else FIREWALL
+    text += "config rule\noption src wan\noption target DROP\noption proto tcp\n" * count
+    config.write_text(text + "#" + "x" * (size - len(text) - 2) + "\n")
+    assert config.stat().st_size == size
+
+
+def projected_bytes(tree):
+    # Host comparison only. Ask libuci for the normalized file before a
+    # write. Account for any new mask separately in the boundary cases.
+    # Do not let the CLI consult host overrides or pending changes.
+    command = [
+        "bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+        "--ro-bind", "/lib", "/lib", "--ro-bind", LIB, LIB,
+        "--ro-bind", UCI, "/bin/uci", "--ro-bind", tree / "etc", "/etc",
+        "--tmpfs", "/tmp", "--dir", "/tmp/.uci", "--dir", "/var/run/uci",
+    ]
+    if Path("/lib64").exists():
+        command.extend(["--ro-bind", "/lib64", "/lib64"])
+    command.extend(["/bin/uci", "-N", "export", "firewall"])
+    output = subprocess.check_output(command, timeout=10)
+    header = b"package firewall\n"
+    assert output.startswith(header)
+    return len(output) - len(header)
+
+
+def replace(path, anchor, replacement):
+    source = path.read_text()
+    assert source.count(anchor) == 1, (path, anchor)
+    path.write_text(source.replace(anchor, replacement))
+
+
+def before_disable_commit(root, scratch, cases):
+    # A published plan can still describe an on-mask. Only a saved off-mask
+    # qualifies for the unconfirmed Disable notice.
+    instrumented = shutil.copytree(root, scratch / "before-commit")
+    anchor = "saveReloadIntent(state, plan);"
+    replace(instrumented / WAN[1:] / "lifecycle.uc", anchor, anchor + " exit(1);")
+    tree = scratch / "on-mask"
+    initialize(tree)
+    assert call(root, tree, "enable")[0]["changed"]
+    saved = (tree / BASE).read_bytes()
+    reply, paths = call(instrumented, tree, "disable")
+    assert reply["error"] == "wan_logging_outcome_unknown" and "/etc/init.d/firewall" not in paths
+    assert (tree / BASE).read_bytes() == saved
+    plan = json.loads((tree / "var/run/fwlive/wan-log-reload-intent").read_bytes())
+    assert (plan["previous"], plan["target"]) == ("3", "2")
+    before = snapshot(tree)
+    proc, _ = run(root, tree, "call", "logging_status")
+    status = json.loads(proc.stdout)
+    assert status["wan_log"] is True and status["blockers"] == []
+    assert before == snapshot(tree)
+    cases.append(("before-disable-commit", status, "disable"))
+    assert call(root, tree, "disable")[0]["changed"]
+
+
+def pending_cases(root, scratch, cases, rollback):
+    instrumented = shutil.copytree(root, scratch / "interrupted-stop")
+    if rollback:
+        anchor = "saveReloadIntent(state, rollback);"
+        fault = anchor + "\n\texit(1);"
+    else:
+        anchor = "const succeeded = reload() === true;"
+        fault = "exit(1);\n\t\t" + anchor
+    replace(instrumented / WAN[1:] / "lifecycle.uc", anchor, fault)
+    tree = scratch / "pending-stop"
+    initialize(tree)
+    assert call(root, tree, "enable")[0]["changed"]
+    config = tree / BASE
+    with config.open("ab") as out:
+        out.write(b"config rule\noption pad " + b"x" * LIMIT + b"\n")
+    if rollback:
+        (tree / "tmp/fail").touch()
+    reply, paths = call(instrumented, tree, "disable")
+    assert reply["error"] == "wan_logging_outcome_unknown", reply
+    assert paths.count("/etc/init.d/firewall") == int(rollback)
+    (tree / "tmp/fail").unlink(missing_ok=True)
+    assert LIMIT < config.stat().st_size < 2 * LIMIT
+    assert masks(tree, BASE) == [2, 4]
+    before = snapshot(tree)
+    proc, _ = run(root, tree, "call", "logging_status")
+    result = json.loads(proc.stdout)
+    assert result["blockers"] == ["wan_disable_unconfirmed", "wan_enable_size_limit"], result
+    assert not result["wan_log"] and before == snapshot(tree)
+    cases.append(("pending-rollback" if rollback else "pending", result, "retry"))
+    intent = tree / "var/run/fwlive/wan-log-reload-intent"
+    generation = tree / "var/run/fwlive/wan-log-generation"
+    plan = json.loads(intent.read_bytes())
+    assert (plan["previous"], plan["target"]) == (("2", "3") if rollback else ("3", "2"))
+    for path, edit in ((generation, b"1234\n"), (intent, b"bad\n"),
+                       (config, config.read_bytes().replace(b"option name 'wan'", b"option name 'wan2'"))):
+        saved = path.read_bytes()
+        assert edit != saved
+        path.write_bytes(edit)
+        assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+        path.write_bytes(saved)
+    saved = config.read_bytes()
+    reply, paths = call(root, tree, "disable")
+    assert reply["ok"] and not reply["changed"] and paths.count("/etc/init.d/firewall") == 1, reply
+    assert not intent.exists() and not (tree / MARKER).exists() and config.read_bytes() == saved
+    assert status(root, tree) == ("wide", False, ["wan_enable_size_limit"])
+    print("PASS interrupted oversized stop, stale evidence and explicit retry")
+
+
+def compensation_growth(root, scratch):
+    instrumented = shutil.copytree(root, scratch / "growth-reload")
+    anchor = "const succeeded = reload() === true;"
+    edit = """const fs = require('fs');
+		const path = '/etc/config/firewall';
+		fs.writefile(path, fs.readfile(path) + fs.readfile('/tmp/append'));
+		"""
+    replace(instrumented / WAN[1:] / "lifecycle.uc", anchor, edit + anchor)
+    for over in (0, 1):
+        tree = scratch / f"rollback-size-{over}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config = tree / BASE
+        saved = config.read_bytes()
+        raw = b"config rule\noption pad "
+        # A compact appended section expands on normalization.
+        config.write_bytes(saved + raw + b"x\n")
+        fill = 2 * LIMIT + over - projected_bytes(tree) + 1
+        extra = raw + b"x" * fill + b"\n"
+        config.write_bytes(saved)
+        (tree / "tmp/append").write_bytes(extra)
+        (tree / "tmp/fail").touch()
+        reply, paths = call(instrumented, tree, "disable")
+        assert reply["error"] == "firewall_reload_failed" and paths.count("/etc/init.d/firewall") == 1
+        assert (tree / MARKER).exists()
+        if over:
+            assert reply["changed"] is None, reply
+            assert config.read_bytes() == saved.replace(b"log '3'", b"log '2'") + extra
+            assert status(root, tree)[2][0] == "wan_disable_unconfirmed"
+            (tree / "tmp/fail").unlink()
+            retry, _ = call(root, tree, "disable")
+            assert retry["ok"] and not retry["changed"] and not (tree / MARKER).exists()
+        else:
+            assert reply["changed"] is False and masks(tree, BASE) == [3, 4], reply
+            assert config.stat().st_size == 2 * LIMIT
+        print("PASS compensation with unrelated growth", 2 * LIMIT + over)
+
+
+def size_notice(root, scratch):
+    view = scratch / "size-view"
+    shutil.copytree(root.parent / "htdocs", view / "openwrt-feed/luci-app-fwlive/htdocs")
+    shutil.copytree(HERE.parents[2] / "tests/lib", view / "tests/lib")
+    script = view / "tests/test-size-notice.js"
+    shutil.copyfile(HERE / script.name, script)
+    limit = LIMIT
+    delta = "firewall.local.log='6'\n"
+    cases = []
+    for label, size, active, staged, expected in (
+        ("exact", limit, False, "", "enable"),
+        ("one-over", limit + 1, False, "", "size"),
+        ("active", 2 * limit, True, "", "disable"),
+        ("recovered", 2 * limit, False, "", "size"),
+        ("unavailable", 2 * limit + 1, False, "", "unavailable"),
+        ("staged-over", limit + 1 - len(delta), False, delta, "size"),
+        ("staged-exact", limit - len(delta), False, delta, "enable"),
+    ):
+        tree = scratch / ("notice-" + label)
+        padded(tree, size, enabled=active)
+        if staged:
+            (tree / "tmp/.uci/firewall").write_text(staged)
+        proc, _ = run(root, tree, "call", "logging_status")
+        assert proc.returncode == 0 and not proc.stderr, (proc.stderr, proc.stdout)
+        result = json.loads(proc.stdout)
+        blockers = {"size": ["wan_enable_size_limit"], "unavailable": ["wan_status_unavailable"]}
+        assert result["blockers"] == blockers.get(expected, []), (label, result)
+        assert result["wan_log"] is active
+        cases.append([label, result, expected])
+    # Simulate an operator staging a change after the initial stat and
+    # cursor load. A changed or oversized second stamp invalidates both
+    # the selected zone and the Enable size decision.
+    for size in (limit, 2 * limit):
+        tree = scratch / f"status-race-{size}"
+        padded(tree, size)
+        copy = shutil.copytree(root, scratch / f"instrumented-status-{size}")
+        worker = copy / "usr/libexec/fwlive-logging-status-worker.uc"
+        anchor = r"let reply = sprintf('%J\n', result);"
+        edit = f"require('fs').writefile('/tmp/.uci/firewall', {json.dumps(delta)});"
+        replace(worker, anchor, anchor + "\n" + edit)
+        assert status(copy, tree) == (None, False, ["wan_status_unavailable"])
+        assert (tree / "tmp/.uci/firewall").read_text() == delta
+        print("PASS status invalidated by staged edit", size)
+    before_disable_commit(root, scratch, cases)
+    for rollback in (False, True):
+        pending_cases(root, scratch / f"stop-{rollback}", cases, rollback)
+    growth_while_waiting(root, scratch)
+    compensation_growth(root, scratch)
+    subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
+
+
+def recovery_trial(scratch, exported):
+    pair = scratch / "owner"
+    # Fault injection is confined to temporary copies.
+    assert (exported / "LOCAL-ONLY").read_text().startswith("Local build fixture only.")
+    assert not any(path.is_symlink() for path in exported.rglob("*"))
+    package = Path("applications/luci-app-fwlive")
+    module_root = package / "root/usr/libexec"
+    owned = HERE.parents[2] / "native" / package.name / "root/usr/libexec"
+    for path in owned.rglob("*"):
+        if path.is_file():
+            target = exported / module_root / path.relative_to(owned)
+            assert target.read_bytes() == path.read_bytes(), target
+    for name in ("preflight-entry.uc", "preflight.uc"):
+        assert not (exported / module_root / "fwlive-wan-native" / name).exists()
+    subprocess.run(["node", HERE / "test-wait-notice.cjs", exported], check=True)
+    shutil.copytree(exported, pair)
+    print("PASS package sources match exported WAN modules")
+    root = pair / "applications/luci-app-fwlive/root"
+    limit = LIMIT
+    discovery_tree = scratch / "discovery"
+    initialize(discovery_tree)
+    discovery(root, discovery_tree)
+    print("PASS six methods and error replies")
+    module = root / "usr/libexec/fwlive-logging-status.uc"
+    subprocess.run(
+        ["node", HERE.parents[2] / "tests/fwlive-logging-status-package-input.test.js",
+         "--owner", UCODE, "-L", os.environ["UCODE_MODULE_DIR"]],
+        env={**os.environ, "FWLIVE_STATUS_PACKAGE_MODULE": str(module)}, check=True,
+    )
+    size_notice(root, scratch)
+    unavailable = (None, False, ["wan_status_unavailable"])
+
+    def refuse(tree, action, package_root=root):
+        before = snapshot(tree)
+        reply, paths = call(package_root, tree, action)
+        assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
+        assert "/etc/init.d/firewall" not in paths and before == snapshot(tree)
+
+    # A stale feed policy must not turn off the owner forecast.
+    mixed = shutil.copytree(root, scratch / "wrong-policy")
+    policy = "wan-policy.uc"
+    shutil.copyfile(HERE.parents[2] / "openwrt-feed/luci-app-fwlive/current/wan" / policy,
+                    mixed / WAN[1:] / policy)
+    tree = scratch / "mixed-policy"
+    initialize(tree)
+    refuse(tree, "enable", mixed)
+    assert call(root, tree, "enable")[0]["changed"]
+    refuse(tree, "disable", mixed)
+    print("PASS mixed policy refuses both actions before any write or reload")
+
+    # The larger allowance must never authorize the original expanding Enable.
+    compact = scratch / "compact-recovery"
+    padded(compact, limit, 3800)
+    (compact / "etc/fwlive").mkdir()
+    (compact / "etc/fwlive/logging.lock").touch()
+    assert projected_bytes(compact) > limit
+    refuse(compact, "enable")
+    print("PASS recovery mode still refuses expanding Enable")
+
+    # The public launcher can grow a compact configuration on commit.
+    # Seed the real marker with Enable, then retain an oversized rule set.
+    grown = scratch / "prior-install"
+    initialize(grown)
+    assert call(root, grown, "enable")[0]["changed"]
+    with (grown / BASE).open("ab") as config:
+        config.write(b"config rule\noption pad " + b"x" * limit + b"\n")
+    assert status(root, grown) == ("wide", True, [])
+    reply, paths = call(root, grown, "disable")
+    assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert masks(grown, BASE) == [2, 4]
+    assert not (grown / MARKER).exists()
+    print("PASS explicit recovery after growth")
+
+    for size in (limit + 1, 2 * limit - 1, 2 * limit, 2 * limit + 1):
+        tree = scratch / f"recover-{size}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config = tree / BASE
+        raw = config.read_bytes()
+        config.write_bytes(raw + b"#" + b"x" * (size - len(raw) - 2) + b"\n")
+        assert config.stat().st_size == size
+        refuse(tree, "enable")
+        if size > 2 * limit:
+            assert status(root, tree) == unavailable
+            refuse(tree, "disable")
+        else:
+            assert status(root, tree) == ("wide", True, [])
+            reply, paths = call(root, tree, "disable")
+            assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+            assert masks(tree, BASE) == [2, 4] and not (tree / MARKER).exists()
+        print("PASS recovery input", size)
+
+    # Insert an operator edit after forecasting. Keep the existing baseline for retry.
+    tree = scratch / "disable-race"
+    initialize(tree)
+    assert call(root, tree, "enable")[0]["changed"]
+    marker = tree / MARKER
+    saved = marker.read_bytes()
+    config = tree / BASE
+    with config.open("ab") as out:
+        out.write(b"#" + b"x" * limit + b"\n")
+    edited = config.read_bytes() + b"# operator edit\n"
+    copy = shutil.copytree(root, scratch / "instrumented-disable")
+    anchor = "if (!snapshotMatches(uci, view))"
+    edit = r"require('fs').writefile('/etc/config/firewall', view.original + '# operator edit\n');"
+    replace(copy / WAN[1:] / "lifecycle.uc", anchor, edit + "\n\t\t" + anchor)
+    reply, paths = call(copy, tree, "disable")
+    assert reply["error"] == "firewall_commit_raced" and reply["changed"] is False
+    assert "/etc/init.d/firewall" not in paths and config.read_bytes() == edited
+    assert marker.read_bytes() == saved and not (tree / "var/run/fwlive/wan-log-reload-intent").exists()
+    assert call(root, tree, "disable")[0]["changed"] and not marker.exists()
+    print("PASS oversized Disable preserves operator edit and baseline before retry")
+
+    for offset in (-1, 0, 1):
+        tree = scratch / f"normalize-{offset}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config = tree / BASE
+        raw = config.read_text() + "config rule\noption target DROP\n" * 800 + "option pad x\n"
+        config.write_text(raw)
+        target = 2 * limit + offset
+        config.write_text(raw[:-1] + "x" * (target - projected_bytes(tree)) + "\n")
+        assert limit < config.stat().st_size < 2 * limit and projected_bytes(tree) == target
+        if offset > 0:
+            refuse(tree, "disable")
+        else:
+            assert call(root, tree, "disable")[0]["changed"]
+            assert config.stat().st_size == target
+            assert status(root, tree) == ("wide", False, ["wan_enable_size_limit"])
+            refuse(tree, "enable")
+        print("PASS recovery output", target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export", type=Path, help="local --wan-owner export")
+    args = parser.parse_args()
+    if not __debug__:
+        raise RuntimeError("assertions required")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as directory:
+        recovery_trial(Path(directory), args.export.resolve(strict=True))

@@ -1144,6 +1144,75 @@ for removed in fwlive-logging-compat.sh fwlive-adaptive-cap.sh fwlive-log-filter
 	fwlive-poll/{fwlive-stock.sh,admission.sh,peer-dispatch.sh}; do
 	[[ ! -e "$exec_dir/$removed" ]] || die "unexpected shell reader $removed"
 done
+# The opt-in owner export uses complete committed files. Neither the feed
+# launcher nor the baseline native fixture depends on these sources.
+owner_src=native/luci-app-fwlive/root/usr/libexec
+owner_pair="$CUT_WORK/owner"
+cp -a "$ROOT/native" "$LOCALE_REPO/"
+git -C "$LOCALE_REPO" add "$owner_src"
+git -C "$LOCALE_REPO" commit -qm 'native owner fixture'
+if "$cut" --wan-owner "$owner_pair" >/dev/null 2>&1; then
+	die "owner accepted outside the private native cut"
+fi
+printf '\n' >>"$LOCALE_REPO/$owner_src/fwlive-poll/dispatcher.uc"
+if "$cut" --local-native --wan-owner "$owner_pair" >/dev/null 2>&1; then
+	die "owner accepted a dirty dispatcher"
+fi
+git -C "$LOCALE_REPO" restore -- "$owner_src"
+"$cut" --local-native --wan-owner "$owner_pair" >"$CUT_WORK/owner.log" 2>&1 || die "$(cat "$CUT_WORK/owner.log")"
+owner_app="$owner_pair/applications/luci-app-fwlive"
+owner_exec="$owner_app/root/usr/libexec"
+cp "$native/luci.mk" "$owner_pair/"
+make -s -C "$owner_app" TOPDIR="$CUT_WORK" VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$owner_app"
+while IFS= read -r -d '' path; do
+	cmp "$path" "$owner_exec/${path#"$ROOT/$owner_src/"}"
+done < <(find "$ROOT/$owner_src" -type f -print0)
+for path in fwlive-poll/wan.sh fwlive-wan-native/{preflight,preflight-entry}.uc; do
+	[[ ! -e "$owner_exec/$path" ]] || die "owner retained $path"
+done
+for path in "$owner_exec/fwlive-wan-native/"* "$owner_exec/fwlive-poll/dispatcher.uc"; do
+	[[ $(stat -c %a "$path") == 600 ]] || die "wrong owner module mode for $path"
+done
+diff -r "$owner_app/root/usr/share/rpcd" "$app/root/usr/share/rpcd"
+cmp "$owner_exec/rpcd/fwlive" "$exec_dir/rpcd/fwlive"
+# Both launchers use the same writer, transaction and status code. A policy
+# module is selected at export and must never leak into the opposite layout.
+for path in fwlive-logging-status.uc fwlive-wan-native/{direct,lifecycle}.uc; do
+	cmp "$owner_exec/$path" "$exec_dir/$path"
+done
+cmp "$owner_exec/fwlive-wan-native/wan-policy.uc" "$ROOT/$owner_src/fwlive-wan-native/wan-policy.uc"
+cmp "$exec_dir/fwlive-wan-native/wan-policy.uc" "$ROOT/$PKG/current/wan/wan-policy.uc"
+# Removal must still work with just its standalone shell library. Compare
+# the two exported copies in tests only. Never parse shell to build a package.
+python3 - "$exec_dir/fwlive-logging.sh" "$owner_exec/fwlive-logging.sh" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+def functions(path):
+    source = Path(path).read_text()
+    bodies = dict(re.findall(r'^([a-zA-Z_]\w*)\(\) (\{.*?^\})$', source, re.M | re.S))
+    if len(bodies) != source.count('\n}\n'):
+        sys.exit(f'Unexpected shell function layout in {path}')
+    return bodies
+
+feed, owner = map(functions, sys.argv[1:])
+# The removal-only version omits discovery diagnostics, captures no new
+# baseline and commits only a previously recorded restore.
+specialized = {
+    'find_wan_zone_section_state', 'wan_log_zone_identity_capture',
+    'wan_log_resolve_baseline_restore_zone', 'restore_wan_log_baseline',
+    'commit_wan_log_baseline',
+}
+shared = owner.keys() - specialized
+if len(shared) != 39 or not specialized <= owner.keys():
+    sys.exit('Review the removal helper inventory')
+for name in sorted(shared):
+    if feed.get(name) != owner[name]:
+        sys.exit(f'WAN recovery function differs between packages: {name}')
+PY
+ok "shared WAN modules and standalone removal routines agree"
+ok "native owner selects committed modules and preserves ACL, entry and permissions"
 printf '\n// issue #56789\n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
 git -C "$LOCALE_REPO" commit -qam 'dispatcher tracker probe'
 if "$cut" --local-native "$CUT_WORK/tracker" >"$CUT_WORK/tracker.log" 2>&1; then

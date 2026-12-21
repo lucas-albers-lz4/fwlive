@@ -1,0 +1,5 @@
+e614c10edf92a9ae48810e0f90b9735673c8410b751e403756ddf3f2561f95a6  fwlive-feed.rsa.pub
+4ddb320aebb5fc3ddf282e2d2ebb6dc13479366633fa4536bcb656cc52c9b792  packages.adb
+c8cba7453846e4838a4211edcdd1e18ba0d34db8603dba0f9a7dcc6a7a4ceaea  luci-app-fwlive-0.1.69-r1-noarch.apk
+ced1c6ff9f87110e95c82419fee9c2debb97e012174a9e588f32c040a377072c  fwlive-poll-runtime-1-r7-aarch64_generic.apk
+c7393e2581920f020ac4082808ad5dd6e50f49a954fcd608eb65654082069c90  fwlive-poll-runtime-1-r7-x86_64.apk

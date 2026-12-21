@@ -10,7 +10,7 @@ ucode -S -e '
 	import { lstat } from "fs";
 	const d = lstat("/tmp/fw1505-hook-lab");
 	assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700);
-	for (let n in ["installed-fixture.uc", "installed-map.uc", "direct.uc", "lifecycle.uc", "state.uc", "lock.uc", "guest-run.sh", "lab-1.apk", "lab-2.apk"]) {
+	for (let n in ["installed-fixture.uc", "installed-map.uc", "direct.uc", "wan-policy.uc", "lifecycle.uc", "state.uc", "lock.uc", "guest-run.sh", "lab-1.apk", "lab-2.apk"]) {
 		const f = lstat("/tmp/fw1505-hook-lab/" + n);
 		assert(f?.type == "file" && f.uid == 0 && f.nlink == 1 && !(f.mode & 0022));
 	}
