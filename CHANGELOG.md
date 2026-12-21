@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   helpers. The feed retains both. WAN selection and recovery share checks
   for network membership and unique zone names (#1707).
 
+### Fixed
+
+- Keep the selected view and message layout highlighted when a LuCI theme
+  omits colors or the browser lacks `color-mix()` support (#1654).
+
 ## [v0.1.69] — 2026-12-20
 
 ### Changed

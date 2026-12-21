@@ -1367,20 +1367,80 @@ async function testSimpleExpansionKeyboard(page) {
 	);
 }
 
-async function testSegmentToggles(page) {
-	const { detail, oneline } = await requireSegmentButtons(page);
-	await detail.click();
-	await page.waitForFunction(() => {
-		const el = document.getElementById('fwlive-view-detail');
-		return el && el.getAttribute('aria-pressed') === 'true';
-	}, { timeout: 5000 });
+// Let Chromium resolve color(srgb ...) and composite translucent backgrounds,
+// including the paused strip, before measuring text contrast.
+function watchPaint(el) {
+	const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+	function paint(color) {
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, 1, 1);
+		return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+	}
+	function luminance(rgb) {
+		const [r, g, b] = rgb.map(n => n / 255).map(c =>
+			c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	}
+	const layers = [];
+	for (let node = el.parentElement; node; node = node.parentElement)
+		layers.unshift(getComputedStyle(node).backgroundColor);
+	const under = layers.map(paint).at(-1);
+	const background = paint(getComputedStyle(el).backgroundColor);
+	const text = paint(getComputedStyle(el).color);
+	const [lo, hi] = [luminance(background), luminance(text)].sort((a, b) => a - b);
+	return {
+		tint: Math.max(...background.map((c, i) => Math.abs(c - under[i]))),
+		contrast: (hi + 0.05) / (lo + 0.05)
+	};
+}
 
-	await oneline.click();
-	await page.waitForFunction(() => {
-		const el = document.getElementById('fwlive-msg-oneline');
-		return el && el.getAttribute('aria-pressed') === 'true';
-	}, { timeout: 5000 });
-	console.log('OK: segment aria-pressed toggles');
+async function testSegmentToggles(browser) {
+	const page = await browser.newPage();
+	try {
+		await waitForHarness(page);
+		const { simple, detail, wrap, oneline } = await requireSegmentButtons(page);
+		const style = page.locator('.fwlive-map > style');
+		const css = await style.textContent();
+		// Bootstrap light and dark, then the same surfaces without LuCI tokens
+		// or without CSS mix support. A JS CSS.supports stub cannot change paint.
+		for (const [bg, text, primary] of [['#fff', '#404040', '#1976d2'], ['#222', '#bfbfbf', '#4da1c0']]) {
+			for (const mode of ['normal', 'missing', 'unsupported']) {
+				const theme = mode === 'missing' ? '' :
+					`--primary-color-high: ${primary}; --text-color-high: ${text}; --text-color-medium: #808080;`;
+				const source = mode === 'unsupported' ? css.replaceAll('color-mix(', 'unknown-mix(') : css;
+				await style.evaluate((el, value) => { el.textContent = value; },
+					`${source}\nbody { background: ${bg}; color: ${text}; ${theme} }`);
+				const checkText = async control => {
+					assert.ok(await control.isVisible());
+					const { contrast, tint } = await control.evaluate(watchPaint);
+					assert.ok(contrast >= 4.5, `${bg} ${mode} ${control}: contrast ${contrast}`);
+					return tint;
+				};
+				const select = async (selected, other) => {
+					await selected.click();
+					assert.equal(await selected.getAttribute('aria-pressed'), 'true');
+					assert.equal(await other.getAttribute('aria-pressed'), 'false');
+					// Require a visible channel change beyond pixel rounding.
+					assert.ok(await checkText(selected) >= 8, `${bg} ${mode} ${selected}: no visible selection`);
+					assert.equal((await other.evaluate(watchPaint)).tint, 0);
+				};
+				await checkText(page.locator('#fwlive-help-toggle'));
+				await select(detail, simple);
+				await select(oneline, wrap);
+				await page.locator('#fwlive-pause').click();
+				await select(wrap, oneline);
+				await select(simple, detail);
+				await checkText(page.locator('.fwlive-watch-group-label').first());
+				await checkText(page.locator('#fwlive-watch-label'));
+				await checkText(page.locator('#fwlive-status.fwlive-status-paused'));
+				await checkText(page.locator('#fwlive-help-toggle'));
+				await page.locator('#fwlive-pause').click();
+			}
+		}
+		console.log('OK: segment paint follows selection and watch text stays readable in light and dark themes');
+	} finally {
+		await page.close();
+	}
 }
 
 async function ensureDetailedOneLine(page) {
@@ -2269,7 +2329,7 @@ async function runSmoke(browser) {
 		}
 		await testProtoCustomWins(page);
 		await testChipInvert(page);
-		await testSegmentToggles(page);
+		await testSegmentToggles(browser);
 		await testFixtureRowsAndTextSafety(page);
 		await testHostnamesToggle(page);
 		await testHostnameFilterLinkFocus(page);
