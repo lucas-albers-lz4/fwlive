@@ -1,5 +1,11 @@
 # Security review state
 
+**2026-12-21 private package evaluation (#1716).** The fixture assembler
+uses a fresh copy of the marked local export. Disposable guests tested
+worker loss, independent uninstall recovery, conflicting edits and failed
+reloads. No shipped RPC, ACL, exporter or feed changes. See the
+[installed checks](../../experiments/wan-contract/native-only.md#private-package-evaluation-1716).
+
 **2026-12-20 WAN overlap (#1716).** Independent host dispatchers
 exercised both actions in both orders against shared private state.
 A late failed reload preserved the newer operation’s configuration,

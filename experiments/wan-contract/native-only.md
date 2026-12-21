@@ -227,3 +227,55 @@ Keep the filtered candidate for evaluation. Next measure the effect of a
 real reload on free memory using valid disposable firewall rules before
 choosing any new limit. Track override handling in #1718, diagnostic
 accuracy in #1719 and stale UI controls in #1720 separately.
+
+## Private package evaluation (#1716)
+
+Use the unpacked, LOCAL-ONLY simplified C1 pair from 4d10c09 described in
+[the package comparison](package-evaluation.md), the host fixture environment
+and an unused sibling directory. From the repository root run
+
+```sh
+python3 -B experiments/wan-contract/dispatcher/prepare-native-pair.py "$PAIR" "$OUT"
+```
+
+This lab helper reproduced the tested source tree including file modes.
+It shares the boundary fixture's 256 KiB Enable and 512 KiB status and
+Disable limits. It does not modify the exporter or the input tree.
+Build only in isolated SDKs and use separate disposable indexes. The lab
+packages reuse the control version and must never be published.
+
+Offline OpenWrt 25.12.5 x86-64 and armsr/armv8 SDK builds yielded identical
+0.1.69-r1 application APKs (SHA-256
+`bf2022b41be583f177e331a13d78586d577e84a2b977eb2df15b015623c5cfe3`).
+The app was 82,419 bytes against 87,422 simplified and 89,715 for the
+earlier prototype. The architecture-specific 1-r9 libraries were unchanged.
+Guests verified private signed indexes, with no individual APK signatures.
+
+All four scenarios passed on both guest architectures.
+
+* Upgrade from 0.1.67-r1 with an active v2 marker, reinstall and reboot.
+  Removing the native worker directory before uninstall still allowed
+  shell recovery of the original mask and removal of live WAN logging.
+* Compare release, simplified and filtered installs with pending edits,
+  repeated Enable and Disable cycles, live nft rules and active removal.
+* Refuse unsafe recovery with conflicting or legacy markers, staged edits
+  and changed masks. Retain evidence for explicit repair.
+* Inject failed reloads and concurrent staged edits in both directions,
+  including a configuration with an unrelated quoted zone.
+
+On x86-64 the HTTP checks covered read-only and writer sessions, pending
+changes and worker removal. Playwright Chromium at 1366×860 and 390×844
+passed normal toggles and injected lost replies after commit. Each click
+issued one write and refreshed status. The existing login-time uci/get
+access denial still appeared. Authenticated actions passed. These are
+viewport checks, with no physical mobile or downgrade coverage.
+
+The helper and recovery adapter total 1,628 lines (1,615 + 13), down
+745 from simplified. All 53 retained helper functions had lexical
+references outside comments. That alone does not prove runtime coverage.
+The next candidate is commit_wan_log_change. Its remaining caller,
+restore_wan_log_baseline, requests baseline_identity, while the routine
+still supports operation_identity. Test independent restoration parity
+before specializing it. Preserve locking, file identity, generation,
+staging, committed readback and marker retention. These packages exclude
+the separate bugfix queue and remain experimental.

@@ -228,18 +228,8 @@ def selection(tmp, roots):
         print("PASS selection", case, expected)
 
 
-def main(tmp, transform=None):
-    roots = [tmp / "control", tmp / "native", tmp / "room"]
-    for i, root in enumerate(roots[:2]):
-        t["prepare"](root, i)
-    experiment["install"](roots[1])
-    if transform:
-        transform(roots[1])
-    helper = Path("usr/libexec/fwlive-logging.sh")
-    (tmp / "bare" / helper.parent).mkdir(parents=True)
-    shutil.copyfile(roots[1] / helper, tmp / "bare" / helper)
-    shutil.copytree(roots[1], roots[2])
-    lib = roots[2] / helper.parent
+def reserve_disable_capacity(root):
+    lib = root / "usr/libexec"
     replace = experiment["replace"]
     replace(
         lib / "fwlive-logging-status.uc",
@@ -256,6 +246,20 @@ def main(tmp, transform=None):
 	const before = snapshot(paths, limit);""",
     )
     replace(pre, "const after = snapshot(paths);", "const after = snapshot(paths, limit);")
+
+
+def main(tmp, transform=None):
+    roots = [tmp / "control", tmp / "native", tmp / "room"]
+    for i, root in enumerate(roots[:2]):
+        t["prepare"](root, i)
+    experiment["install"](roots[1])
+    if transform:
+        transform(roots[1])
+    helper = Path("usr/libexec/fwlive-logging.sh")
+    (tmp / "bare" / helper.parent).mkdir(parents=True)
+    shutil.copyfile(roots[1] / helper, tmp / "bare" / helper)
+    shutil.copytree(roots[1], roots[2])
+    reserve_disable_capacity(roots[2])
     selection(tmp, roots)
     boundaries(tmp, roots)
     overrides(tmp, roots)
