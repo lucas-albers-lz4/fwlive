@@ -278,6 +278,9 @@ for action in enable disable; do
 done
 echo 'PASS only a successful explicit fallback runs shell capture'
 
+# Stop shadowing PATH lookup when UCODE_BIN is unset or a bare name.
+unset -f ucode
+
 # Run both actual emitters with deterministic capture and transaction doubles.
 # Neither module below opens UCI or invokes the supplied reload callback.
 mkdir "$fixture/emit"
