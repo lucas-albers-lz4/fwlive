@@ -153,7 +153,7 @@ cleanup() {
 		rmdir "$work"
 	else
 		# The request can contain a temporary RPC session. Retain measurements only.
-		rm -f "$work/request" "$work/go" "$work/gate" "$work/ready.1" "$work/ready.2"
+		rm -f "$work/request" "$work/gate" "$work/ready.1" "$work/ready.2"
 		printf 'Measurement evidence retained at %s\n' "$work" >&2
 	fi
 	exit "$result"
@@ -270,7 +270,7 @@ measure() {
 	[ "$(proc_start "$rpcd_pid")" = "$rpcd_start" ]
 	[ "$(proc_start "$logd_pid")" = "$logd_start" ]
 	printf '{"jsonrpc":"2.0","id":1,"method":"call","params":["%s","fwlive","poll",{"addresses":["%s"]}]}\n' "$sid" "$rows" >"$work/request"
-	rm -f "$work/go" "$work/gate" "$work/ready.1" "$work/ready.2" "$work/response.1" "$work/response.2"
+	rm -f "$work/gate" "$work/ready.1" "$work/ready.2" "$work/response.1" "$work/response.2"
 	"$sampler" "$rpcd_pid" "$logd_pid" >"$work/sampler.out" 2>"$work/sampler.err" &
 	sampler_pid=$!
 	sampler_start=$(proc_start "$sampler_pid")
@@ -298,7 +298,7 @@ measure() {
 	fi
 	started=$(ticks)
 	printf GG 1<>"$work/gate"
-	if [ "$mode" = mixed ]; then : >"$work/go"; fi
+	if [ "$mode" = mixed ]; then mixed_schedule_release; fi
 	drain_clients
 	elapsed=$(( $(ticks) - started ))
 	stop_sampler

@@ -137,13 +137,12 @@ mixed_start() {
 		[ "$(( $(ticks) - resolve_begin ))" -lt 100 ]
 		ucode -e 'sleep(20)'
 	done
-	# Release this open file description independently of poll completion.
+}
+
+# Start only after releasing the Poll lanes. Before then cleanup owns the
+# lock alone and can unlock directly without leaving a waiting helper.
+mixed_schedule_release() {
 	(
-		gate_wait=$(ticks)
-		until [ -f "$mixed_work/go" ]; do
-			[ "$(( $(ticks) - gate_wait ))" -lt 100 ] || exit 1
-			ucode -e 'sleep(20)'
-		done
 		sleep 1
 		flock -u 8
 	) &
