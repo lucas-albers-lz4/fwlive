@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On OpenWrt 25.12, Live View now reports when it cannot read WAN logging
+  status and links to the firewall zone settings. Previously, a large
+  firewall configuration could trigger a false missing-zone warning (#1719).
 - The native LuCI package omits the feed-only shell status and self-test
   helpers. The feed retains both. WAN selection and recovery share checks
   for network membership and unique zone names (#1707).

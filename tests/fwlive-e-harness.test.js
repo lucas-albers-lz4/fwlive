@@ -122,7 +122,7 @@ function testHarnessIsNotFakeE() {
 /* --- integration: a real fwlive renderer under the real E() --- */
 function testRealRendererIntegration() {
 	const log = loadFwliveModule('log');
-	const links = loadFwliveModule('links', { log: log });
+	const links = loadFwliveModule('links', { log: log, E: luciE.E });
 	const logging = loadFwliveModule('logging', {
 		links: links,
 		E: luciE.E,
@@ -296,6 +296,30 @@ function testRealRendererIntegration() {
 		assert.match(message, /fallback scan can check up to eight firewall zones/);
 		assert.doesNotMatch(message, /no WAN zone|kernel log modules/i);
 		assert.ok(!Array.from(nodes).some(node => node.tagName === 'button'));
+	}
+
+	const unavailable = {
+		loggingStatus: {
+			wan_log: false,
+			blockers: ['nf_log_ipv4_missing', 'wan_status_unavailable'],
+			wan_zone_candidates: [hostileCandidate]
+		},
+		showConsent: true
+	};
+	const unavailableToolbar = new Element('span');
+	unavailableToolbar.style = {};
+	logging.renderToolbar(unavailableToolbar, unavailable, {});
+	const unavailableEmpty = logging.buildEmptyStateNodes(unavailable, {});
+	for (const children of [unavailableToolbar.childNodes, unavailableEmpty]) {
+		const text = Array.from(children, collectText).join(' ');
+		assert.match(text, /WAN logging status unavailable. Check the WAN zone settings/);
+		assert.doesNotMatch(text, /no WAN zone|kernel log modules|logging is off|<img/i);
+		assert.equal(findButton({ childNodes: children }), null);
+		const elements = Array.from(children).flatMap(node => [node, ...node.childNodes]);
+		const link = elements.find(node => node.tagName === 'a');
+		assert.equal(link.getAttribute('href'), '/cgi-bin/luci/admin/network/firewall/zones');
+		assert.equal(collectText(link), 'Network → Firewall');
+		for (const node of children) assert.equal(collectSubtreeInnerHTMLWrites(node).length, 0);
 	}
 
 	const okNoticeNodes = logging.buildEmptyStateNodes(

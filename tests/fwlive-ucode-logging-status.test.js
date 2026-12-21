@@ -163,7 +163,8 @@ test('large real UCI package observes the saved delta', t => {
 	}, { wan_zone: 'uplink', wan_zone_candidates: ['lan', 'internet'], wan_log: true, ready: true });
 });
 
-test('worker enforces the combined firewall input limit at 256 KiB', t => {
+function statusWorker(t, probes = {}) {
+	assert.throws(() => fs.lstatSync('/var/run/uci/firewall'), { code: 'ENOENT' });
 	assert.throws(() => fs.lstatSync('/tmp/.uci/firewall'), { code: 'ENOENT' });
 	const work = fs.mkdtempSync(path.join(os.tmpdir(), 'fwlive-status-worker-'));
 	t.after(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -184,27 +185,89 @@ test('worker enforces the combined firewall input limit at 256 KiB', t => {
 		['/tmp/.uci/firewall', path.join(savedir, 'firewall')]
 	])
 		module = substitute(module, `'${original}'`, JSON.stringify(replacement));
+	// Keep readiness and warnings deterministic even on a host with no nf_log.
+	for (const [name, [, fallback]] of Object.entries(procFixtures)) {
+		const file = path.join(work, name);
+		fs.writeFileSync(file, probes[name] ?? fallback);
+		const field = module.match(new RegExp(name + ": '/proc/[^']+'"))[0];
+		module = substitute(module, field, name + ': ' + JSON.stringify(file));
+	}
 	fs.writeFileSync(path.join(work, 'fwlive-logging-status.uc'), module);
 	let worker = fs.readFileSync(path.join(libexec, 'fwlive-logging-status-worker.uc'), 'utf8');
 	worker = substitute(worker, 'cursor()', `cursor(${[config, savedir, overrides].map(value => JSON.stringify(value)).join(', ')})`);
 	const workerPath = path.join(work, 'fwlive-logging-status-worker.uc');
 	fs.writeFileSync(workerPath, worker);
-	const delta = deltaBytes(4096);
-	fs.writeFileSync(path.join(savedir, 'firewall'), delta);
-	for (const extra of [0, 1]) {
-		const firewall = firewallBytes(256 * 1024 - Buffer.byteLength(delta) + extra);
-		fs.writeFileSync(path.join(config, 'firewall'), firewall);
-		assert.equal(Buffer.byteLength(firewall) + Buffer.byteLength(delta), 256 * 1024 + extra);
-		const result = JSON.parse(execFileSync(ucode, [...flags, workerPath], { encoding: 'utf8' }));
-		if (extra === 0) {
-			assert.equal(result.wan_zone, 'uplink');
-			assert.equal(result.wan_log, true);
-			assert.ok(!result.blockers.includes('no_wan_zone'));
-		} else {
-			assert.equal(result.wan_zone, null);
-			assert.ok(result.blockers.includes('no_wan_zone'));
-		}
+	function read() {
+		const output = execFileSync(ucode, [...flags, workerPath], { encoding: 'utf8' });
+		assert.ok(Buffer.byteLength(output) <= 65536);
+		return JSON.parse(output);
 	}
+	function edit(...args) {
+		return execFileSync(uci, ['-c', config, '-C', overrides, '-t', savedir, ...args], {
+			encoding: 'utf8'
+		});
+	}
+	return { read, edit, firewall: path.join(config, 'firewall'), delta: path.join(savedir, 'firewall') };
+}
+
+const unavailable = { ...base, blockers: ['wan_status_unavailable'] };
+
+test('bounded status accepts 256 KiB with or without staged input and rejects one extra byte', t => {
+	const worker = statusWorker(t);
+	for (const delta of ['', deltaBytes(4096)]) {
+		if (delta) fs.writeFileSync(worker.delta, delta);
+		const firewall = firewallBytes(256 * 1024 - Buffer.byteLength(delta));
+		fs.writeFileSync(worker.firewall, firewall);
+		assert.deepEqual(worker.read(), {
+			...base, wan_zone: 'uplink', wan_zone_candidates: ['lan', 'internet'],
+			wan_log: !!delta, ready: !!delta
+		});
+		fs.appendFileSync(delta ? worker.delta : worker.firewall, '\n');
+		assert.deepEqual(worker.read(), unavailable);
+		assert.equal(fs.readFileSync(worker.firewall, 'utf8'), firewall + (delta ? '' : '\n'));
+		if (delta) assert.equal(fs.readFileSync(worker.delta, 'utf8'), delta + '\n');
+	}
+});
+
+test('unavailable input retains logger blockers, device diagnostics and legacy warnings', t => {
+	const worker = statusWorker(t, {
+		ipv4Log: 'NONE\n', ipv6Log: 'NONE\n', ipv4Tables: 'filter\n', cpuinfo: 'processor : 0\n'
+	});
+	fs.writeFileSync(worker.firewall, firewallBytes(256 * 1024 + 1));
+	assert.deepEqual(worker.read(), {
+		...base, nf_log_ipv4: false, nf_log_ipv6: false, weak_device: true,
+		blockers: ['wan_status_unavailable', 'nf_log_ipv4_missing', 'nf_log_ipv6_missing'],
+		warnings: ['legacy_iptables_detected']
+	});
+});
+
+test('only a successful scan can diagnose a missing zone, including after recovery', t => {
+	const worker = statusWorker(t);
+	assert.deepEqual(worker.read(), unavailable);
+	fs.writeFileSync(worker.firewall, "config zone 'bad\n");
+	assert.deepEqual(worker.read(), unavailable);
+	// Within the input cap, an oversized serialized reply also loses its zone evidence.
+	fs.writeFileSync(worker.firewall, "config zone 'wan'\n option log_limit '" + 'x'.repeat(65536) + "'\n");
+	assert.deepEqual(worker.read(), unavailable);
+	fs.writeFileSync(worker.firewall, "config zone 'lan'\n");
+	assert.deepEqual(worker.read(), { ...base, blockers: ['no_wan_zone'], wan_zone_candidates: ['lan'] });
+});
+
+test('UCI expansion after a commit cannot turn an enabled WAN into a missing zone', t => {
+	const worker = statusWorker(t);
+	const compact = "config zone 'wide'\n option name 'wan'\n option log '2'\n" +
+		"config rule\noption src wan\noption target DROP\noption proto tcp\n".repeat(3800);
+	const limit = 256 * 1024;
+	fs.writeFileSync(worker.firewall, compact + '#' + 'x'.repeat(limit - compact.length - 2) + '\n');
+	assert.equal(fs.statSync(worker.firewall).size, limit);
+	assert.equal(worker.read().wan_zone, 'wide');
+	worker.edit('set', 'firewall.wide.log=3');
+	worker.edit('commit', 'firewall');
+	const expanded = fs.readFileSync(worker.firewall);
+	assert.ok(expanded.length > limit);
+	assert.equal(worker.edit('get', 'firewall.wide.log').trim(), '3');
+	assert.deepEqual(worker.read(), unavailable);
+	assert.deepEqual(fs.readFileSync(worker.firewall), expanded);
 });
 
 test('native configuration overlay replaces the package before applying a delta', t => {
