@@ -26,7 +26,7 @@ rm "$lib/fwlive-poll-legacy.uc" "$lib/fwlive-log-file.uc"
 mkdir "$lib/fwlive-poll" "$lib/fwlive-wan-native"
 cp "$app/current/poll-window.uc" "$lib/fwlive-poll/"
 cp "$app/current/wan/"*.uc "$lib/fwlive-wan-native/"
-expect_count 25.12-app 11
+expect_count 25.12-app 12
 
 reject() {
 	if check 25.12-app >"$work/result" 2>&1; then
