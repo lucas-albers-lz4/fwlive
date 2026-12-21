@@ -92,12 +92,22 @@ def install_notices(app):
     )
 
 
-SIZE_NOTICE = "Enabling logging requires a firewall configuration of 256 KiB or less."
+SIZE_NOTICE = "To enable logging, keep firewall settings and pending edits within 256 KiB."
 
 
 def install_recovery_notice(app):
     replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
-    worker = app / "root/usr/libexec/fwlive-logging-status-worker.uc"
+    lib = app / "root/usr/libexec"
+    worker = lib / "fwlive-logging-status-worker.uc"
+    replace(
+        lib / "fwlive-logging-status.uc",
+        "return sprintf('%J', [!!overlay, fileStamp(base), delta ? fileStamp(delta) : null]);",
+        """return {
+		stamp: sprintf('%J', [!!overlay, fileStamp(base), delta ? fileStamp(delta) : null]),
+		bytes: base.size + (delta?.size ?? 0)
+	};""",
+    )
+    replace(worker, "before != firewallInputStamp()", "before.stamp !== firewallInputStamp()?.stamp")
     replace(
         worker,
         "const result = loggingStatus(loaded ? config : null);",
@@ -105,7 +115,7 @@ def install_recovery_notice(app):
 // A readable recovery file can exceed Enable's combined input budget.
 // Keep the active zone visible so the operator can still reach Disable.
 if (loaded && result.wan_zone != null && !result.wan_log &&
-    firewallInputStamp(null, 256 * 1024) === null)
+    before.bytes > 256 * 1024)
 	push(result.blockers, 'wan_enable_size_limit');""",
     )
     logging = app / "htdocs/luci-static/resources/fwlive/logging.js"
@@ -122,6 +132,56 @@ if (loaded && result.wan_zone != null && !result.wan_log &&
 	if (blocker === 'wan_enable_size_limit')
 		return _('""" + SIZE_NOTICE + """');""",
     )
+
+
+def install_pending_stop(app):
+    replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
+    lib = app / "root/usr/libexec"
+    wan = lib / "fwlive-wan-native"
+    shutil.copyfile(HERE / "pending-stop.uc", wan / "pending-stop.uc")
+    status = lib / "fwlive-logging-status.uc"
+    replace(status, "const PROC_PATHS = {",
+            """import { pendingStop } from './fwlive-wan-native/pending-stop.uc';
+
+const PROC_PATHS = {""")
+    replace(status, "if (!ipv4)\n\t\tpush(blockers,",
+            """if (selection.section && !wanLog && pendingStop(selection.section))
+		push(blockers, 'wan_disable_unconfirmed');
+	if (!ipv4)
+		push(blockers,""")
+    logging = app / "htdocs/luci-static/resources/fwlive/logging.js"
+    replace(logging, "if (blockers.indexOf('wan_enable_size_limit')",
+            """if (blockers.indexOf('wan_disable_unconfirmed') >= 0) return 'wan_disable_unconfirmed';
+	if (blockers.indexOf('wan_enable_size_limit')""")
+    replace(logging, "function wanLookupNotice(blocker) {",
+            """function wanLookupNotice(blocker) {
+	if (blocker === 'wan_disable_unconfirmed')
+		return _('WAN logging is set to off. The firewall reload is unconfirmed.');""")
+    replace(logging, "if (blocker === 'wan_status_unavailable') return;",
+            """if (blocker === 'wan_disable_unconfirmed') {
+		placeToolbarNode(host, live, E('button', {
+			'class': 'cbi-button',
+			'type': 'button',
+			'data-fwlive-logging-action': 'disable',
+			'disabled': state.loggingBusy ? true : null,
+			'click': () => callbacks.onDisable()
+		}, [state.loggingBusy ? _('Disabling…') : _('Retry Disable')]));
+		return;
+	}
+	if (blocker === 'wan_status_unavailable') return;""")
+    replace(wan / "lifecycle.uc", "const generation = bumpGeneration(state);\n\tconst rollback =",
+            """// An unrelated operator edit can expand the file during reload.
+	// Keep the existing evidence if compensation no longer fits.
+	const view = inspectUci(uci);
+	if (view.error || view.identity !== plan.identity || view.previous !== plan.target ||
+\t    length(view.original) > 512 * 1024 || projectedSize(view, plan.previous) > 512 * 1024 ||
+\t    !snapshotMatches(uci, view))
+		return false;
+	const generation = bumpGeneration(state);
+	const rollback =""")
+    replace(wan / "lifecycle.uc",
+            "writeUci(uci, plan.target, plan.previous, plan.identity, hooks);",
+            "writeUci(uci, plan.target, plan.previous, plan.identity, hooks, view.original);")
 
 
 def install_forecast(root, *, recovery=False):
@@ -233,6 +293,7 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                         install_notices(app)
                     if recovery:
                         install_recovery_notice(app)
+                        install_pending_stop(app)
                     if forecast:
                         install_forecast(root, recovery=recovery)
                     # The local export already has upstream-shaped paths.

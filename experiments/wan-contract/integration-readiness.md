@@ -1,6 +1,9 @@
 # Private WAN integration trial (#1716, #1727)
 
-**Keep this package in the lab.** In this private build, removing the
+**Keep this package in the lab.** See the [integration review](promotion-review.md)
+for the current retry behavior, timing and packaging decisions.
+
+**Original control.** In this private build, removing the
 fallback while retaining the 256 KiB limit can prevent Disable after Enable.
 The shipped fallback can still disable in the earlier comparison.
 The optional `--forecast` build checks the expected commit and rollback
@@ -154,10 +157,10 @@ SHA-256 `30f8cf88d4f9869b6a376f83eb56d60a742b445a01cbec80971e12cd9358fb24`.
 | Status | 512 KiB | Read only |
 
 Status needs the extra room because the toolbar returns before rendering
-Disable on `wan_status_unavailable`. With the old limit, even a capable
-writer would have been unreachable through that toolbar. No new RPC
-fields or privileges are required. In the first recovery build the toolbar could still offer Enable after
-recovery left a file above 256 KiB. See the updated trial below.
+Disable on `wan_status_unavailable`. The old limit hid the control even
+when the writer had capacity. No new RPC fields or privileges are required.
+The first recovery build still offered Enable after recovery left a file
+above 256 KiB. See the updated trial below.
 
 The host comparison used the same 277,552-byte file and recovery records
 left by the original failed Disable. Status found the active zone and
@@ -170,10 +173,12 @@ The installed test retains a large padding option through commit and
 rollback. At exactly 512 KiB a staged edit exceeds the combined budget
 and remains intact. After unstaging, a forced reload failure leaves the
 enabled mask, baseline and retry intent. A successful Disable retry
-restores the applied rules. An input one byte over the ceiling still
+restores the applied rules.
+
+An input one byte over the ceiling still
 requires separate recovery. Package removal restored the comment-padded
-fixture. A smaller input whose normalized output would exceed the limit
-also refuses before changing recovery state.
+fixture. The worker also refuses a smaller input before changing recovery
+state if the normalized output exceeds the limit.
 
 The interruption test uses comment padding instead. It starts Disable
 at 512 KiB and interrupts the owner after commit but before the service
@@ -199,7 +204,7 @@ small sections can have different allocation and parsing costs.
 
 ## Recovery controls and serializer checks
 
-The updated `--recovery` build retains both byte limits. The status
+The `--recovery` build at 895fd05 retained both byte limits. The status
 worker adds `wan_enable_size_limit` to the existing blockers array if
 it finds an inactive WAN zone and the combined input exceeds 256 KiB.
 The toolbar and empty state then explain the size limit and link to
@@ -210,7 +215,7 @@ remains authoritative because normalization can expand a small input.
 Both SDKs produced the same 82,521-byte private app.
 SHA-256 `e837a16003f2c5e177902dd1fb50afd67b624dead1876a249002ec0a2da1ac23`.
 Run the host integration test and installed recovery comparison above.
-The host now feeds seven actual worker replies into the view harness,
+That host test fed seven actual worker replies into the view harness,
 including staged changes exactly at and just above the Enable limit.
 
 In Chromium at 1,366 and 390 pixels, the installed x86-64 guest offered
@@ -238,6 +243,7 @@ and compared the forecast with the larger of the actual commit and
 rollback lengths. The five transitions covered setting, adding, deleting
 and restoring a zero-padded mask. Each matched one byte below, at and
 one byte above its target limit, for 45 boundary comparisons in total.
+
 Fixtures include anonymous and named sections, an empty option, lists,
 apostrophes and UTF-8. This checks the serializer on those releases.
 The full private installation trial targets 25.12.5 only.

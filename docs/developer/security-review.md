@@ -1579,6 +1579,21 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-21 — private recovery and explicit retry (#1716)
+
+- The [integration review](../../experiments/wan-contract/promotion-review.md)
+  covers the size snapshot, interrupted Disable and rollback growth.
+  Status uses the bounded state decoders with fixed paths. It reads
+  the generation around the intent without initializing state.
+  Only a fixed blocker is sent to the UI for a matching unconfirmed stop.
+- Retry uses the existing Disable permission and owner checks.
+  Neither a status read nor a missing response initiates a write.
+  Compensation checks the new input and projected size before replacing
+  the plan. Oversized growth preserves the prior evidence.
+- The guest harness extends host observation for two stress cases.
+  The normal QEMU default, service deadlines, public ACL and shipped
+  routes remain unchanged. The guest fault hooks stay outside the APK.
+
 ### 2026-12-21 — private Enable control and serializer matrix (#1727)
 
 - The [updated recovery build](../../experiments/wan-contract/integration-readiness.md#recovery-controls-and-serializer-checks)

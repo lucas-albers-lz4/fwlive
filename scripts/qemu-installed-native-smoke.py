@@ -85,7 +85,8 @@ def next_resolver(base):
     return resolver.name
 
 
-def boot(arch, mode, work, results, *, tcg=False, reuse_overlay=False, reboot=False):
+def boot(arch, mode, work, results, *, tcg=False, reuse_overlay=False, reboot=False,
+         script_timeout=300):
     if reuse_overlay:
         if not (work / "guest.qcow2").is_file():
             raise ValueError("no guest overlay to reboot")
@@ -124,7 +125,7 @@ def boot(arch, mode, work, results, *, tcg=False, reuse_overlay=False, reboot=Fa
             f"cd /mnt/fixture && sh ./{script} --disposable-qemu {arch} {mode}; "
             f'value=$?; printf "\\nSIX_RPC:%s\\n" "$value"; {shutdown}'
         )
-        guest.expect(r"\r*\nSIX_RPC:(\d+)\r*\n", timeout=300)
+        guest.expect(r"\r*\nSIX_RPC:(\d+)\r*\n", timeout=script_timeout)
         status = int(guest.match.group(1))
         guest.expect_exact("reboot: Restarting system" if reboot and status == 0 else "reboot: Power down")
         guest.expect(pexpect.EOF)

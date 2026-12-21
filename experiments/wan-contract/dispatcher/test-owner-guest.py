@@ -15,7 +15,7 @@ ROOT = HERE.parents[2]
 ARCHES = ("x86_64", "aarch64_generic")
 
 
-def guest(both_timeout, reorder_recovery=False):
+def guest(both_timeout, reorder_recovery=False, lists=False):
     # Share the board, read-only mount, package plan and nft assertions
     # with the archived upgrade lab, without touching its inputs or tests.
     source = (HERE.parent / "c1-apk-guest.sh").read_text()
@@ -29,6 +29,8 @@ def guest(both_timeout, reorder_recovery=False):
         if setup.count(old) != 1:
             raise ValueError(f"unexpected guest setup for {old}")
         setup = setup.replace(old, new)
+    if lists:
+        setup += "\ndense_lists=1"
     if reorder_recovery:
         setup += "\nreorder_recovery=1"
     return setup + f"\nboth_timeout={int(both_timeout)}\n. ./owner-cases.sh\n"
@@ -65,12 +67,13 @@ def stage(args, work, runner):
         raise ValueError("unexpected private application")
     if digest(index / f"luci-lib-fwlive-1-r9-{args.arch}.apk") != args.lib_sha256:
         raise ValueError("unexpected private runtime")
-    (fixture / "guest.sh").write_text(guest(args.both_timeout, args.reorder_recovery))
+    (fixture / "guest.sh").write_text(guest(args.both_timeout, args.reorder_recovery, args.budget == "lists"))
     case = "owner-reorder.sh" if args.reorder or args.reorder_recovery else "owner-cases.sh"
     if args.budget:
         case = "owner-budget.sh"
-        if args.budget == "recovery":
-            shutil.copyfile(HERE / "owner-recovery.sh", fixture / "owner-recovery.sh")
+        if args.budget in ("recovery", "dense", "lists"):
+            script = "owner-recovery.sh" if args.budget == "recovery" else "owner-dense.sh"
+            shutil.copyfile(HERE / script, fixture / script)
     shutil.copyfile(HERE / case, fixture / "owner-cases.sh")
     if args.reorder or args.reorder_recovery:
         for script in ("observe-intent.uc", "guest-observe.uc", "test-observe-intent.uc"):
@@ -88,8 +91,13 @@ def stage(args, work, runner):
 def verify_budget(results, mode):
     log = (results / "wan-transitions.log").read_bytes().splitlines()
     expected = [b"PASS independent removal after oversized refusal"]
-    if mode == "recovery":
-        expected.append(b"PASS 512 KiB recovery, staged limit, compensation and retry")
+    if mode in ("dense", "lists"):
+        expected = [f"PASS {mode} recovery and applied rule counts".encode()]
+    elif mode == "recovery":
+        expected.extend([b"PASS 512 KiB recovery, staged limit, compensation and retry",
+                         b"PASS explicit retry after interrupted 512 KiB disable",
+                         b"PASS explicit retry after interrupted 512 KiB rollback",
+                         b"PASS rollback growth refused and operator import preserved"])
     elif mode == "forecast":
         expected.extend([b"PASS failed reload, staged edit and preserved prior evidence",
                          b"PASS missing option at normalized boundary"])
@@ -111,7 +119,7 @@ def main():
     parser.add_argument("--app-sha256", required=True)
     parser.add_argument("--lib-sha256", required=True)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--budget", choices=("forecast", "control", "recovery"),
+    modes.add_argument("--budget", choices=("forecast", "control", "recovery", "dense", "lists"),
                        help="check normalization limits and independent recovery on a private pair")
     modes.add_argument("--reorder-recovery", action="store_true",
                        help="interrupt Disable starting from a 512 KiB input before reversing reloads")
@@ -132,7 +140,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="fwlive-owner-") as directory:
         work = Path(directory)
         stage(args, work, runner)
-        runner["boot"](args.arch, "wan-transitions", work, args.results, tcg=not args.kvm)
+        # Extend only the host observation window. Leave rpcd and the
+        # caller deadlines intact during long, emulated service reloads.
+        timeout = 1200 if args.budget in ("dense", "lists") else 300
+        runner["boot"](args.arch, "wan-transitions", work, args.results, tcg=not args.kvm,
+                       script_timeout=timeout)
         if args.budget:
             verify_budget(args.results, args.budget)
         if args.reorder_recovery:

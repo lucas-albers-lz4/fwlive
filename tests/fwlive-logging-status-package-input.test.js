@@ -8,10 +8,14 @@ const test = require('node:test');
 const { execFileSync } = require('./lib/child-process-timeout');
 const { firewallBytes, deltaBytes } = require('./fixtures/fwlive-logging-status-large');
 
-const [ucode = 'ucode', ...flags] = process.argv.slice(2);
+// The private pair has a larger read budget and returns both the stamp
+// and the combined size. Keep the public contract as the default.
+const recovery = process.argv[2] === '--recovery';
+if (recovery) assert.ok(process.env.FWLIVE_STATUS_PACKAGE_MODULE);
+const [ucode = 'ucode', ...flags] = process.argv.slice(recovery ? 3 : 2);
 const source = path.resolve(process.env.FWLIVE_STATUS_PACKAGE_MODULE ??
 	path.join(__dirname, '../openwrt-feed/luci-app-fwlive/root/usr/libexec/fwlive-logging-status.uc'));
-const LIMIT = 256 * 1024;
+const LIMIT = (recovery ? 512 : 256) * 1024;
 const DELTA_BYTES = 8192;
 
 function inputs(t, { base, overlay, delta } = {}) {
@@ -31,16 +35,21 @@ const paths = json(stdin.read('all'));
 printf('%J\\n', firewallInputStamp(paths));
 `);
 	function stamp() {
-		return JSON.parse(execFileSync(ucode, [...flags, driver], {
+		const value = JSON.parse(execFileSync(ucode, [...flags, driver], {
 			input: JSON.stringify(paths),
 			encoding: 'utf8',
 			env: { ...process.env, LC_ALL: 'C' }
 		}));
+		if (!recovery || value === null) return value;
+		const effective = fs.existsSync(paths.overlay) ? paths.overlay : paths.base;
+		const saved = fs.existsSync(paths.delta) ? fs.statSync(paths.delta).size : 0;
+		assert.equal(value.bytes, fs.statSync(effective).size + saved);
+		return value.stamp;
 	}
 	return { paths, stamp };
 }
 
-test('effective base-plus-delta cap accepts exactly 256 KiB and rejects one byte more', t => {
+test(`effective base-plus-delta cap accepts exactly ${LIMIT / 1024} KiB and rejects one byte more`, t => {
 	const { paths, stamp } = inputs(t, {
 		base: firewallBytes(LIMIT - DELTA_BYTES),
 		delta: deltaBytes(DELTA_BYTES)

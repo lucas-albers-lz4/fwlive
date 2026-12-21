@@ -22,9 +22,14 @@ for (const [label, status, expected] of cases) {
 	for (const id of ['fwlive-logging-bar', 'fwlive-empty']) {
 		const actions = [];
 		const text = inspect(document.getElementById(id), actions);
-		const notice = 'Enabling logging requires a firewall configuration of 256 KiB or less.';
+		const notice =
+			'To enable logging, keep firewall settings and pending edits within 256 KiB.';
 		assert.equal(text.includes(notice), expected === 'size', label + ' ' + id + ' ' + text);
-		if (id === 'fwlive-logging-bar')
+		if (expected === 'retry') assert.match(text, /firewall reload is unconfirmed/);
+		if (id === 'fwlive-logging-bar' && expected === 'retry') {
+			assert.deepEqual(actions, ['disable']);
+			assert.match(text, /Retry Disable/);
+		} else if (id === 'fwlive-logging-bar')
 			assert.deepEqual(
 				actions,
 				['enable', 'disable'].includes(expected) ? [expected] : [],
