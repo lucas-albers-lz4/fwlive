@@ -1,5 +1,11 @@
 # Security review state
 
+**2026-12-20 private native-only WAN experiment (#1716).** Reviewed
+dispatcher refusal, typed binding serialization, one-writer traces and
+independent v2 recovery in temporary user and mount namespaces. No package,
+export, ACL or release changes. CLI text aliases and lost fallback coverage
+remain open in the [host results](../../experiments/wan-contract/native-only.md).
+
 **2026-12-14 native Poll orchestration delta.** The prepared 25.12 app
 normalizes the requested window inside the existing authorized ucode reader.
 After acquiring an admission slot and verifying the runtime fingerprint, the
