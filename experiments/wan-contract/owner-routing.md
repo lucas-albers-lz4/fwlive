@@ -267,7 +267,7 @@ An unsuccessful probe is terminal. The existing capture-error path still
 enters the locked refusal logic for error precedence.
 
 A four-call cycle checks that Enable, repeated Enable, Disable and repeated
-Disable share the expected baseline lifetime and two reloads. Twenty-two failure
+Disable share the expected baseline lifetime and two reloads. Thirty failure
 cases exercise both actions. A missing module or an explicit request or
 capture failure returns `wan_logging_unavailable` with `changed: false`.
 An ambiguous binding still returns `wan_zone_identity_changed`. An unmapped
@@ -278,17 +278,19 @@ start compatibility. No failure starts a second writer.
 
 The direct test discards the result after a real private UCI commit. The
 compatibility tests simulate empty output, a failed worker, truncated JSON,
-missing fields, a different zone and trailing garbage. Each leaves the
+extra or missing fields, noncanonical whitespace, a non-string error,
+a different zone and trailing garbage. Each leaves the
 expected masks, one generation and one stub reload. A complete tracking
 error with `changed: true` still passes through. On successful nonempty
 compatibility output, one extra ucode process checks types, field count,
 zone and byte equality with the worker's own %J serialization. This
 deliberately couples the two ends of this private protocol. Shell command
-substitution removes trailing newlines. The direct route is unchanged. The dispatcher never calls wan.sh to resume compatibility,
+substitution removes trailing newlines. The direct route is unchanged.
+The dispatcher never calls wan.sh to resume compatibility,
 since that would run the original preflight again.
 
 The test applies [the notice patch](dispatcher/logging-notice.patch) to a
-private copy of logging.js. The Node view harness consumes the 22
+private copy of logging.js. The Node view harness consumes the 30
 dispatcher replies and two older `rollback_tracking_failed` replies with
 both successful and failed status refreshes. Older replies can also hide
 a commit. LuCI warns about uncertainty, attempts one refresh and never
@@ -306,8 +308,15 @@ this candidate outside the application, exporter and public feed.
 
 On disposable OpenWrt 25.12.5 x86-64 and ARM64 guests, install the private
 0.1.69-r1 and luci-lib-fwlive 1-r9 pair. Check installed hashes before and
-after the experiment. Use the overlay below with the original guard and
-ACLs. Both guests passed these checks with real fw4 reloads.
+after the experiment. Keep the original guard and
+ACLs. In /usr/libexec/fwlive-poll replace dispatcher.uc with the
+[isolated dispatcher](dispatcher/dispatcher.uc) and add executable
+wan-compat.sh from the same directory. Place dispatch-toggle.uc and
+compat-check.uc from that directory alongside native-owner.uc,
+owner-binding.uc and direct-preflight.uc from this directory in
+/usr/libexec/fwlive-wan-native. Move wan.sh and preflight-entry.uc
+aside during the experiment. Both guests passed these checks with
+real fw4 reloads.
 
 1. Start with WAN mask 2. Check read-only HTTP denial for both methods,
    staged-edit refusal and repeated Enable and Disable. Remove the direct
