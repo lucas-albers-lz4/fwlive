@@ -12,7 +12,7 @@
 # as real files with clean history, regenerable on demand.
 #
 # Usage: ./scripts/upstream-cut.sh [--replace] [--allow-dirty] [outdir]
-#        ./scripts/upstream-cut.sh --local-native NEW_DIRECTORY
+#        ./scripts/upstream-cut.sh --local-native [--wan-owner] NEW_DIRECTORY
 #   --local-native exports a private two-package build fixture only.
 #   outdir defaults to out/upstream/luci-app-fwlive/
 #   Split lands on a temporary branch; --replace updates upstream/luci-app-fwlive.
@@ -31,12 +31,15 @@ PKG=openwrt-feed/luci-app-fwlive
 REPLACE_CANONICAL=0
 ALLOW_DIRTY=0
 LOCAL_NATIVE=0
+WAN_OWNER=0
+OWNER=native/luci-app-fwlive/root/usr/libexec
 NATIVE_HEAD=HEAD
 RUNTIME=openwrt-feed/fwlive-poll-runtime
 C1=experiments/ucode-rpcd/c1
 OUT=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
+		--wan-owner) WAN_OWNER=1; shift ;;
 		--local-native) LOCAL_NATIVE=1; shift ;;
 		--replace) REPLACE_CANONICAL=1; shift ;;
 		--allow-dirty) ALLOW_DIRTY=1; shift ;;
@@ -58,6 +61,12 @@ while [[ $# -gt 0 ]]; do
 			;;
 	esac
 done
+if [[ "$WAN_OWNER" == 1 ]]; then
+	if [[ "$LOCAL_NATIVE" != 1 || -n "$(git status --porcelain --untracked-files=all -- "$OWNER")" ]]; then
+		echo "ERROR: --wan-owner requires --local-native and clean owner sources" >&2
+		exit 1
+	fi
+fi
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	if [[ -z "$OUT" || "$REPLACE_CANONICAL" == 1 || "$ALLOW_DIRTY" == 1 ]]; then
 		echo "ERROR: --local-native requires a new directory and cannot use --replace or --allow-dirty" >&2
@@ -194,9 +203,12 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	git archive "$NATIVE_HEAD:$RUNTIME" | tar -x -C "$NATIVE_RUNTIME"
 	upstream_cut_verify_no_symlinks "$NATIVE_RUNTIME"
 	# The app and library must come from the same commit as the C1 sources.
-	# Stage only the seven selected files. Reject links before reading any file.
+	# Stage only the selected files. Reject links before reading any file.
 	mkdir "$NATIVE_ROOT/c1"
-	sources=(fwlive entry.uc dispatcher.uc policy.uc admission.uc wan.sh hot.uc)
+	sources=(fwlive entry.uc policy.uc admission.uc hot.uc)
+	if [[ "$WAN_OWNER" == 0 ]]; then
+		sources+=(dispatcher.uc wan.sh)
+	fi
 	git archive "$NATIVE_HEAD:$C1" "${sources[@]}" | tar -x -C "$NATIVE_ROOT/c1"
 	upstream_cut_verify_no_symlinks "$NATIVE_ROOT/c1"
 	for file in "${sources[@]}"; do
@@ -253,6 +265,10 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	sed -i -e '/^LUCI_DEPENDS:=/s/$/ +luci-lib-fwlive/' \
 		-e "/^LUCI_DEPENDS:=/a LUCI_EXTRA_DEPENDS:=$native_floor" \
 		-e '/^# \(End feed\|Feed\) WAN restore route$/d' "$OUT/Makefile"
+	wan_exec=' fwlive-poll/wan.sh'
+	if [[ "$WAN_OWNER" == 1 ]]; then
+		wan_exec=''
+	fi
 	# Only permissions need restoring after Git checkout. Use luci.mk's
 	# per-package preparation step after it copies the complete root tree.
 	# shellcheck disable=SC2016
@@ -262,7 +278,7 @@ define Build/Prepare/luci-app-fwlive\
 	cd $(PKG_BUILD_DIR)/root/usr/libexec && \\\
 		chmod 0700 fwlive-poll fwlive-wan-native && \\\
 		chmod 0600 fwlive-poll/* fwlive-wan-native/* && \\\
-		chmod 0700 fwlive-poll/fwlive.uc fwlive-poll/wan.sh\
+		chmod 0700 fwlive-poll/fwlive.uc'"$wan_exec"'\
 endef' "$OUT/Makefile"
 	sed -i -e '/fwlive-logging-compat\.sh/d' -e '/fwlive-adaptive-cap\.sh/d' -e '/fwlive-log-filter\.sh/d' \
 		-e '/fwlive-is-firewall-event\./d' "$OUT/README.md"
@@ -438,10 +454,32 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	mv "$NATIVE_ROOT/c1/fwlive" "$libexec/rpcd/fwlive"
 	# The compiled guard uses this private pathname for its ucode companion.
 	mv "$NATIVE_ROOT/c1/entry.uc" "$poll/fwlive.uc"
-	mv "$NATIVE_ROOT/c1/"{dispatcher.uc,admission.uc,policy.uc,wan.sh} "$poll/"
+	mv "$NATIVE_ROOT/c1/"{admission.uc,policy.uc} "$poll/"
+	if [[ "$WAN_OWNER" == 1 ]]; then
+		# Select complete modules from the same revision. The feed and
+		# baseline C1 retain their own preflight and shell entry points.
+		wan="$libexec/fwlive-wan-native"
+		mkdir "$wan"
+		mv "$OUT/current/wan/"{direct,lifecycle,installed-entry,installed-map,lock,state}.uc "$wan/"
+		rm "$OUT/current/wan/"{preflight-entry.uc,preflight.uc,wan-policy.uc,toggle.sh}
+		rmdir "$OUT/current/wan"
+		owner_files=(fwlive-logging.sh fwlive-logging-status-worker.uc fwlive-poll/dispatcher.uc
+			fwlive-wan-native/{direct-preflight,dispatch-toggle,native-owner,owner-binding,owner-pipe,wan-policy}.uc
+			fwlive-wan-native/{pending-stop,projected-size,reload-admission,reload-owner}.uc fwlive-wan-native/toggle.sh)
+		mkdir "$NATIVE_ROOT/owner"
+		git archive "$NATIVE_HEAD:$OWNER" "${owner_files[@]}" | tar -x -C "$NATIVE_ROOT/owner"
+		upstream_cut_verify_no_symlinks "$NATIVE_ROOT/owner"
+		for file in "${owner_files[@]}"; do
+			[[ -f "$NATIVE_ROOT/owner/$file" ]]
+			mv "$NATIVE_ROOT/owner/$file" "$libexec/$file"
+		done
+		rmdir "$NATIVE_ROOT/owner/"{fwlive-poll,fwlive-wan-native} "$NATIVE_ROOT/owner"
+	else
+		mv "$NATIVE_ROOT/c1/"{dispatcher.uc,wan.sh} "$poll/"
+		mv "$OUT/current/wan" "$libexec/fwlive-wan-native"
+	fi
 	rmdir "$NATIVE_ROOT/c1"
 	mv "$OUT/current/"{poll-window.uc,poll-native-1} "$poll/"
-	mv "$OUT/current/wan" "$libexec/fwlive-wan-native"
 	rm "$OUT/current/"{admission.sh,peer-dispatch.sh,fwlive-entry,prepare.sh,prepare.mk}
 	rmdir "$OUT/current"
 	rm "$libexec/"{fwlive-logging-compat.sh,fwlive-adaptive-cap.sh,fwlive-log-filter.sh,fwlive-is-firewall-event.sh,fwlive-is-firewall-event.awk}
@@ -1067,6 +1105,10 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 	# Five hook files removed, plus five feed helpers, minus five new
 	# private C1 files. Other app files move or stay in place.
 	drop_count=$((drop_count + 5))
+	if [[ "$WAN_OWNER" == 1 ]]; then
+		# Nine new WAN modules replace two preflight modules and wan.sh.
+		drop_count=$((drop_count + 3 - 9))
+	fi
 fi
 expected=$((src_count - drop_count))
 out_count=$(find "$OUT" -type f | wc -l)

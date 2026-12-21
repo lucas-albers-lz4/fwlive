@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- LuCI explains when a WAN logging change is still waiting for confirmation.
+  The opt-in local WAN owner export also offers Retry Disable when a saved
+  change still needs a firewall reload (#1716).
 - On OpenWrt 25.12, Live View now reports when it cannot read WAN logging
   status and links to the firewall zone settings. Previously, a large
   firewall configuration could trigger a false missing-zone warning (#1719).

@@ -1,5 +1,26 @@
 # Security review state
 
+**2026-12-21 opt-in WAN transaction owner (#1716).** The
+[private package checks](../../native/README.md) cover a local export
+only. The cut takes an explicit list of complete files from the same
+clean Git revision as the app. RPC input cannot choose an implementation.
+The owner rejects a mismatched feed policy. The public launchers, RPC
+routes and separate read and write grants stay in place. No log grant
+is added.
+
+The owner bounds firewall input and projected writes at 512 KiB.
+The feed retains its 256 KiB read limit. The guarded writer checks
+state under lock. Recovery retains v2 baselines and a shell path for
+removal without the worker. A timeout never retries a write automatically.
+LuCI uses text for notices and offers Retry Disable only with matching
+pending state. Host interruption checks cover both sides of the write.
+
+OpenWrt 25.12.5 guests on x86-64 and arm64 exercised upgrade from the
+public app with its automatic runtime dependency to a higher private
+app revision, including a pending firewall edit and uninstall recovery.
+A same-version reinstall can leave the old app in place. Manually pinned
+runtimes and physical router performance remain unverified.
+
 **2026-12-21 runtime firewall override (#1718).** Shell capture and locked
 writes refuse a visible /var/run/uci/firewall, including dangling symlinks.
 Independent removal preserves the marker. The native transaction already

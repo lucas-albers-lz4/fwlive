@@ -2,9 +2,10 @@
 'use strict';
 
 // Shared transaction for host fixtures and disposable installed-layout tests.
-import { fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci } from './direct.uc';
+import { fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { legacyMarkers, legacyUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
+import { forecast } from './wan-policy.uc';
 
 function begin(uci, state, action, hooks, expected) {
 	if (action == 'restore' && !hasBaseline(state))
@@ -28,6 +29,15 @@ function begin(uci, state, action, hooks, expected) {
 	const target = action == 'enable' ? toggleTarget(previous, true) :
 	               (action == 'restore' && previous !== off ? baseline : off);
 	const changed = previous !== target;
+	let forecastInput;
+	if (forecast && changed && (action === 'enable' || action === 'disable')) {
+		const count = forecast(view, target);
+		if (!snapshotMatches(uci, view))
+			return { error: 'firewall_commit_raced' };
+		if (count > (action === 'disable' ? 512 : 256) * 1024)
+			return { error: 'forecast_limit' };
+		forecastInput = view.original;
+	}
 	// Restore never replays old operator bits. Explicit Disable intentionally
 	// clears just bit zero even when an operator has changed the other bits.
 	if (action == 'restore' && decimal(off) != decimal(baseline))
@@ -74,7 +84,7 @@ function begin(uci, state, action, hooks, expected) {
 	}
 	saveReloadIntent(state, plan);
 	if (changed) {
-		const result = writeUci(uci, previous, target, identity, hooks);
+		const result = writeUci(uci, previous, target, identity, hooks, forecastInput);
 		if (result.error === 'commit_unverified')
 			return { ...plan, commitUnverified: true };
 		if (result.error)
@@ -96,11 +106,22 @@ function stillOwned(uci, state, plan) {
 function compensate(uci, state, plan) {
 	if (!stillOwned(uci, state, plan))
 		return false;
+	let forecastInput;
+	if (forecast) {
+		// An unrelated edit can expand the file during reload. Preserve
+		// the existing intent if compensation no longer fits.
+		const view = inspectUci(uci);
+		if (view.error || view.identity !== plan.identity || view.previous !== plan.target ||
+		    length(view.original) > 512 * 1024 || forecast(view, plan.previous) > 512 * 1024 ||
+		    !snapshotMatches(uci, view))
+			return false;
+		forecastInput = view.original;
+	}
 	const generation = bumpGeneration(state);
 	const rollback = { ...plan, generation, previous: plan.target, target: plan.previous };
 	saveReloadIntent(state, rollback);
 	const hooks = plan.legacy ? { stillCurrent: () => legacyUnchanged(state, plan.legacy, rollback) } : null;
-	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity, hooks);
+	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity, hooks, forecastInput);
 	return reverted.changed === true;
 }
 

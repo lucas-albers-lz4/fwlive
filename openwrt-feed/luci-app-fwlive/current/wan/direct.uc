@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
+import { listText, zoneSections } from './wan-policy.uc';
 
 // Each transaction has exclusive use of the writer savedir. The observer
 // loads committed configuration and checks the operator's default savedir.
@@ -91,14 +92,14 @@ function field(value) {
 	if (value === null)
 		return '';
 	if (type(value) == 'array')
-		value = join(' ', value);
+		value = listText(value);
 	if (type(value) != 'string' || index(value, chr(0)) >= 0 || match(value, /[\r\n]/))
 		return null;
 	return value;
 }
 
 function selectZone(ctx) {
-	const all = ctx.get_all('firewall');
+	const all = zoneSections(ctx);
 	if (type(all) != 'object')
 		return null;
 	let wan, binding;
@@ -292,11 +293,17 @@ export function toggleFixture(dir, enable, afterStage) {
 	return stage(uci, view, toggleTarget(view.previous, enable), { afterStage });
 };
 
+export function snapshotMatches(uci, view) {
+	return configBytes(uci) === view.original;
+};
+
 // Restore and rollback need the exact old spelling, including absence.
-export function writeUci(uci, expected, target, identity, hooks) {
+export function writeUci(uci, expected, target, identity, hooks, forecastInput) {
 	const view = inspectUci(uci);
 	if (view.error)
 		return view;
+	if (forecastInput !== null && view.original !== forecastInput)
+		return { error: 'firewall_commit_raced' };
 	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
 	return stage(uci, view, target, hooks);

@@ -13,7 +13,7 @@ source="$repo/experiments/wan-contract"
 libexec="$out/package/root/usr/libexec"
 destination="$libexec/fwlive-wan-native"
 install -d -m 0700 "$destination"
-for module in direct.uc state.uc lock.uc lifecycle.uc installed-map.uc installed-entry.uc installed-toggle.sh; do
+for module in direct.uc wan-policy.uc state.uc lock.uc lifecycle.uc installed-map.uc installed-entry.uc installed-toggle.sh; do
 	install -m 0600 "$source/$module" "$destination/$module"
 done
 

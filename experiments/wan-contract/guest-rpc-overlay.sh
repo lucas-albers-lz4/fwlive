@@ -20,7 +20,7 @@ ucode -S -e '
 	import { lstat } from "fs";
 	const d = lstat("/tmp/fw1505-rpc");
 	assert(d?.type == "directory" && d.uid == 0 && d.mode == 0700);
-	let files = ["installed-fixture.uc", "installed-map.uc", "direct.uc", "lifecycle.uc", "state.uc", "lock.uc", "guest-rpc-overlay.sh"];
+	let files = ["installed-fixture.uc", "installed-map.uc", "direct.uc", "wan-policy.uc", "lifecycle.uc", "state.uc", "lock.uc", "guest-rpc-overlay.sh"];
 	if (ARGV[0] == "1") push(files, "guest-applied-worker.sh", "applied-reader", "applied-ns");
 	for (let n in files) {
 		const f = lstat("/tmp/fw1505-rpc/" + n);
