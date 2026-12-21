@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Install a pinned private --bounded pair on a disposable OpenWrt 25.12.5 guest."""
+
+import argparse
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+runner = runpy.run_path(str(ROOT / "scripts/qemu-installed-native-smoke.py"))
+digest = runner["digest"]
+
+
+def guest():
+    # Share the board, read-only mount, package plan and nft assertions
+    # with the archived upgrade lab, without touching its inputs or tests.
+    source = (HERE.parent / "c1-apk-guest.sh").read_text()
+    setup, boundary, _ = source.partition("\ninstall_pair older Installing\n")
+    if not boundary:
+        raise ValueError("C1 guest setup changed")
+    for old, new in (
+        ("for feed in older newer;", "for feed in newer;"),
+        ("newer) version=0.1.68-r1; revision=1-r7", "newer) version=0.1.69-r1; revision=1-r9"),
+    ):
+        if setup.count(old) != 1:
+            raise ValueError(f"unexpected guest setup for {old}")
+        setup = setup.replace(old, new)
+    return setup + "\n. ./owner-cases.sh\n"
+
+
+def stage(args, work):
+    image = work / "base.img"
+    shutil.copyfile(args.image, image)
+    if digest(image) != runner["IMAGES"][args.arch]:
+        raise ValueError("unexpected raw OpenWrt image")
+    fixture = work / "stage"
+    fixture.mkdir()
+    pins = ROOT / "docs/evidence/issue-1664" / f"{args.arch}.sha256"
+    records = pins.read_text().splitlines()
+    for name in ("packages.adb", "ucode-mod-resolv-2026.07.09~b885dd0f-r5.apk"):
+        target = fixture / "base" / name
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(args.base / name, target)
+        if f"{digest(target)}  base/{name}" not in records:
+            raise ValueError(f"unrecognized base file {name}")
+    index = fixture / "newer"
+    index.mkdir()
+    for name in (
+        "fwlive-feed.rsa.pub",
+        "packages.adb",
+        "luci-app-fwlive-0.1.69-r1-noarch.apk",
+        f"luci-lib-fwlive-1-r9-{args.arch}.apk",
+    ):
+        shutil.copyfile(args.feed / name, index / name)
+    if digest(index / "fwlive-feed.rsa.pub") != args.key_sha256:
+        raise ValueError("public signing key fingerprint mismatch")
+    if digest(index / "luci-app-fwlive-0.1.69-r1-noarch.apk") != args.app_sha256:
+        raise ValueError("unexpected private application")
+    if digest(index / f"luci-lib-fwlive-1-r9-{args.arch}.apk") != args.lib_sha256:
+        raise ValueError("unexpected private runtime")
+    (fixture / "guest.sh").write_text(guest())
+    shutil.copyfile(HERE / "owner-cases.sh", fixture / "owner-cases.sh")
+    manifest = "".join(
+        f"{digest(path)}  {path.relative_to(fixture)}\n"
+        for path in sorted(fixture.rglob("*"))
+        if path.is_file()
+    )
+    (fixture / "SHA256SUMS").write_text(manifest)
+    (args.results / "SHA256SUMS").write_text(manifest)
+    subprocess.run(["mkfs.ext4", "-q", "-d", "stage", "fixture.ext4", "16M"], cwd=work, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arch", choices=runner["IMAGES"])
+    parser.add_argument("image", type=Path)
+    parser.add_argument("base", type=Path, help="archived OpenWrt base index and resolver APK")
+    parser.add_argument("feed", type=Path, help="private signed index, public key and APKs")
+    parser.add_argument("results", type=Path)
+    parser.add_argument("--key-sha256", required=True)
+    parser.add_argument("--app-sha256", required=True)
+    parser.add_argument("--lib-sha256", required=True)
+    parser.add_argument("--kvm", action="store_true")
+    args = parser.parse_args()
+    if args.kvm and args.arch != "x86_64":
+        parser.error("--kvm requires x86_64")
+    os.umask(0o077)
+    args.results.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory(prefix="fwlive-owner-") as directory:
+        work = Path(directory)
+        stage(args, work)
+        runner["boot"](args.arch, "wan-transitions", work, args.results, tcg=not args.kvm)
+
+
+if __name__ == "__main__":
+    main()

@@ -17,7 +17,8 @@ catch (e) {
 const result = type(run) === 'function'
 	? run(ARGV[0]) : { kind: 'failure', phase: 'capture' };
 // Keep a definite preflight refusal when optional zone names alone
-// would exceed the reader's 4096-byte limit including the delimiter.
+// would exceed the 4 KiB diagnostic budget. Larger frames are for
+// required selectors, not optional suggestions.
 if (result?.kind === 'reply' && result.body?.changed === false &&
     result.body.ok === false && result.body.wan_zone_candidates &&
     length(sprintf('%J', result)) >= 4096)

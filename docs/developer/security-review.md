@@ -1,5 +1,11 @@
 # Security review state
 
+**2026-12-21 private WAN admission (#1716, #1721).** Scoped review of
+worker lifetime, reply size and validation, package modes, installed
+contention and separate recovery. The experiment admits one owner per
+action. A killed owner can leave its reload running. No scheduled retry,
+ACL change or feed change. See [production readiness](../../experiments/wan-contract/owner-readiness.md).
+
 **2026-12-21 private reload owner (#1716).** Reviewed literal command
 selection, bounded reply framing, unknown outcomes, generation checks
 and explicit Disable across a package transition. Oversized refusal replies
@@ -2171,6 +2177,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Private WAN admission (#1716, #1721) | 2026-12-21 | Scoped manual, host and offline guest | [Owner limits](../../experiments/wan-contract/owner-readiness.md). Rejected duplicate actions preserve state. Independent recovery remains outside admission. |
 | Experimental WAN reload owner (#1716) | 2026-12-21 | Scoped manual, host and private guest | [Timeouts and recovery](../../experiments/wan-contract/reload-ownership.md). No ACL or installed feed changes. |
 | Standalone WAN recovery experiment (#1716) | 2026-12-21 | Scoped manual, host and private guest | [Study](../../experiments/wan-contract/recovery-study.md). The private helper preserves revision updates, identity checks and staged changes. No shell toggle fallback, ACL change or release path. Guest timings cannot establish a safe production input limit. |
 | C1 dispatcher name (#1704) | 2026-12-20 | Scoped manual and host | Each recipe selects one fixed companion at compile time. The C1 launcher checks the executable ucode file. If exec then fails, discovery returns an empty object and calls fail silently. The export fixture checks guard paths, executable modes and the library floor. The historical overlay alias stays outside both packages. ACLs, parent verification and worker lifetime are unchanged. Next, verify installed discovery and calls in disposable guests. Full audit deferred because the change adds no trust boundary. |

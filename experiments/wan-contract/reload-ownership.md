@@ -6,6 +6,10 @@ independent v2 restore path. Reject the in-process writer and the extra
 lock across reload. Neither can compensate for a failed reload after
 rpcd loses the dispatcher. These are private experiments on #1711.
 
+The [production readiness evaluation](owner-readiness.md) supersedes
+the original reply size and admission decisions below. Earlier results
+refer to the specified private builds.
+
 ## Why ownership matters
 
 On OpenWrt 25.12.5 x86-64 with 128 MiB, one vCPU and a 30-second rpcd
@@ -81,7 +85,7 @@ The worker uses the same transaction and finishes before printing its
 reply. The dispatcher selects one of two literal commands after request
 validation. No request text enters a shell command. A changed host
 transaction now has five successful execs instead of three. Missing
-modules detected before invocation report unavailable. The reader checks
+modules detected before invocation report unavailable. At 49e1700 the reader checked
 exit status, a 4 KiB frame bound and one terminal tab. Lost, truncated,
 malformed, duplicate, oversized or nonzero replies in the tests yield
 unknown outcome without a second transaction. If the optional list of zone names would overflow a preflight refusal,
@@ -135,8 +139,43 @@ Keep existing production limits and compatibility behavior. The study's
 
 ## Reply size follow-up
 
-After the optional-list fix, both SDKs produced an identical 80,291-byte
+At 49e1700, after the optional-list change, both SDKs produced an identical 80,291-byte
 app (7,131 bytes below simplified C1, SHA-256
 `440e35b90115b4b0ed3d67ab02605ae4378e5bfb35e0d97be3266bf5e06f7bd8`).
 The preceding timings refer to the earlier build. The change affects
 oversized refusal replies and leaves the worker lifetime unchanged.
+
+## Private per-action admission
+
+With the [same host prerequisites](recovery-study.md#host-reproduction),
+run the namespace tests below. For installed checks use the
+[reviewed stack export](owner-readiness.md#reproduce-the-installed-test).
+
+```sh
+d=experiments/wan-contract/dispatcher
+python3 -B "$d/test-reload-admission.py"
+```
+
+The bounded variant extends `--stop`. Each transaction owner tries a
+nonblocking exclusive flock before loading the writer. Enable and Disable
+each have a fixed, root-only directory under /var/run. Keep these inodes
+in place. The worker checks the directory ownership, mode and opened inode.
+A busy or invalid slot returns wan_logging_unavailable with changed false.
+Only the owning process keeps this descriptor through reload and settlement.
+The worker opens it with O_CLOEXEC. Poll admission deliberately passes its
+descriptor to child processes, which would let a background hook block
+later requests. The shared WAN transaction lock remains free during reload.
+
+Host checks used real UCI with a reload recorder. Six simultaneous requests
+for the same action produced one transaction in each direction. With an
+Enable held in reload, Disable entered and completed. Both duplicates were
+refused while both reloads waited. A fresh Enable succeeded after the first
+worker returned, for both late success and late failure. A surviving hook
+held no slot. Removing O_CLOEXEC in a control copy reproduced the blockage.
+The fixture also checks invalid paths and release on early worker exit.
+
+This limits live admitted owners to two. Rejected requests still launch
+a short-lived worker. There is no deadline, fairness guarantee or limit on
+orphaned reloads if a worker dies. A stuck Disable excludes another
+Disable. A busy fw4 lock can still delay both actions. Independent removal
+does not use these slots. Keep #1721 open pending lifetime and load testing.

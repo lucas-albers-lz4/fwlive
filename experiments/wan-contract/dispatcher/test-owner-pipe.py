@@ -22,6 +22,13 @@ def install(root):
         raise ValueError("expected a private fixture")
     dispatcher = root / t["APP"][1:] / "dispatcher.uc"
     wave["replace"](dispatcher, "/dispatch-toggle.uc", "/owner-pipe.uc")
+    # Bound the required selector before any write, including on a future
+    # change to the identity limit. No truncation and no retry.
+    wave["replace"](
+        root / wan / "direct-preflight.uc",
+        "if (!validZoneSelector(zone))",
+        "if (!validZoneSelector(zone) || length(zone) >= 16384)",
+    )
     for path in (worker, wan / "owner-pipe.uc"):
         with (root / path).open("xb") as out:
             out.write((HERE / path.name).read_bytes())
@@ -64,22 +71,31 @@ def long_refusal(tmp, direct, owner):
 
 
 def long_selector(tmp, direct, owner):
-    # A required field cannot simply be dropped after a successful write.
-    for action in wave["ACTIONS"]:
+    # Cover selectors larger than the original frame and a complete
+    # transaction close to the identity limit. Beyond it, refuse before write.
+    for size in (4096, 8192, 16240, 16384):
+        section = "z" * size
         for root in (direct, owner):
-            tree = tmp / "long-selector" / action / root.name
-            t["scenario"](tree, "normal", action)
-            section = "z" * 4096
+            tree = tmp / "long-selector" / str(size) / root.name
+            t["scenario"](tree, "normal", "enable")
+            (tree / "etc/fwlive").mkdir(exist_ok=True)
+            (tree / "etc/fwlive/logging.lock").touch()
             wave["replace"](tree / wave["BASE"], "zone 'wide'", f"zone '{section}'")
-            reply, paths = wave["call"](root, tree, action)
-            if root == direct:
+            for action in wave["ACTIONS"]:
+                before = t["snapshot"](tree)
+                reply, paths = wave["call"](root, tree, action)
+                if size >= 16384:
+                    assert reply == dict(
+                        ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"
+                    )
+                    assert "/etc/init.d/firewall" not in paths and t["snapshot"](tree) == before
+                    continue
                 assert reply == dict(ok=True, changed=True, wan_zone=section)
-            else:
-                assert reply == dict(
-                    ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown"
-                )
-            t["committed_once"](t["snapshot"](tree), paths, action)
-        print("PASS oversized required selector, no replay", action)
+                assert paths.count("/etc/init.d/firewall") == 1
+                assert (tree / wave["MARKER"]).exists() == (action == "enable")
+                want = 3 if action == "enable" else 2
+                assert wave["boundary"]["masks"](tree, wave["BASE"]) == [want, 4]
+        print("PASS selector boundary", size)
 
 
 def transport(tmp, owner):
@@ -104,7 +120,18 @@ def transport(tmp, owner):
         "nonzero": framed + " exit(1);",
         "two": framed + framed,
         "malformed": r"print('{\t');",
-        "oversized": r"printf('%J\t', { ...result, pad: sprintf('%04100d', 0) });",
+        "partial": r"printf('%J\t', {kind:'reply',body:{ok:true}});",
+        "null-success": r"printf('%J\t', {...result,body:{...result.body,changed:null}});",
+        "invalid-selector": r"printf('%J\t', {...result,body:{...result.body,wan_zone:'..'}});",
+        "extra-field": r"printf('%J\t', {...result,body:{...result.body,error:'unexpected'}});",
+        "contradiction": r"printf('%J\t', {...result,kind:'failure',phase:'capture'});",
+        "unknown": r"printf('%J\t', {kind:'delegate',reason:'other'});",
+        "duplicate-key": r"""printf('{"kind":"other","kind":"reply","body":%J}\t',result.body);""",
+        "trailing": r"printf('%J{}\t', result);",
+        "unknown-code": r"printf('%J\t', {kind:'reply',body:{ok:false,changed:false,wan_zone:'wide',error:'other'}});",
+        "changed-without-zone": r"printf('%J\t', {kind:'reply',body:{ok:false,changed:true,wan_zone:null,error:'no_wan_zone'}});",
+        "reload-without-zone": r"printf('%J\t', {kind:'reply',body:{ok:false,changed:false,wan_zone:null,error:'firewall_reload_failed'}});",
+        "oversized": r"printf('%J\t', { ...result, pad: sprintf('%016641d', 0) });",
     }.items():
         copy = tmp / "bad" / name
         shutil.copytree(owner, copy)
