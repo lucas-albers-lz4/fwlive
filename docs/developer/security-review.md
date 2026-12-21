@@ -10,7 +10,10 @@ is added.
 
 The owner bounds firewall input and projected writes at 512 KiB.
 The feed retains its 256 KiB read limit. The guarded writer checks
-state under lock. Recovery retains v2 baselines and a shell path for
+state under lock. It rechecks the combined file and staged bytes before
+reading UCI under the lock, including no-op actions. Contention tests
+grow the file after capture and verify that neither action advances
+generation or reloads above its limit. Recovery retains v2 baselines and a shell path for
 removal without the worker. A timeout never retries a write automatically.
 LuCI uses text for notices and offers Retry Disable only with matching
 pending state. Host interruption checks cover both sides of the write.

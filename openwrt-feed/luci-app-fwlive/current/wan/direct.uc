@@ -12,6 +12,17 @@ function privateDirectory(dir, uid, mode) {
 	assert(info?.type == 'directory' && info.uid === uid && !(info.mode & mode), 'unexpected UCI directory');
 }
 
+// The owner counts operator staging against the same input budget as
+// the committed file. The feed and standalone restore have no such limit.
+export function inputFits(uci, file) {
+	if (!uci.inputLimit)
+		return true;
+	const base = file ?? lstat(uci.config + '/firewall');
+	const delta = lstat(uci.observer + '/firewall');
+	return base?.type === 'file' && (!delta || delta.type === 'file') &&
+	       base.size + (delta?.size ?? 0) <= uci.inputLimit;
+};
+
 function validatePaths(uci, observeOnly) {
 	const config = uci.config, observer = uci.observer, overrides = uci.overrides;
 	const writer = uci.writer, uid = uci.uid, fixture = uci.fixture;
@@ -26,7 +37,7 @@ function validatePaths(uci, observeOnly) {
 		assert(!lstat('/tmp/.uci/firewall') && !lstat('/var/run/uci/firewall'), 'unexpected default UCI state');
 	const file = lstat(config + '/firewall');
 	assert(file?.type == 'file' && file.nlink == 1 && file.uid === uid && file.size > 0 &&
-	       (!fixture || file.size <= 4096), 'unexpected firewall configuration');
+	       (!fixture || file.size <= 4096) && inputFits(uci, file), 'unexpected firewall configuration');
 	for (let dir in observeOnly ? [observer] : [observer, writer]) {
 		const delta = lstat(dir + '/firewall');
 		assert(!delta || (delta.type == 'file' && delta.uid === uid && delta.nlink == 1), 'unexpected delta path');

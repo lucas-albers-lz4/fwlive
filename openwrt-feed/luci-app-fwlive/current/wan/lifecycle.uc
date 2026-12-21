@@ -2,7 +2,7 @@
 'use strict';
 
 // Shared transaction for host fixtures and disposable installed-layout tests.
-import { fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
+import { inputFits, fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { legacyMarkers, legacyUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 import { forecast } from './wan-policy.uc';
@@ -34,7 +34,7 @@ function begin(uci, state, action, hooks, expected) {
 		const count = forecast(view, target);
 		if (!snapshotMatches(uci, view))
 			return { error: 'firewall_commit_raced' };
-		if (count > (action === 'disable' ? 512 : 256) * 1024)
+		if (count > uci.inputLimit)
 			return { error: 'forecast_limit' };
 		forecastInput = view.original;
 	}
@@ -180,10 +180,17 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 	let uci = openUci(observeFirst);
 	try {
 		const plan = withLock(state, function() {
+			// Preflight can precede contention. Recheck before reading UCI
+			// or advancing even a no-op generation. Keep the action limit
+			// local to admission and commit, not later rollback.
+			const inputLimit = forecast && action !== 'restore' ? (action === 'disable' ? 512 : 256) * 1024 : null;
+			let locked = inputLimit ? { ...uci, inputLimit } : uci;
+			if (!inputFits(locked))
+				return { error: 'forecast_limit' };
 			if (observeFirst) {
 				// Pending edits lose to lock failure but precede intent recovery.
 				// If cleared while waiting, only the original WAN may proceed.
-				const current = observeUci(uci, expected);
+				const current = observeUci(locked, expected);
 				if (current.error === 'firewall_changes_pending')
 					return current;
 				if (current.error)
@@ -199,8 +206,9 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 					}
 				}
 				uci = openUci(false);
+				locked = inputLimit ? { ...uci, inputLimit } : uci;
 			}
-			return begin(uci, state, action, hooks, expected);
+			return begin(locked, state, action, hooks, expected);
 		}, onRetry, retries);
 		if (!plan.reload)
 			return plan;

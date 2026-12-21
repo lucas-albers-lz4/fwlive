@@ -3,6 +3,8 @@
 """Check the complete local owner export in isolated host namespaces."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 APP = "/usr/libexec/fwlive-poll/"
@@ -123,6 +126,36 @@ def run(root, tree, *args, request=b"{}"):
     paths = [re.search(r'execve\("([^"]+)"', line)[1] for line in launches]
     assert paths[1:2] == [UC], (paths, proc.stderr)
     return proc, paths[1:]
+
+
+def growth_while_waiting(root, scratch):
+    for action, limit in (("enable", LIMIT), ("disable", 2 * LIMIT)):
+        for mask in ("2", "3"):
+            tree = scratch / f"waiting-{action}-{mask}"
+            initialize(tree)
+            cfg = tree / BASE
+            raw = FIREWALL.replace("log '2'", f"log '{mask}'").encode()
+            cfg.write_bytes(raw)
+            lock = tree / "etc/fwlive/logging.lock"
+            lock.parent.mkdir()
+            with ThreadPoolExecutor(max_workers=1) as pool, lock.open("w") as stream:
+                fcntl.flock(stream, fcntl.LOCK_EX)
+                future = pool.submit(call, root, tree, action)
+                # The private writer directory is created only after capture.
+                deadline = time.monotonic() + 5
+                while not (tree / "var/run/fwlive/wan-writer").exists():
+                    assert time.monotonic() < deadline and not future.done(), (action, mask)
+                    time.sleep(0.005)
+                # A comment disappears during normalization, so an output-only
+                # check would allow this input even on the write path.
+                cfg.write_bytes(raw + b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                assert cfg.stat().st_size == limit + 1
+                before = snapshot(tree)
+                fcntl.flock(stream, fcntl.LOCK_UN)
+                reply, paths = future.result()
+            assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
+            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+            print("PASS input growth after capture", action, mask)
 
 
 def snapshot(tree):
@@ -361,6 +394,7 @@ def size_notice(root, scratch):
     before_disable_commit(root, scratch, cases)
     for rollback in (False, True):
         pending_cases(root, scratch / f"stop-{rollback}", cases, rollback)
+    growth_while_waiting(root, scratch)
     compensation_growth(root, scratch)
     subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
 
