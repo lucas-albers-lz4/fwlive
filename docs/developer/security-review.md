@@ -1531,6 +1531,20 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-20 — experimental direct WAN identity size (#1708)
+
+- Source. The [direct preflight](../../experiments/wan-contract/owner-routing.md#larger-identities-in-the-direct-dispatcher)
+  retains the snapshot checks and passes an unmodified identity in memory.
+  Its separate size budget includes nested escaping and room for rollback.
+  No change to command arguments, installed ACLs, recovery encoding, locked
+  comparison or the separate shell handoff.
+- Host. The private dispatcher checks promotion and compensation at the
+  ceiling, staged refusal before retry, and delegation beyond either bound.
+  Successful direct calls launch only the dispatcher and reload path.
+- Next. Keep the independent restore and CLI paths under review for large
+  identities across package replacement. No production change or new
+  full-pass trigger.
+
 ### 2026-12-20 — isolated WAN dispatcher prototype (#1708)
 
 - Source. The experimental C1 copy changes only toggle dispatch. Fixed

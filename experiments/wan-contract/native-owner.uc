@@ -3,7 +3,7 @@
 
 // Experiment only. The authorized caller supplies fixed paths and operations.
 // A delegate result is possible only before entering the transaction.
-import { captureToggle } from './preflight.uc';
+import { captureToggle } from './direct-preflight.uc';
 import { installedReply, validZoneSelector } from './installed-map.uc';
 import { bindingKind } from './owner-binding.uc';
 
@@ -21,7 +21,7 @@ export function runToggle(action, paths, proc, checkIdentity, transact) {
 		if (!validZoneSelector(capture?.zone))
 			return { kind: 'failure', phase };
 
-		const binding = bindingKind(capture.expected?.identity);
+		const binding = bindingKind(capture.expected?.identity, true);
 		if (binding === 'ambiguous')
 			return { kind: 'delegate', reason: 'binding' };
 		if (binding !== 'compatible')

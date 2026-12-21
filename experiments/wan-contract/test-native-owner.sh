@@ -17,7 +17,7 @@ cp -R "$pkg/root" "$owner/root"
 (cd "$pkg" && sh current/prepare.sh "$owner/root")
 lib=$owner/root/usr/libexec
 wan=$lib/fwlive-wan-native
-cp "$here/owner-binding.uc" "$here/native-owner.uc" "$here/test-native-owner.uc" "$wan/"
+cp "$here/direct-preflight.uc" "$here/owner-binding.uc" "$here/native-owner.uc" "$here/test-native-owner.uc" "$wan/"
 for dir in "$control" "$owner"; do
 	mkdir "$dir/config" "$dir/overrides" "$dir/delta" "$dir/writer"
 	: >"$dir/lock"

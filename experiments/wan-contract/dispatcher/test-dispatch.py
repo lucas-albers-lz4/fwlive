@@ -35,6 +35,15 @@ def check_sources():
         return before, rest.split("\n}", 1)[1]
 
     assert outside_toggle(C1 / "dispatcher.uc") == outside_toggle(HERE / "dispatcher.uc")
+    # The only preflight difference allowed is the in-process size decision.
+    stock = (PKG / "current/wan/preflight.uc").read_text()
+    direct = (HERE.parent / "direct-preflight.uc").read_text()
+    assert (
+        direct.replace("import { fitsDirect } from './owner-binding.uc';\n", "").replace(
+            "!fitsDirect(identity, expected)", "length(sprintf('%J', identity)) >= 16384"
+        )
+        == stock
+    )
     original = (PKG / "current/wan/toggle.sh").read_text()
     compat = (HERE / "wan-compat.sh").read_text()
     start = original.index("\twan_log_capture_toggle ")
@@ -56,7 +65,7 @@ def prepare(root, candidate):
     shutil.copyfile(source / adapter, app / adapter)
     (app / adapter).chmod(0o700)
     if candidate:
-        for module in ("owner-binding.uc", "native-owner.uc"):
+        for module in ("owner-binding.uc", "native-owner.uc", "direct-preflight.uc"):
             shutil.copyfile(HERE.parent / module, wan / module)
         for module in ("dispatch-toggle.uc", "compat-check.uc"):
             shutil.copyfile(HERE / module, wan / module)
@@ -240,8 +249,12 @@ def compare(roots, tmp, action, case):
         assert not proc.stderr and proc.returncode == 0, (case, proc.stderr, proc.stdout)
         reply = json.loads(proc.stdout)
         files = snapshot(tree)
+        if case == "large":
+            # Each UCI writer leaves its own empty delta file behind.
+            delta = "var/run/fwlive/wan-writer/firewall" if candidate else "tmp/.uci/firewall"
+            assert files.pop(delta) == b""
         outputs.append((reply, files, paths))
-        if case in COMPAT:
+        if case in COMPAT and not (candidate and case in ("large", "large-empty")):
             adapter = APP + ("wan-compat.sh" if candidate else "wan.sh")
             assert paths[1] == adapter and paths.count(adapter) == 1
             if candidate:
@@ -255,7 +268,7 @@ def compare(roots, tmp, action, case):
             assert reply == dict(
                 ok=False,
                 changed=False,
-                wan_zone=None if case == "empty" else "wide",
+                wan_zone=None if case in ("empty", "large-empty") else "wide",
                 error="wan_zone_identity_changed",
             ), (case, reply)
             files.pop("etc/fwlive/logging.lock", None)
@@ -317,6 +330,82 @@ def cycle(roots, tmp):
         histories.append(history)
     assert histories[0] == histories[1]
     print("PASS persistent four-call cycle")
+
+
+def identity_budget(root, tmp):
+    """Exercise the real serializer, compensation and an explicit retry."""
+
+    def fixture(name, value, field="custom"):
+        tree = tmp / "budget" / name
+        initialize(tree)
+        config = tree / "etc/config/firewall"
+        config.write_text(
+            FIREWALL.replace(" option name 'wan'", f" option name 'wan'\n option {field} '{value}'")
+        )
+        return tree
+
+    def failed_reload(tree):
+        (tree / "tmp/fail").touch()
+        proc, paths = run(root, tree, "call", "enable_wan_logging")
+        assert not proc.stderr and proc.returncode == 0 and paths == [UC, *RELOAD], paths
+        assert json.loads(proc.stdout)["error"] == "firewall_reload_failed"
+        files = snapshot(tree)
+        data = files["var/run/fwlive/wan-log-reload-intent"]
+        intent = json.loads(data)
+        assert len(data) <= 32768 and intent["generation"] == 2
+        assert intent["previous"] == "3" and intent["target"] == "2"
+        assert files["tmp/reloads"] == b"reload\n"
+        assert b"option log '2'" in files["etc/config/firewall"]
+        return intent["identity"]
+
+    # Calibrate the fixed JSON overhead from an actual saved identity.
+    identity = failed_reload(fixture("small", "x"))
+    overhead = len(json.dumps(identity)) - 1
+    payload = "x" * (32512 - overhead)
+    edge = fixture("edge", payload)
+    saved = failed_reload(edge)
+    assert len(json.dumps(saved)) == 32512 and json.loads(saved)["custom"] == payload
+    # A pending operator edit must block a retry without consuming evidence.
+    delta = edge / "tmp/.uci/firewall"
+    delta.write_text("firewall.local.log='6'\n")
+    before = snapshot(edge)
+    proc, paths = run(root, edge, "call", "enable_wan_logging")
+    assert not proc.stderr and proc.returncode == 0 and paths == [UC]
+    assert json.loads(proc.stdout)["error"] == "firewall_changes_pending"
+    assert snapshot(edge) == before
+    delta.unlink()
+    (edge / "tmp/fail").unlink()
+    for action in ("enable", "disable"):
+        proc, paths = run(root, edge, "call", action + "_wan_logging")
+        assert not proc.stderr and proc.returncode == 0 and paths == [UC, *RELOAD]
+        assert json.loads(proc.stdout) == dict(ok=True, changed=True, wan_zone="wide")
+        assert not (edge / "var/run/fwlive/wan-log-reload-intent").exists()
+        assert payload in (edge / "etc/config/firewall").read_text()
+    assert not (edge / "etc/fwlive/wan-log-baseline-v2").exists()
+    print("PASS maximum direct identity, failed reload, explicit retry and Disable")
+
+    # Stop precisely at delegation. Neither writer may run in these fixtures.
+    adapter = root / APP[1:] / "wan-compat.sh"
+    original = adapter.read_bytes()
+    try:
+        adapter.write_text("#!/bin/sh\necho delegate\n")
+        for name, value, field in [
+            ("over", payload + "x", "custom"),
+            ("escaped", '"' * 9000, "custom"),
+            ("long-binding", "x" * 17000, "device"),
+        ]:
+            tree = fixture(name, value, field)
+            initial = snapshot(tree)
+            for action in ("enable", "disable"):
+                proc, paths = run(root, tree, "call", action + "_wan_logging")
+                assert proc.returncode == 0 and not proc.stderr and proc.stdout == b"delegate\n"
+                assert paths == [UC, APP + "wan-compat.sh"]
+                files = snapshot(tree)
+                files.pop("etc/fwlive/logging.lock", None)
+                assert files == initial
+            print("PASS pre-write delegation", name)
+    finally:
+        adapter.write_bytes(original)
 
 
 def failures(root, tmp):
@@ -383,6 +472,7 @@ def main(tmp):
         ):
             compare(roots, tmp, action, case)
     cycle(roots, tmp)
+    identity_budget(roots[1], tmp)
     failures(roots[1], tmp)
 
 
