@@ -86,3 +86,61 @@ operator edits require separate coverage. Keep recovery evidence when
 the outcome is unknown. Neither model establishes wall-clock bounds,
 protection against repeated owner deaths or equivalence to OpenWrt.
 Existing rollback proofs remain separate.
+
+## Repeated interruption and operator edits
+
+WanReloadEdits starts with two orphaned reloads and a newer request.
+It explores every service order and allows a further operator commit at
+any point. Revision numbers stand for successive configurations. The
+model assumes each read sees one complete committed configuration and
+each application either installs that snapshot or leaves rules unchanged.
+It excludes partial writes, concurrent application outside the lock,
+and changes by detached hooks.
+
+The fresh-read model passed NoRegression in 136 states. Cached input
+failed by applying an older revision after a newer one. A stronger claim
+also failed with fresh input. An operator can commit **after** rendering
+and **before** application. The live revision can then lag the latest
+commit without ever moving backwards. No setting of a deadline changes
+this sequence. The full runner checks three positive configurations and
+nine expected counterexamples.
+
+### Guest reproduction
+
+Follow the [installed test setup](../owner-readiness.md#reproduce-the-installed-test).
+Pass `--reorder` to test-owner-guest.py with a fresh results directory.
+The disposable fixture pauses two same-action reloads before service
+locking. For each it verifies the owner command through the ancestor
+chain and interrupts the worker. Both children remain. The test checks
+the unknown reply and compares hashes of the intent, generation, baseline
+and configuration around interruption. It tries the opposite operation
+with staged changes, verifies refusal without mutation, clears the fixture
+edit, and submits the opposite operation explicitly.
+
+The second child drains with an unrelated edit staged. Its nft input
+must equal the newest request's input and the staged file must survive.
+The oldest child drains after a committed WAN mask edit and a new named DROP rule. The mask
+alone matches the first request, so both the captured input and the live
+input_wan chain must contain the new rule. The live logging rules
+must reflect the operator's mask. Both Enable and Disable start a round.
+After uninstall the stock control pauses nft after input capture, commits
+a changed WAN mask, and checks live rules before and after a separate reload.
+
+### Diagnostic experiment
+
+Run `ucode -S experiments/wan-contract/dispatcher/test-observe-intent.uc`.
+The guest also runs this test and samples real intent records through the
+installed decoders. The observer takes two generation readings around the
+intent read. Read failure or generation disagreement yields unknown.
+An absent record means only that this sample saw no intent. The reads are
+advisory and cannot establish an atomic snapshot or process liveness.
+
+A session can retain the previous sample. The observer measures seconds
+since the first matching observation on a monotonic clock, independent of
+wall time. At 30, 120 and 300 seconds it reports delayed, prolonged and
+possibly stalled evidence. These are experimental display thresholds.
+A new action or generation, loss of evidence, or backward clock reading
+resets the interval. Discard history on reconnect or reboot. The guest
+uses separate samples around owner death and synthetic times for boundary
+tests. Nothing polls in the background or writes state, and no RPC or UI
+contract changes.

@@ -7,13 +7,16 @@ trap 'rm -rf "$scratch"' EXIT
 jar="$scratch/tla2tools.jar"
 cp "${TLA2TOOLS_JAR:?set TLA2TOOLS_JAR to the project TLC jar}" "$jar"
 echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $jar" | sha256sum -c -
-cp "$here/WanReloadLifecycle.tla" "$here/WanReloadOrder.tla" "$scratch/"
+cp "$here/WanReloadLifecycle.tla" "$here/WanReloadOrder.tla" "$here/WanReloadEdits.tla" "$scratch/"
 cd "$scratch"
 check() {
 	local policy=$1 code=$2 expected=$3 status=0 model=${5:-WanReloadLifecycle}
 	{
 		echo 'SPECIFICATION Spec'
-		if [[ $model = WanReloadOrder ]]; then
+		if [[ $model = WanReloadEdits ]]; then
+			echo "CONSTANT Cached = $6"
+			echo "INVARIANT $4"
+		elif [[ $model = WanReloadOrder ]]; then
 			echo "CONSTANT Mode = \"$policy\""
 			echo 'INVARIANT Latest'
 		else
@@ -45,3 +48,7 @@ check witness 0 'Model checking completed. No error has been found.' NoLateApply
 check parallel 12 'Invariant Latest is violated' '' WanReloadOrder
 check cached 12 'Invariant Latest is violated' '' WanReloadOrder
 check serialized 0 'Model checking completed. No error has been found.' '' WanReloadOrder
+
+check freshEdits 0 'Model checking completed. No error has been found.' NoRegression WanReloadEdits FALSE
+check cachedEdits 12 'Invariant NoRegression is violated' NoRegression WanReloadEdits TRUE
+check duringEdit 12 'Invariant AlwaysCurrent is violated' AlwaysCurrent WanReloadEdits FALSE

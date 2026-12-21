@@ -64,7 +64,11 @@ def stage(args, work):
     if digest(index / f"luci-lib-fwlive-1-r9-{args.arch}.apk") != args.lib_sha256:
         raise ValueError("unexpected private runtime")
     (fixture / "guest.sh").write_text(guest(args.both_timeout))
-    shutil.copyfile(HERE / "owner-cases.sh", fixture / "owner-cases.sh")
+    case = "owner-reorder.sh" if args.reorder else "owner-cases.sh"
+    shutil.copyfile(HERE / case, fixture / "owner-cases.sh")
+    if args.reorder:
+        for script in ("observe-intent.uc", "guest-observe.uc", "test-observe-intent.uc"):
+            shutil.copyfile(HERE / script, fixture / script)
     manifest = "".join(
         f"{digest(path)}  {path.relative_to(fixture)}\n"
         for path in sorted(fixture.rglob("*"))
@@ -85,7 +89,10 @@ def main():
     parser.add_argument("--key-sha256", required=True)
     parser.add_argument("--app-sha256", required=True)
     parser.add_argument("--lib-sha256", required=True)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--reorder", action="store_true",
+                       help="interrupt two owners before service locking and release in reverse order")
+    modes.add_argument(
         "--both-timeout",
         action="store_true",
         help="also let the second call time out and restart rpcd before releasing fw4",
