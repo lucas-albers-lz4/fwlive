@@ -43,7 +43,7 @@ changes run against shared directories on the host or a deployed router.
 Use the [native host prerequisites](recovery-study.md#host-reproduction),
 a clean detached checkout of the WAN fixes at
 `18953c9f5bade547f02da4db762ed04c5d5889ea` in `stack`, an absolute
-`scratch` directory and an absolute LuCI `FWLIVE_I18N_SCAN` path.
+`scratch` directory and the absolute path to a LuCI checkout in `luci`.
 Keep every artifact local. The assembler expects the LOCAL-ONLY marker
 and refuses to overwrite a destination.
 
@@ -53,7 +53,7 @@ python3 -B "$d/test-owner-pipe.py"
 python3 -B "$d/test-reload-admission.py"
 python3 -B "$d/test-reload-interruption.py"
 (cd "$stack" && ./scripts/upstream-cut.sh --local-native "$scratch/native")
-export FWLIVE_I18N_SCAN
+export FWLIVE_I18N_SCAN="$luci/build/i18n-scan.pl"
 python3 -B "$d/prepare-native-pair.py" --bounded "$scratch/native" "$scratch/bounded"
 ```
 

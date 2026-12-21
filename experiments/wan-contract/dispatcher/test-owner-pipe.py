@@ -98,6 +98,37 @@ def long_selector(tmp, direct, owner):
         print("PASS selector boundary", size)
 
 
+def selector_before_identity(tmp, owner):
+    # Isolate preflight from the independent fitsDirect() size check.
+    # If preflight misses this selector, fail before entering the real writer.
+    copy = tmp / "selector-probe"
+    shutil.copytree(owner, copy)
+    wave["replace"](
+        copy / wan / "direct-preflight.uc",
+        "const id = section['.name'];",
+        "const id = exit(77);",
+    )
+    for action in wave["ACTIONS"]:
+        for size in (16383, 16384):
+            tree = tmp / "preflight" / action / str(size)
+            t["scenario"](tree, "normal", action)
+            section = "z" * size
+            wave["replace"](tree / wave["BASE"], "zone 'wide'", f"zone '{section}'")
+            before = t["snapshot"](tree)
+            reply, paths = wave["call"](copy, tree, action)
+            if size == 16383:
+                # Probe reached. Nonzero worker exit is deliberately inconclusive.
+                assert reply == dict(
+                    ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown"
+                )
+            else:
+                assert reply == dict(
+                    ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"
+                )
+            assert paths == [t["UC"], "/bin/sh", t["UC"]] and before == t["snapshot"](tree)
+            print("PASS selector before identity", action, size)
+
+
 def transport(tmp, owner):
     for name in ("reload-owner.uc", "dispatch-toggle.uc", "owner-pipe.uc"):
         copy = tmp / "missing" / name
@@ -235,6 +266,7 @@ def main(tmp):
             print("PASS transaction parity", action, case)
     long_refusal(tmp, direct, owner)
     long_selector(tmp, direct, owner)
+    selector_before_identity(tmp, owner)
     transport(tmp, owner)
     explicit_stop(tmp, control, owner)
 
