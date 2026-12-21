@@ -1215,3 +1215,7 @@ msgstr "没有符合筛选条件的事件"
 
 msgid "Source IP"
 msgstr "源 IP"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:74
+msgid "A temporary firewall configuration is active. WAN logging cannot be changed safely."
+msgstr "临时防火墙配置正在使用中，无法安全地更改 WAN 日志记录设置。"
