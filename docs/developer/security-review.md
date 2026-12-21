@@ -1,5 +1,11 @@
 # Security review state
 
+**2026-12-21 private reload owner (#1716).** Reviewed literal command
+selection, bounded reply framing, unknown outcomes, generation checks
+and explicit Disable across a package transition. The extra worker can
+outlive the caller and has no separate deadline. Keep this isolated from
+the feed. See [reload ownership](../../experiments/wan-contract/reload-ownership.md).
+
 **2026-12-21 private package evaluation (#1716).** The fixture assembler
 uses a fresh copy of the marked local export. Disposable guests tested
 worker loss, independent uninstall recovery, conflicting edits and failed
@@ -2164,6 +2170,7 @@ change. This scoped smoke review is not a full security audit.
 
 | Surface | Last reviewed | Depth | Notes |
 |---------|---------------|-------|-------|
+| Experimental WAN reload owner (#1716) | 2026-12-21 | Scoped manual, host and private guest | [Timeouts and recovery](../../experiments/wan-contract/reload-ownership.md). No ACL or installed feed changes. |
 | Standalone WAN recovery experiment (#1716) | 2026-12-21 | Scoped manual, host and private guest | [Study](../../experiments/wan-contract/recovery-study.md). The private helper preserves revision updates, identity checks and staged changes. No shell toggle fallback, ACL change or release path. Guest timings cannot establish a safe production input limit. |
 | C1 dispatcher name (#1704) | 2026-12-20 | Scoped manual and host | Each recipe selects one fixed companion at compile time. The C1 launcher checks the executable ucode file. If exec then fails, discovery returns an empty object and calls fail silently. The export fixture checks guard paths, executable modes and the library floor. The historical overlay alias stays outside both packages. ACLs, parent verification and worker lifetime are unchanged. Next, verify installed discovery and calls in disposable guests. Full audit deferred because the change adds no trust boundary. |
 | Fixed peer readers (#1703) | 2026-12-20 | Scoped manual and host | Both build recipes require fixed PEER_PATH values. Neither worker takes nft arguments. Only rules.uc invokes nft. The native cut test compiles both binaries, checks target separation and rejects extra arguments. No change to ACLs, namespace isolation, deadlines or byte caps. Next, check both workers in installed guests. Full audit deferred because this delta changes no input or privilege boundary. |

@@ -177,13 +177,13 @@ exit 1""",
             )
 
 
-def overrides(tmp, roots):
+def overrides(tmp, roots, changed=boundary["changed"]):
     # #1718: a matching file and a dangling link must both block mutation.
     # Use only the standalone shell copied by independent_restore.
     for root in roots:
         tree = tmp / "override" / root.name
         t["initialize"](tree)
-        boundary["changed"](root, tree, "enable")
+        changed(root, tree, "enable")
         marker = (tree / MARKER).read_bytes()
         override = tree / OVERRIDE
         for dangling in (False, True):

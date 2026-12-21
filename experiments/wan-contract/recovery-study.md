@@ -5,6 +5,9 @@ second toggle writer and still recover the saved filter bit without the
 WAN worker. Keep independent shell recovery. The input limits need more
 work before shipping, especially on routers with many firewall sections.
 
+The [reload ownership follow-up](reload-ownership.md) evaluates the
+open questions below and rules out the in-process writer for promotion.
+
 ## What changed
 
 The only caller of commit_wan_log_change in the filtered helper always

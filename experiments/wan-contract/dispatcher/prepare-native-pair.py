@@ -39,7 +39,7 @@ def install_study(app):
     )
 
 
-def prepare(source, destination, study=False):
+def prepare(source, destination, study=False, owner=False, stop=False):
     if not __debug__:
         raise RuntimeError("fixture transformations require assertions")
     source = source.resolve(strict=True)
@@ -62,8 +62,13 @@ def prepare(source, destination, study=False):
         app = pair / "applications/luci-app-fwlive"
         root = app / "root"
         native["replace"](app / "Makefile", " fwlive-poll/wan.sh", "")
-        if study:
+        if study or owner or stop:
             install_study(app)
+            if owner or stop:
+                worker = runpy.run_path(str(HERE / "test-owner-pipe.py"))
+                worker["install"](root)
+                if stop:
+                    worker["allow_explicit_stop"](root)
         else:
             install_candidate(root)
             native["install"](root)
@@ -84,5 +89,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--study", action="store_true", help="include WAN fixes and baseline-only commit"
     )
+    parser.add_argument(
+        "--owner", action="store_true", help="run study toggles in a separate ucode worker"
+    )
+    parser.add_argument(
+        "--stop",
+        action="store_true",
+        help="also test explicit Disable for empty binding entries on the owner layout",
+    )
     args = parser.parse_args()
-    prepare(args.source, args.destination, args.study)
+    prepare(args.source, args.destination, args.study, args.owner, args.stop)
