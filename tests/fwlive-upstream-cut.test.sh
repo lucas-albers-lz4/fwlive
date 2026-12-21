@@ -925,7 +925,9 @@ mkdir -p "$LOCALE_REPO/$c1"
 cp "$ROOT/$c1/"{entry.uc,dispatcher.uc,policy.uc,admission.uc,fwlive,wan.sh,hot.uc} "$LOCALE_REPO/$c1/"
 # Harmless source formatting must survive checkout and SDK preparation.
 printf '\n// Preserve this spacing.  \n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
-git -C "$LOCALE_REPO" add "$runtime" "$c1"
+owner_src=native/luci-app-fwlive/root/usr/libexec
+cp -a "$ROOT/native" "$LOCALE_REPO/"
+git -C "$LOCALE_REPO" add "$runtime" "$c1" "$owner_src"
 git -C "$LOCALE_REPO" commit -q -m 'native runtime fixture'
 native="$CUT_WORK/native"
 cut="$LOCALE_REPO/scripts/upstream-cut.sh"
@@ -935,6 +937,25 @@ for option in --replace --allow-dirty; do
 	fi
 done
 git -C "$LOCALE_REPO" config status.showUntrackedFiles no
+# An empty status stream is meaningful only when Git succeeded.
+mkdir "$CUT_WORK/git-status-bin"
+cat > "$CUT_WORK/git-status-bin/git" <<'SH'
+#!/bin/sh
+if [ "$1" = status ] && [ "$5" = "$FAIL_STATUS_PATH" ]; then
+	exit 71
+fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$CUT_WORK/git-status-bin/git"
+for src in "$owner_src" "$runtime" "$c1"; do
+	if REAL_GIT="$(command -v git)" FAIL_STATUS_PATH="$src" PATH="$CUT_WORK/git-status-bin:$PATH" \
+		"$cut" --local-native "$native" >"$CUT_WORK/status.log" 2>&1; then
+		die "native export ignored failed Git status for $src"
+	fi
+	grep -Fxq "ERROR: cannot check Git status under $src" "$CUT_WORK/status.log" || die "wrong status failure for $src"
+	[[ ! -e "$native" ]] || die "status failure left output"
+done
+ok "native export refuses a failed Git status for every selected source"
 touch "$LOCALE_REPO/$c1/uncommitted"
 if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture accepted dirty C1 sources"
@@ -950,7 +971,7 @@ if "$cut" --local-native "$native" >/dev/null 2>&1; then
 	die "native fixture accepted a dirty app"
 fi
 rm "$LOCALE_REPO/$PKG/uncommitted"
-"$cut" --local-native "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
+"$cut" --local-native --wan-shell-control "$native" >"$CUT_WORK/native.log" 2>&1 || die "$(cat "$CUT_WORK/native.log")"
 verify_logd_cut() {
 	local out="$1" rpc="$1/root/usr/libexec/rpcd/fwlive"
 	if grep -REn 'LEGACY_POLL_SERIES|poll-legacy|file_snapshot|file_byte_limited|log:file:|filePosition|observeFile|serverFileByteLimited' "$out"; then
@@ -1144,22 +1165,31 @@ for removed in fwlive-logging-compat.sh fwlive-adaptive-cap.sh fwlive-log-filter
 	fwlive-poll/{fwlive-stock.sh,admission.sh,peer-dispatch.sh}; do
 	[[ ! -e "$exec_dir/$removed" ]] || die "unexpected shell reader $removed"
 done
-# The opt-in owner export uses complete committed files. Neither the feed
-# launcher nor the baseline native fixture depends on these sources.
-owner_src=native/luci-app-fwlive/root/usr/libexec
+# Only an explicit comparison export can select the former shell adapter.
 owner_pair="$CUT_WORK/owner"
-cp -a "$ROOT/native" "$LOCALE_REPO/"
-git -C "$LOCALE_REPO" add "$owner_src"
-git -C "$LOCALE_REPO" commit -qm 'native owner fixture'
-if "$cut" --wan-owner "$owner_pair" >/dev/null 2>&1; then
-	die "owner accepted outside the private native cut"
-fi
-printf '\n' >>"$LOCALE_REPO/$owner_src/fwlive-poll/dispatcher.uc"
-if "$cut" --local-native --wan-owner "$owner_pair" >/dev/null 2>&1; then
+for mode in --wan-owner --wan-shell-control; do
+	if "$cut" "$mode" "$owner_pair" >/dev/null 2>&1; then
+		die "accepted $mode outside the private native cut"
+	fi
+	[[ ! -e "$owner_pair" ]] || die "invalid mode left output"
+done
+for first in --wan-owner --wan-shell-control; do
+	second=--wan-owner
+	[[ "$first" != "$second" ]] || second=--wan-shell-control
+	if "$cut" --local-native "$first" "$second" "$owner_pair" >/dev/null 2>&1; then
+		die "accepted conflicting WAN modes"
+	fi
+	[[ ! -e "$owner_pair" ]] || die "conflicting modes left output"
+done
+dispatcher="$owner_src/fwlive-poll/dispatcher.uc"
+printf '\n' >>"$LOCALE_REPO/$dispatcher"
+if "$cut" --local-native "$owner_pair" >/dev/null 2>&1; then
 	die "owner accepted a dirty dispatcher"
 fi
-git -C "$LOCALE_REPO" restore -- "$owner_src"
-"$cut" --local-native --wan-owner "$owner_pair" >"$CUT_WORK/owner.log" 2>&1 || die "$(cat "$CUT_WORK/owner.log")"
+git -C "$LOCALE_REPO" restore -- "$dispatcher"
+"$cut" --local-native "$owner_pair" >"$CUT_WORK/owner.log" 2>&1 || die "$(cat "$CUT_WORK/owner.log")"
+"$cut" --local-native --wan-owner "$CUT_WORK/alias" >"$CUT_WORK/alias.log" 2>&1 || die "$(cat "$CUT_WORK/alias.log")"
+diff -r "$owner_pair" "$CUT_WORK/alias"
 owner_app="$owner_pair/applications/luci-app-fwlive"
 owner_exec="$owner_app/root/usr/libexec"
 cp "$native/luci.mk" "$owner_pair/"
@@ -1213,9 +1243,28 @@ for name in sorted(shared):
 PY
 ok "shared WAN modules and standalone removal routines agree"
 ok "native owner selects committed modules and preserves ACL, entry and permissions"
+for probe in missing symlink tracker; do
+	case "$probe" in
+		missing) rm "$LOCALE_REPO/$dispatcher" ;;
+		symlink) ln -sf ../fwlive-logging.sh "$LOCALE_REPO/$dispatcher" ;;
+		tracker) printf '\n// issue #56789\n' >>"$LOCALE_REPO/$dispatcher" ;;
+	esac
+	git -C "$LOCALE_REPO" commit -qam "owner $probe probe"
+	if LC_ALL=C "$cut" --local-native "$CUT_WORK/owner-$probe" >"$CUT_WORK/$probe.log" 2>&1; then
+		die "default cut accepted $probe owner dispatcher"
+	fi
+	case "$probe" in
+		missing) reason='pathspec' ;;
+		symlink) reason='symlink is not supported' ;;
+		tracker) reason='post-rewrite artifact leakage' ;;
+	esac
+	grep -F "$reason" "$CUT_WORK/$probe.log" | grep -F 'dispatcher.uc' >/dev/null || die "unexpected $probe failure"
+	git -C "$LOCALE_REPO" restore --source=HEAD^ --staged --worktree -- "$dispatcher"
+	git -C "$LOCALE_REPO" commit -qam 'restore owner dispatcher'
+done
 printf '\n// issue #56789\n' >>"$LOCALE_REPO/$c1/dispatcher.uc"
 git -C "$LOCALE_REPO" commit -qam 'dispatcher tracker probe'
-if "$cut" --local-native "$CUT_WORK/tracker" >"$CUT_WORK/tracker.log" 2>&1; then
+if "$cut" --local-native --wan-shell-control "$CUT_WORK/tracker" >"$CUT_WORK/tracker.log" 2>&1; then
 	die "native fixture accepted C1 tracker reference"
 fi
 grep -Fq 'fwlive-poll/dispatcher.uc' "$CUT_WORK/tracker.log"

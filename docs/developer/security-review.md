@@ -8,7 +8,8 @@ The owner rejects a mismatched feed policy. The public launchers, RPC
 routes and separate read and write grants stay in place. No log grant
 is added.
 
-The owner bounds firewall input and projected writes at 512 KiB.
+The owner bounds input and projected writes at 256 KiB for Enable
+and 512 KiB for Disable.
 The feed retains its 256 KiB read limit. The guarded writer checks
 state under lock. It rechecks the combined file and staged bytes before
 reading UCI under the lock, including no-op actions. Contention tests
@@ -21,8 +22,9 @@ pending state. Host interruption checks cover both sides of the write.
 OpenWrt 25.12.5 guests on x86-64 and arm64 exercised upgrade from the
 public app with its automatic runtime dependency to a higher private
 app revision, including a pending firewall edit and uninstall recovery.
-A same-version reinstall can leave the old app in place. Manually pinned
-runtimes and physical router performance remain unverified.
+A same-version reinstall can leave the old app in place. The #1730 guest
+checks below also cover an explicit 1-r7 pin. No automatic migration
+ships for pinned installs. Physical router performance remains unverified.
 
 **2026-12-21 runtime firewall override (#1718).** Shell capture and locked
 writes refuse a visible /var/run/uci/firewall, including dangling symlinks.
@@ -1590,6 +1592,25 @@ currently rests on.
 should carry a note saying what would raise it.
 
 ## Surface coverage map
+
+### Private native WAN default (#1730)
+
+- Source and host. Only the private two-package export changes its
+  default. The explicit shell comparison mode is local. Both selectors
+  together or outside that mode fail. Dirty, missing and symlinked owner
+  sources stop the cut. Host tests inject an empty, unsuccessful Git
+  status for each of the owner, runtime and C1 trees. Each failure stops
+  the export before it creates output. There is no fallback to the shell dispatcher.
+- The 512 KiB status ceiling is separate from the 256 KiB Enable and
+  512 KiB Disable limits on combined input and on projected writes.
+  Independent v2 shell removal remains available without the worker.
+- The pinned-runtime guest case requires zero simulated package actions
+  before removing the explicit APK world request. It compares inventory,
+  world, pending edits, baseline and active logging before upgrading.
+  None of this test logic runs in installation hooks.
+- The app, library, ACL and RPC entry are unchanged from the reviewed
+  owner export. No new privileges or runtime inputs. Full audit deferred
+  because the delta selects existing modules only for a private fixture.
 
 ### C1 discovery failures during dispatcher loading (#1690)
 

@@ -115,7 +115,7 @@ OpenWrt uses that repository as the LuCI feed.
 
 ## Private native package experiment
 
-Use a clean checkout of both feed packages and `experiments/ucode-rpcd/c1/`. Give the command a new
+Use a clean checkout of both feed packages, `experiments/ucode-rpcd/c1/` and `native/luci-app-fwlive/`. Give the command a new
 destination directory. This mode refuses `--replace` and `--allow-dirty`.
 
 The command creates a private fixture. Use the fixture only for local tests.
@@ -125,6 +125,11 @@ Keep it separate from the public feed and the legacy IPKs.
 work=$(mktemp -d)
 ./scripts/upstream-cut.sh --local-native "$work/pair"
 ```
+
+The [native WAN owner](../../native/README.md) is the default for this
+fixture. The former `--wan-owner` option is still accepted. For comparison,
+use `--local-native --wan-shell-control` in a separate directory. Only that
+control installs `fwlive-poll/wan.sh` and the original C1 dispatcher.
 
 The fixture records the source commit in `LOCAL-ONLY`. Copy both directories
 into the same isolated LuCI feed.
@@ -176,7 +181,7 @@ companion path is `/usr/libexec/fwlive-poll/fwlive.uc`. The standalone
 feed guard keeps its shell entry at `fwlive.sh`. The C1 entry loads `dispatcher.uc`
 in the guarded process and returns an empty discovery object on load failure.
 The app also installs the policy, admission, window, fingerprint,
-WAN adapter and transaction helpers. The stock companion and shell
+WAN transaction helpers and independent removal library. The stock companion and shell
 readers are absent. No SDK step parses or assembles RPC code.
 `Build/Prepare/luci-app-fwlive` restores private modes after Git checkout
 for both release and SNAPSHOT builds.
@@ -188,10 +193,10 @@ APK. Check the installed modes separately.
 |---|---|---|---|
 | `fwlive` | App | `/usr/libexec/rpcd/fwlive` | `0700` |
 | `entry.uc` | App | `/usr/libexec/fwlive-poll/fwlive.uc` | `0700` |
-| `dispatcher.uc` | App | `/usr/libexec/fwlive-poll/dispatcher.uc` | `0600` |
+| `dispatcher.uc` from the native owner | App | `/usr/libexec/fwlive-poll/dispatcher.uc` | `0600` |
 | `admission.uc` | App | `/usr/libexec/fwlive-poll/admission.uc` | `0600` |
 | `policy.uc` | App | `/usr/libexec/fwlive-poll/policy.uc` | `0600` |
-| `wan.sh` | App | `/usr/libexec/fwlive-poll/wan.sh` | `0700` |
+| `dispatch-toggle.uc` | App | `/usr/libexec/fwlive-wan-native/dispatch-toggle.uc` | `0600` |
 | `hot.uc` | Library | `/usr/libexec/fwlive-poll-runtime/hot.uc` | `0600` |
 
 Check the ACL, poll fingerprint and WAN modules separately. Under

@@ -12,8 +12,9 @@
 # as real files with clean history, regenerable on demand.
 #
 # Usage: ./scripts/upstream-cut.sh [--replace] [--allow-dirty] [outdir]
-#        ./scripts/upstream-cut.sh --local-native [--wan-owner] NEW_DIRECTORY
-#   --local-native exports a private two-package build fixture only.
+#        ./scripts/upstream-cut.sh --local-native [--wan-owner | --wan-shell-control] NEW_DIRECTORY
+#   --local-native uses the native WAN owner for a private package pair.
+#   --wan-owner is a compatible alias. --wan-shell-control selects the old test pair.
 #   outdir defaults to out/upstream/luci-app-fwlive/
 #   Split lands on a temporary branch; --replace updates upstream/luci-app-fwlive.
 #   Uncommitted edits under openwrt-feed/luci-app-fwlive refuse the cut unless
@@ -32,14 +33,28 @@ REPLACE_CANONICAL=0
 ALLOW_DIRTY=0
 LOCAL_NATIVE=0
 WAN_OWNER=0
+WAN_CONTROL=0
 OWNER=native/luci-app-fwlive/root/usr/libexec
 NATIVE_HEAD=HEAD
 RUNTIME=openwrt-feed/fwlive-poll-runtime
 C1=experiments/ucode-rpcd/c1
+require_clean_native_source() {
+	local dirty
+	if ! dirty=$(git status --porcelain --untracked-files=all -- "$1"); then
+		echo "ERROR: cannot check Git status under $1" >&2
+		exit 1
+	fi
+	if [[ -n "$dirty" ]]; then
+		echo "ERROR: uncommitted changes under $1" >&2
+		exit 1
+	fi
+}
+
 OUT=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--wan-owner) WAN_OWNER=1; shift ;;
+		--wan-shell-control) WAN_CONTROL=1; shift ;;
 		--local-native) LOCAL_NATIVE=1; shift ;;
 		--replace) REPLACE_CANONICAL=1; shift ;;
 		--allow-dirty) ALLOW_DIRTY=1; shift ;;
@@ -61,25 +76,22 @@ while [[ $# -gt 0 ]]; do
 			;;
 	esac
 done
-if [[ "$WAN_OWNER" == 1 ]]; then
-	if [[ "$LOCAL_NATIVE" != 1 || -n "$(git status --porcelain --untracked-files=all -- "$OWNER")" ]]; then
-		echo "ERROR: --wan-owner requires --local-native and clean owner sources" >&2
-		exit 1
-	fi
+if [[ "$WAN_OWNER" == 1 && "$WAN_CONTROL" == 1 ]] ||
+	[[ "$LOCAL_NATIVE" == 0 && ( "$WAN_OWNER" == 1 || "$WAN_CONTROL" == 1 ) ]]; then
+	echo "ERROR: choose at most one WAN mode, only with --local-native" >&2
+	exit 1
 fi
 if [[ "$LOCAL_NATIVE" == 1 ]]; then
+	if [[ "$WAN_CONTROL" == 0 ]]; then
+		WAN_OWNER=1
+		require_clean_native_source "$OWNER"
+	fi
 	if [[ -z "$OUT" || "$REPLACE_CANONICAL" == 1 || "$ALLOW_DIRTY" == 1 ]]; then
 		echo "ERROR: --local-native requires a new directory and cannot use --replace or --allow-dirty" >&2
 		exit 1
 	fi
-	if [[ -n "$(git status --porcelain --untracked-files=all -- "$RUNTIME")" ]]; then
-		echo "ERROR: uncommitted changes under $RUNTIME" >&2
-		exit 1
-	fi
-	if [[ -n "$(git status --porcelain --untracked-files=all -- "$C1")" ]]; then
-		echo "ERROR: uncommitted changes under $C1" >&2
-		exit 1
-	fi
+	require_clean_native_source "$RUNTIME"
+	require_clean_native_source "$C1"
 	NATIVE_ROOT="$OUT"
 	OUT="$NATIVE_ROOT/applications/luci-app-fwlive"
 	NATIVE_RUNTIME="$NATIVE_ROOT/libs/luci-lib-fwlive"

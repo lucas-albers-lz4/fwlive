@@ -11,8 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The private LuCI package pair uses the native WAN owner by default.
+  The public feed keeps its existing launchers (#1730).
 - LuCI explains when a WAN logging change is still waiting for confirmation.
-  The opt-in local WAN owner export also offers Retry Disable when a saved
+  The local native export also offers Retry Disable when a saved
   change still needs a firewall reload (#1716).
 - On OpenWrt 25.12, Live View now reports when it cannot read WAN logging
   status and links to the firewall zone settings. Previously, a large
