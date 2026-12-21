@@ -181,3 +181,33 @@ printf '%s' "$answer" | jq -e '.reloads == 1 and .result.changed == false and (.
 [ ! -e "$fixture_marker" ]
 [ ! -e "$fixture/reload-intent" ]
 echo 'PASS old explicit Disable retains marker, typed cleanup preserves off value'
+
+# 27 header bytes + 31 JSON framing bytes + 2719 six-byte escapes +
+# newline + ten mask digits and newline fill the 16 KiB budget exactly.
+boundary() {
+	{
+		printf "config zone 'wide'\n option name 'wan'\n option log '0000000002'\n list device '"
+		printf '%02719d' 0 | tr '0' '\001'
+		printf "%s'\n" "$1"
+	} >"$file"
+	[ "$(wc -c <"$file")" -lt 4096 ]
+}
+boundary ''
+success "$new" enable
+[ "$(wc -c <"$fixture_marker")" -eq 16384 ]
+success "$new" restore
+[ "$(native get firewall.wide.log)" = 0000000002 ]
+[ ! -e "$fixture_marker" ]
+boundary x
+cp "$file" "$fixture/config.saved"
+cp "$fixture/generation" "$fixture/gen.saved"
+answer=$(worker "$new" enable)
+printf '%s' "$answer" | jq -e '.reloads == 0 and .result.error == "state_failed"' >/dev/null
+cmp "$file" "$fixture/config.saved"
+cmp "$fixture/generation" "$fixture/gen.saved"
+[ ! -e "$fixture_marker" ]
+[ ! -e "$fixture_marker.new" ]
+[ ! -e "$fixture/reload-intent" ]
+[ ! -s "$fixture/delta/firewall" ]
+[ ! -s "$fixture/writer/firewall" ]
+echo 'PASS exact 16 KiB marker and one-byte overflow refusal'

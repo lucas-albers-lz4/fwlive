@@ -335,11 +335,16 @@ then the original mask line. A missing option is null. List order, item
 boundaries and empty items survive. The reader compares exact bytes derived
 from the current selection. No marker-controlled data becomes a selector.
 This tests one serializer version. A durable format would need a stable
-encoding across upgrades. The fixture's 4 KiB config limit also leaves the
-16 KiB marker bound and larger inputs for separate qualification.
+encoding across upgrades. A configuration below the 4 KiB fixture limit
+can still expand substantially in JSON. With the tested serializer, 2,719
+control bytes and a ten-digit mask yield an exact 16 KiB marker. Restore
+succeeds at that limit. One extra ASCII byte blocks Enable before generation
+advances, with no staging, marker publication or reload.
 
 For network and device, replacing a quoted, split or empty-element list
-with its CLI text as a scalar blocks restore. Adding an empty list element
+with its CLI text as a scalar blocks restore. Split items retain the same
+flattened text. A quoted item also gains literal quote characters in the
+replacement scalar. Adding an empty list element
 to a previously absent field also blocks restore. Restoring the original
 binding permits exact recovery of 002. The test also exercises an unset
 mask and refusal of truncated, extended and conflicting evidence.
