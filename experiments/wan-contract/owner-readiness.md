@@ -8,44 +8,49 @@ slot even if a child is still applying rules.
 
 ## What the experiment changes
 
-The [earlier package](reload-ownership.md) could leave eight live owners
-after eight Disable calls timed out behind the same fw4 lock in a
-128 MiB guest. The calls drained on release. This is a controlled overlap
-test. The frequency of this condition on deployed routers is unknown.
+In a 128 MiB guest, the [earlier package](reload-ownership.md) left eight
+owners waiting after eight Disable calls timed out. All eight finished
+when the test released the fw4 lock. How often requests overlap on
+deployed routers is unknown.
 
-In the bounded variant both slots are independent of the logging lock.
-The worker locks a stable, root-owned private directory before preflight.
-Opening it with close-on-exec prevents a background hook from keeping the
-lock. Slot creation and acquisition races, a surviving hook and a negative
-control with an inherited descriptor are covered by test-reload-admission.py.
-A refused duplicate reports wan_logging_unavailable and changed false
+The bounded variant uses two slots independent of the logging lock.
+Each worker locks a root-owned private directory before preflight.
+Close-on-exec prevents background hooks from retaining the lock.
+`test-reload-admission.py` covers concurrent creation, acquisition, a
+surviving hook and a negative control with an inherited descriptor.
+
+A refused duplicate reports `wan_logging_unavailable` and `changed: false`
 for that invocation. An earlier request may still be changing the firewall.
-There can still be short-lived workers waiting to attempt admission.
+Short-lived workers can still start before admission.
 
-The former 4 KiB limit could turn an ordinary committed result into an
-unknown outcome with a long section ID. Private preflight now bounds the
-required ASCII selector below 16 KiB before transaction entry. The pipe
-allows another 256 bytes for fixed fields, an error and a final tab.
-Optional zone suggestions keep a separate 4 KiB budget. The reader checks
-the child exit, framing, canonical encoding, fields and result types.
-Truncated, contradictory and unsupported frames cannot trigger replay.
-Both ends are trusted package files. This validates a private protocol
-and cannot detect a worker deliberately reporting a well-formed lie.
+The former 4 KiB reply limit could hide a successful commit with a long
+section ID. Preflight now requires an ASCII selector shorter than 16 KiB.
+The pipe allows another 256 bytes for fixed fields, an error and a final tab.
+Optional zone suggestions have a separate 4 KiB budget.
 
-The private build starts with the reviewed WAN stack. It keeps its UI,
-status and rollback fixes together, avoids copying the feed template over
-the LuCI export and scans the final translated sources. The fixture strips
-group and other write bits from the staged app payload. No permission
-changes run against shared directories on the host or a deployed router.
+The reader checks the child exit, framing, canonical encoding, fields and
+result types. Truncated, contradictory and unsupported frames cannot
+trigger replay. The protocol assumes both package files are trustworthy.
+It cannot detect an intentionally false but valid response.
+
+The private build starts with the reviewed WAN fixes. It keeps the UI,
+status and rollback changes together. It scans the final LuCI sources
+for translations. The fixture removes group and other write permissions
+from the staged app files. It never changes shared directories on the
+host or a deployed router.
 
 ## Reproduce the installed test
 
-Use the [native host prerequisites](recovery-study.md#host-reproduction),
-a clean detached checkout of the WAN fixes at
-`18953c9f5bade547f02da4db762ed04c5d5889ea` in `stack`, an absolute
-`scratch` directory and the absolute path to a LuCI checkout in `luci`.
-Keep every artifact local. The assembler expects the LOCAL-ONLY marker
-and refuses to overwrite a destination.
+Use the [native host prerequisites](recovery-study.md#host-reproduction).
+Keep every artifact local. Set these variables to absolute paths.
+
+* Set `stack` to a clean detached checkout of the WAN fixes at
+  `18953c9f5bade547f02da4db762ed04c5d5889ea`.
+* Set `scratch` to a private working directory.
+* Set `luci` to the LuCI checkout that supplies the scanner.
+
+The assembler requires the LOCAL-ONLY marker. It refuses to overwrite
+an existing destination.
 
 ```sh
 d=experiments/wan-contract/dispatcher
@@ -57,33 +62,36 @@ export FWLIVE_I18N_SCAN="$luci/build/i18n-scan.pl"
 python3 -B "$d/prepare-native-pair.py" --bounded "$scratch/native" "$scratch/bounded"
 ```
 
-Build the bounded pair in the offline 25.12.5 SDK. Supply the raw stock
-image, archived base index and resolver APK directory, and a private feed
-directory containing packages.adb, fwlive-feed.rsa.pub, the noarch
-0.1.69-r1 app and 1-r9 target library. Use the public key and APK digests
-recorded by the trusted build. Never put a signing key in the fixture.
-Run with Python including pexpect, qemu-img, system QEMU and mkfs.ext4.
-Use x86_64 with optional --kvm or aarch64_generic with the QEMU EFI image.
+Build the bounded pair in the offline 25.12.5 SDK. Use Python with
+pexpect, qemu-img, system QEMU and mkfs.ext4.
+
+* Set `image` to the raw stock image.
+* Set `base` to the directory with the archived base index and resolver APK.
+* Set `feed` to the private directory with packages.adb and fwlive-feed.rsa.pub.
+  The same directory must contain the noarch 0.1.69-r1 app and 1-r9 target library.
+* Use the public key and APK digests recorded by the trusted build.
+  Never put a private signing key in the fixture.
+* Set `arch` to `x86_64` or `aarch64_generic`. On x86-64, optionally add
+  `--kvm`. ARM64 requires the QEMU EFI image.
 
 ```sh
 python3 -B "$d/test-owner-guest.py" "$arch" "$image" "$base" "$feed" "$scratch/results" \
     --key-sha256 "$public_key_digest" --app-sha256 "$app_digest" --lib-sha256 "$lib_digest"
 ```
 
-For a second run use a new results directory and add `--both-timeout`.
-This keeps the lock until both clients have lost their replies. It
-restarts rpcd, checks system and logging status calls, repeats each
-request while the two owners are still blocked, and compares the saved
-state before permitting either reload to finish.
+For a second run, use a new results directory. Add `--both-timeout` to
+hold the lock until both clients lose their replies. The test restarts
+rpcd and checks system and logging status calls. It repeats both requests
+while the owners are blocked. It compares the saved state before release.
 
-The runner reuses the existing offline guest setup, verifies source image,
-base packages and candidate pins, and checks the signed index in the guest.
-It installs the packages, checks ownership and modes, holds the real fw4
-lock past the 30-second rpcd timeout, observes both actions in both orders,
-and checks UCI state, marker, generation and live nft logging before and
-after drain. It also removes the package while logging is active. An
-offline guest overlay is discarded at exit. Do not run the shell fragment
-on a router.
+The runner verifies the image, base packages and candidate pins. The
+offline guest checks the signed index, installs the packages and verifies
+ownership and modes. It holds the fw4 lock past the 30-second rpcd
+timeout. It tests both action orders and checks UCI, marker, generation
+and live nft rules before and after release.
+
+The test removes the package while logging is active. The runner discards
+the guest overlay at exit. Do not run the shell fragment on a router.
 
 ## Installed results
 
@@ -100,12 +108,8 @@ distinct name let both complete the entire cleanup check. Earlier lab
 permission probes also assumed a stat CLI missing from the stock guest.
 The checked-in test uses ucode lstat.
 
-On x86-64 both request orders recovered after restarting rpcd following
-the timeout, for a late success and for a simulated late failure. A separate
-25-cycle test issued Enable, unchanged Enable, Disable and unchanged Disable
-each round, verified actual nft state and read back status. All 26 rpcd
-descriptor samples including the initial reading were 11, with a service
-restart after round four. This short check cannot exclude long-term leaks.
+On x86-64 both request orders recovered after an rpcd restart following
+the timeout. The cases covered late success and simulated failure.
 Chromium exercised normal and lost replies in both directions at widths
 of 1,366 and 390 pixels.
 
@@ -113,31 +117,56 @@ of 1,366 and 390 pixels.
 
 Both architectures handled a restart after two timeouts in either order.
 Duplicate actions left the committed configuration, generation, marker
-and intent unchanged. After release the owners drained, the intent was
-gone and nft matched the second action. This is evidence for recovery
-when the underlying service resumes. It does not prove recovery from a
-permanent hang.
+and intent unchanged. When the lock was released, both owners finished.
+The intent was gone and nft matched the second action.
+Recovery from a permanent hang remains unproven.
 
-The final 20-scenario matrix included delayed reload success and failure,
-worker loss after rendering, explicit recovery and reboot, conflicting
-markers, staged edits, long selectors, hook lifetime, and upgrade and
-removal. All 20 x86-64 scenarios passed. ARM64 passed 19 as written.
-The final assertion of the rule-count run required oom_kill in
-/proc/vmstat. The ARM64 guest lacks this counter. Every toggle, live rule
-count and cleanup check passed. A diagnostic rerun confirmed the absent
-counter and found no out-of-memory event in the kernel log. The missing
-measurement remains unavailable. On the 900-rule case, Enable and Disable
-took 1.14 seconds each on x86-64 KVM and 20.71 and 20.86 seconds on
-emulated ARM64. Do not extrapolate these single samples to real routers.
+The 20 scenarios covered delayed success and failure, worker loss after
+rendering, explicit recovery, reboot and conflicting markers. They also
+covered staged edits, long selectors, hook lifetime, upgrade and removal.
+All 20 x86-64 scenarios passed. ARM64 passed 19 as written.
 
-A separate local SDK build changed only the app package revision from
-0.1.69-r1 to 0.1.69-r2 to force a real upgrade from simplified C1.
-Extracted application files were identical to the tested candidate.
+The rule-count test required `oom_kill` in `/proc/vmstat`. The ARM64
+guest lacks that counter. Every toggle, live rule count and cleanup check
+passed. A diagnostic rerun confirmed the missing counter and found no
+out-of-memory event in the kernel log.
+
+With 900 added rules, Enable and Disable each took 1.14 seconds on x86-64
+KVM. The same actions took 20.71 and 20.86 seconds on emulated ARM64.
+Do not extrapolate these single samples to physical routers.
+
+A local SDK build changed only the app package revision from 0.1.69-r1
+to 0.1.69-r2. That revision forced a real upgrade from simplified C1.
+The extracted application files matched the tested candidate. No release
+version changed.
+
 On both targets the upgrade preserved idle and enabled settings, pending
-operator edits, and other mask bits. Reinstall, reboot, removal without
-the transaction worker and explicit Disable with empty binding elements
-also passed. These were offline packages with local indexes. No release
-version was changed.
+operator edits and other mask bits. Reinstall, reboot and removal without
+the transaction worker passed. Explicit Disable with empty binding
+elements also passed.
+
+## Repeated use on x86-64
+
+A 25-cycle guest test issued Enable, unchanged Enable, Disable and
+unchanged Disable each round. It verified nft state and read back status.
+The test restarted rpcd after round four. All 26 descriptor samples
+including the initial reading were 11.
+
+A separate one-hour session used the same 128 MiB guest configuration.
+It alternated Enable and Disable once per minute and read logging status
+every five seconds. All 60 changes and 720 reads passed. Each round
+checked the live rules, marker, intent and generation. Active removal was
+tested separately. The session ended with logging off and clean removal.
+
+| Observation | Result |
+| --- | --- |
+| rpcd open file descriptors | 11 at all 61 samples |
+| rpcd resident memory | 1,888–1,896 KiB, ending at 1,892 KiB |
+| Guest available memory | 34,860–39,388 KiB |
+| Toggle time including reply checks | 60–390 ms, 70 ms median |
+
+The test sampled guest uptime in 10 ms units. Timing included the test client
+and reply validation. One guest-hour cannot rule out long-term leaks.
 
 ## Promotion criteria
 
