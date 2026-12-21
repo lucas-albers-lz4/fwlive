@@ -2,7 +2,8 @@
 
 **2026-12-21 private reload owner (#1716).** Reviewed literal command
 selection, bounded reply framing, unknown outcomes, generation checks
-and explicit Disable across a package transition. The extra worker can
+and explicit Disable across a package transition. Oversized refusal replies
+omit only optional zone suggestions. The extra worker can
 outlive the caller and has no separate deadline. Keep this isolated from
 the feed. See [reload ownership](../../experiments/wan-contract/reload-ownership.md).
 

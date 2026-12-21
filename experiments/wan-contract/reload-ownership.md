@@ -84,7 +84,14 @@ transaction now has five successful execs instead of three. Missing
 modules detected before invocation report unavailable. The reader checks
 exit status, a 4 KiB frame bound and one terminal tab. Lost, truncated,
 malformed, duplicate, oversized or nonzero replies in the tests yield
-unknown outcome without a second transaction. The worker and its modules
+unknown outcome without a second transaction. If the optional list of zone names would overflow a preflight refusal,
+omit the list and retain the refusal. With 250 non-WAN zones both actions
+still report no_wan_zone and changed false without reloading. A required
+field cannot be dropped this way. With a 4,096-character section ID
+the worker changed the setting once and the parent reported an unknown
+outcome. Account for that limitation before considering production.
+
+The worker and its modules
 are trusted package files. There is no new deadline or process-tree
 supervision. Killing the worker itself can still interrupt cleanup.
 A wedged hook can tie up workers. Resolve lifetime and concurrency limits
@@ -106,7 +113,7 @@ that malformed zones can apply logging.
 
 ## Installed evidence
 
-Private SDK builds for x86-64 and armv8 produced the same 80,163-byte
+At ab8fab0, private SDK builds for x86-64 and armv8 produced the same 80,163-byte
 --stop app APK (SHA-256
 `3792d03084cd15127c60ff5a937c0c5ed1a970fd07a0ae93ee4d573a37e374ae`).
 That saves 7,259 bytes against simplified C1. Shell remains 1,328 lines
@@ -114,7 +121,7 @@ including the adapter. Guest checks used local signed indexes, pinned
 package files and disposable overlays. The timing gates above were
 guest-only instrumentation. The host tests do not boot these guests.
 
-On x86-64, upgrade, reinstall, reboot and removal without the worker
+On x86-64 and ARM64, upgrade, reinstall, reboot and removal without the worker
 preserved or restored the expected state. Chromium at 1366 and 390 px
 covered both actions with normal and lost replies. The lost reply did
 not cause a second write. Keep the separate UI question in #1720.
@@ -125,3 +132,11 @@ active rules. These observations cannot predict tail latency or the
 [mixed workload](recovery-study.md#real-reloads-on-the-earlier-filtered-package).
 Keep existing production limits and compatibility behavior. The study's
 256 KiB Enable and 512 KiB status and Disable split remains experimental.
+
+## Reply size follow-up
+
+After the optional-list fix, both SDKs produced an identical 80,291-byte
+app (7,131 bytes below simplified C1, SHA-256
+`440e35b90115b4b0ed3d67ab02605ae4378e5bfb35e0d97be3266bf5e06f7bd8`).
+The preceding timings refer to the earlier build. The change affects
+oversized refusal replies and leaves the worker lifetime unchanged.

@@ -44,6 +44,44 @@ def allow_explicit_stop(root):
     )
 
 
+def long_refusal(tmp, direct, owner):
+    for action in wave["ACTIONS"]:
+        tree = tmp / "no-wan" / action
+        t["initialize"](tree)
+        (tree / wave["BASE"]).write_text(
+            "".join(
+                f"config zone 'inside{i}'\n option name 'inside_network_{i}'\n" for i in range(250)
+            )
+        )
+        before = t["snapshot"](tree)
+        reference, _ = wave["call"](direct, tree, action)
+        assert reference["error"] == "no_wan_zone" and reference["changed"] is False
+        assert len(reference.pop("wan_zone_candidates")) == 250
+        reply, paths = wave["call"](owner, tree, action)
+        assert reply == reference, reply
+        assert paths == [t["UC"], "/bin/sh", t["UC"]] and before == t["snapshot"](tree)
+        print("PASS bounded no-zone reply", action)
+
+
+def long_selector(tmp, direct, owner):
+    # A required field cannot simply be dropped after a successful write.
+    for action in wave["ACTIONS"]:
+        for root in (direct, owner):
+            tree = tmp / "long-selector" / action / root.name
+            t["scenario"](tree, "normal", action)
+            section = "z" * 4096
+            wave["replace"](tree / wave["BASE"], "zone 'wide'", f"zone '{section}'")
+            reply, paths = wave["call"](root, tree, action)
+            if root == direct:
+                assert reply == dict(ok=True, changed=True, wan_zone=section)
+            else:
+                assert reply == dict(
+                    ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown"
+                )
+            t["committed_once"](t["snapshot"](tree), paths, action)
+        print("PASS oversized required selector, no replay", action)
+
+
 def transport(tmp, owner):
     for name in ("reload-owner.uc", "dispatch-toggle.uc", "owner-pipe.uc"):
         copy = tmp / "missing" / name
@@ -168,6 +206,8 @@ def main(tmp):
                 results.append((reply, t["snapshot"](tree)))
             assert results[0] == results[1], (case, action)
             print("PASS transaction parity", action, case)
+    long_refusal(tmp, direct, owner)
+    long_selector(tmp, direct, owner)
     transport(tmp, owner)
     explicit_stop(tmp, control, owner)
 

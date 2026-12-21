@@ -16,4 +16,10 @@ catch (e) {
 }
 const result = type(run) === 'function'
 	? run(ARGV[0]) : { kind: 'failure', phase: 'capture' };
+// Keep a definite preflight refusal when optional zone names alone
+// would exceed the reader's 4096-byte limit including the delimiter.
+if (result?.kind === 'reply' && result.body?.changed === false &&
+    result.body.ok === false && result.body.wan_zone_candidates &&
+    length(sprintf('%J', result)) >= 4096)
+	delete result.body.wan_zone_candidates;
 printf('%J\t', result);
