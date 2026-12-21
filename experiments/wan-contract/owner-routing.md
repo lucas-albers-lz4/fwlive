@@ -319,3 +319,40 @@ withdrawn, an explicit Enable and Disable must preserve the custom option.
 A one-byte overflow, an escape-heavy option and an oversized device field
 stop at a delegation sentinel before any writer. These last tests establish
 routing only. They do not qualify recovery by an older package.
+
+## Typed baseline experiment
+
+Run `dash experiments/wan-contract/test-typed-marker.sh` and repeat with
+`busybox ash` using the same native UCI environment as the binding tests.
+The script prepares a private control and copies it. In the copy it passes
+the two raw binding values alongside the flat fields and replaces only the
+marker prefix encoder. Each command starts a new process. The test invokes
+the lifecycle directly with synthetic reloads, bypassing RPC and preflight.
+
+The candidate writes a single file at the fixture's existing baseline path.
+A V3 header precedes a JSON array of name, stable section, network and device,
+then the original mask line. A missing option is null. List order, item
+boundaries and empty items survive. The reader compares exact bytes derived
+from the current selection. No marker-controlled data becomes a selector.
+This tests one serializer version. A durable format would need a stable
+encoding across upgrades. The fixture's 4 KiB config limit also leaves the
+16 KiB marker bound and larger inputs for separate qualification.
+
+For network and device, replacing a quoted, split or empty-element list
+with its CLI text as a scalar blocks restore. Adding an empty list element
+to a previously absent field also blocks restore. Restoring the original
+binding permits exact recovery of 002. The test also exercises an unset
+mask and refusal of truncated, extended and conflicting evidence.
+
+**Downgrade blocks automatic recovery.** Both v2 restore implementations
+retain the unknown marker and leave logging enabled. Explicit shell Disable
+can still clear the bit and leave the marker behind. A subsequent typed
+restore reloads and retires it without changing 2 back to 002. Conversely,
+the typed-only reader refuses v2 and leaves it for its original reader.
+It cannot reconstruct past list boundaries.
+
+Keep v2 and the independent shell recovery implementation in production.
+Before adopting another format, test a reader-first transition, including
+removal while downgraded and missing workers. No silent promotion of old
+markers or second attempt after a possible write. These host results do
+not qualify a package transition or a physical reboot.
