@@ -1,16 +1,17 @@
 # Private WAN package integration
 
-This candidate builds on master after the WAN fixes through #1725.
-It adds an opt-in two-package export for OpenWrt 25.12.5. The public
-feed and standard export keep their existing launchers. Do not publish
-the private APKs.
+The private two-package export for OpenWrt 25.12.5 selects the native
+WAN transaction owner by default. The public feed and standard export
+keep their existing launchers. Do not publish the private APKs.
 
 ## Ownership
 
 The public feed retains both shell launchers and native_wan_toggle.
-The default private C1 fixture retains wan.sh. Only the explicit owner
-export uses the files in this directory. The files are complete package
-sources. No test assembler, generated dispatcher or line-based RPC
+The local native export takes complete package sources from this directory.
+Use --wan-shell-control with --local-native to compare the former C1
+dispatcher and wan.sh. The previous --wan-owner flag remains a compatible
+alias for the default. The two selectors are mutually exclusive.
+No test assembler, generated dispatcher or line-based RPC
 substitution runs during export.
 
 Both layouts take the status module, direct writer, transaction lifecycle,
@@ -25,7 +26,9 @@ transaction. Neither layout accepts policy choices from RPC arguments.
 
 The feed worker reads a stamp with a 256 KiB default. The owner worker
 requests the stamp and byte count together with a 512 KiB limit and
-supplies the pending Disable check. The shared UI offers Retry Disable
+supplies the pending Disable check. Enable admits 256 KiB and Disable
+admits 512 KiB. Each action counts committed and staged input together
+and separately checks projected output. The shared UI offers Retry Disable
 only on a matching status blocker.
 
 Each package retains a self-contained shell recovery library. Removal
@@ -45,7 +48,7 @@ injecting faults. The test never changes the export.
 ```sh
 scratch=$(mktemp -d)
 d=experiments/wan-contract/dispatcher
-./scripts/upstream-cut.sh --local-native --wan-owner "$scratch/owner"
+./scripts/upstream-cut.sh --local-native "$scratch/owner"
 python3 -B "$d/test-integration.py" "$scratch/owner"
 bash tests/fwlive-upstream-cut.test.sh
 ```
@@ -82,8 +85,17 @@ It requires exactly three APK operations. APK replaces the old runtime
 with luci-lib-fwlive and upgrades the app. Only the old runtime runs
 its removal hook. The test verifies the marker, generation, edit,
 firewall configuration and live rule. It then exercises both actions
-and uninstall. This covers the automatically installed runtime. It
-does not establish migration for manually pinned runtime packages.
+and uninstall. By default the runtime is a dependency.
+
+Add --pin-runtime alongside --public-from to request the old runtime at
+1-r7 explicitly. The guest first requires the simulated upgrade to fail
+with a conflict against that APK world entry. It then simulates deleting
+the explicit runtime request with the public app still installed.
+Proceed only if the simulation shows zero package changes. The public app
+keeps the old runtime installed as a dependency. Verify the world change,
+unchanged inventory, active rule and pending edit before simulating the
+three-operation upgrade again. A different plan needs separate review.
+This is a disposable lab test, never an automatic package hook.
 
 Replace --public-from and its argument with --budget recovery to test
 rollback and interrupted retries. Use --budget dense or --budget lists

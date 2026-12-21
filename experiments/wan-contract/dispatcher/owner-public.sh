@@ -12,11 +12,34 @@ private=/mnt/fixture/newer/packages.adb
 cp public/fwlive-feed.rsa.pub "$work/keys/public.rsa.pub"
 pkg verify "$public"
 printf 'Installing %s\n' "$app" "$legacy" ucode-mod-resolv | sort > "$work/plan"
-transaction -X "$public" -X "$base" add "$app=$version"
+if [ -f pin-runtime ]; then
+	transaction -X "$public" -X "$base" add "$app=$version" "$legacy=1-r7"
+else
+	transaction -X "$public" -X "$base" add "$app=$version"
+fi
 registration 1
 enable_logging
 stage
 version=0.1.69-r2
+if [ -f pin-runtime ]; then
+	grep -Fx "$legacy=1-r7" /etc/apk/world
+	if pkg --simulate -X "$private" -X "$base" add "$app=$version" > "$work/conflict" 2>&1; then
+		exit 1
+	fi
+	grep -F "world[$legacy=1-r7]" "$work/conflict"
+	grep -F "$lib-1-r9[!$legacy>=0]" "$work/conflict"
+	# Remove only the explicit world entry. The public app still needs
+	# the old runtime, so any simulated package action is a hard stop.
+	cp "$work/current" "$work/installed"
+	grep -Fxv "$legacy=1-r7" /etc/apk/world | sort > "$work/unpinned"
+	: > "$work/plan"
+	transaction -X "$public" -X "$base" del "$legacy"
+	sort /etc/apk/world > "$work/actual"
+	cmp "$work/unpinned" "$work/actual"
+	cmp "$work/installed" "$work/current"
+	enabled
+	echo 'PASS removed only the manual runtime pin'
+fi
 printf '%s\n' "Installing $lib" "Purging $legacy" "Upgrading $app" > "$work/plan"
 transaction -X "$private" -X "$base" add "$app=$version"
 grep -Fq "Executing $app-$version.post-upgrade" "$work/applied"

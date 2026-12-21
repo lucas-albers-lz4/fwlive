@@ -98,6 +98,8 @@ def stage(args, work, runner):
         case = "owner-upgrade.sh"
     if args.public_from:
         case = "owner-public.sh"
+        if args.pin_runtime:
+            (fixture / "pin-runtime").touch()
     if args.budget:
         case = "owner-budget.sh"
         script = "owner-recovery.sh" if args.budget == "recovery" else "owner-dense.sh"
@@ -142,6 +144,8 @@ def main():
     parser.add_argument("--app-sha256", required=True)
     parser.add_argument("--lib-sha256", required=True)
     modes = parser.add_mutually_exclusive_group()
+    parser.add_argument("--pin-runtime", action="store_true",
+                        help="exercise a manual runtime pin before the public feed transition")
     modes.add_argument("--public-from", type=Path, help="signed public 0.1.69 feed root")
     modes.add_argument("--upgrade-from", type=Path, help="pinned 0.1.67 C1 feed root")
     modes.add_argument("--budget", choices=("recovery", "dense", "lists"),
@@ -157,6 +161,8 @@ def main():
     )
     parser.add_argument("--kvm", action="store_true")
     args = parser.parse_args()
+    if args.pin_runtime and not args.public_from:
+        parser.error("--pin-runtime requires --public-from")
     if args.kvm and args.arch != "x86_64":
         parser.error("--kvm requires x86_64")
     runner = runpy.run_path(str(ROOT / "scripts/qemu-installed-native-smoke.py"))
