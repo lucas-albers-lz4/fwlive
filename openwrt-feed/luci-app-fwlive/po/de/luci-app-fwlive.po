@@ -261,10 +261,8 @@ msgid "Could not snapshot the current logging state."
 msgstr "Der aktuelle Protokollierungszustand konnte nicht gesichert werden."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:73
-msgid "Could not track the logging change safely; logging was not changed."
-msgstr ""
-"Die Änderung der Protokollierung konnte nicht sicher nachverfolgt werden; "
-"die Protokollierung wurde nicht geändert."
+msgid "WAN logging may have changed. Check the current logging status before trying again."
+msgstr "Die WAN-Protokollierung wurde möglicherweise geändert. Prüfen Sie den aktuellen Status, bevor Sie es erneut versuchen."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:83
 msgid "Could not write the WAN zone log option."

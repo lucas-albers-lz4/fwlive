@@ -261,7 +261,7 @@ ucode() {
 	[ "$#" = 3 ] && [ "$1" = -S ] && [ "$2" = /usr/libexec/fwlive-wan-native/preflight-entry.uc ] &&
 		[ "$3" = "$action" ] || exit 1
 	case "$mode" in
-		success) printf '{"ok":true}' ;;
+		success) printf '{"ok":true}\t' ;;
 		fallback) printf fallback ;;
 		failed) printf fallback; return 1 ;;
 		empty) : ;;
@@ -273,7 +273,36 @@ for action in enable disable; do
 	mode=fallback
 	[ "$(native_wan_toggle "$action")" = captured ]
 	for mode in failed empty; do
-		native_wan_toggle "$action" | jq -e '.error == "rollback_tracking_failed"' >/dev/null
+		native_wan_toggle "$action" | jq -e '.error == "wan_logging_outcome_unknown" and has("changed") and .changed == null' >/dev/null
 	done
 done
 echo 'PASS only a successful explicit fallback runs shell capture'
+
+# Run both actual emitters with deterministic capture and transaction doubles.
+# Neither module below opens UCI or invokes the supplied reload callback.
+mkdir "$fixture/emit"
+cp "$wan"/preflight-entry.uc "$wan"/installed-entry.uc "$wan"/installed-map.uc "$fixture/emit/"
+cat >"$fixture/emit/preflight.uc" <<'UC'
+export function captureToggle(action) {
+	return { zone: 'wide', expected: {} };
+};
+UC
+cat >"$fixture/emit/lifecycle.uc" <<'UC'
+export function installedIdentity() { return 'verified'; };
+export function transactInstalled(action) {
+	return action === 'enable' ? { changed: true } : { error: 'unsupported' };
+};
+UC
+for entry in preflight-entry installed-entry; do
+	set -- enable
+	if [ "$entry" = installed-entry ]; then set -- enable wide wide wan wan eth0 wide; fi
+	raw=$(uc -S -- "$fixture/emit/$entry.uc" "$@")
+	frame=$(native_wan_reply "$raw" null)
+	printf '%s' "$frame" | jq -e '.ok and .changed and .wan_zone == "wide"' >/dev/null
+	[ "$raw" = "$frame$(printf '\t')" ]
+	# Even the loss of only the terminator must be treated as uncertain.
+	native_wan_reply "$frame" null | jq -e '.error == "wan_logging_outcome_unknown" and has("changed") and .changed == null' >/dev/null
+done
+raw=$(uc -S -- "$fixture/emit/preflight-entry.uc" disable)
+native_wan_reply "$raw" null | jq -e '.error == "wan_logging_outcome_unknown" and .wan_zone == "wide" and has("changed") and .changed == null' >/dev/null
+echo 'PASS native reply completion, truncated output and unmapped transaction'

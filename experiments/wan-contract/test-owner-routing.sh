@@ -68,7 +68,7 @@ ucode() {
 			[ "$3" = "$action" ] || unexpected
 			record preflight
 			case "$scenario" in
-				direct) printf '{"ok":true}' ;;
+				direct) printf '{"ok":true}\t' ;;
 				failed) printf fallback; return 1 ;;
 				empty) return 0 ;;
 				partial) printf '{"ok":' ;;
@@ -98,11 +98,11 @@ ucode() {
 	[ "$#" = 8 ] || unexpected
 	[ "$8" = 'identity token' ] || unexpected
 	case "$scenario" in
-		worker-failed) printf '{"ok":true}'; return 1 ;;
+		worker-failed) printf '{"ok":true}\t'; return 1 ;;
 		worker-empty) return 0 ;;
 		worker-partial) printf '{"ok":' ;;
 		worker-fallback) printf fallback ;;
-		*) printf '{"ok":true}' ;;
+		*) printf '{"ok":true}\t' ;;
 	esac
 }
 check() {
@@ -116,15 +116,15 @@ check() {
 	count=$((count + 1))
 }
 count=0
-failure='{"ok":false,"changed":false,"wan_zone":null,"error":"rollback_tracking_failed"}'
+failure='{"ok":false,"changed":null,"wan_zone":null,"error":"wan_logging_outcome_unknown"}'
 changed='{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"wan_zone_identity_changed"}'
 path='preflight capture check snapshot'
 for action in enable disable; do
 	check direct preflight '{"ok":true}'
 	check failed 'preflight log' "$failure"
 	check empty 'preflight log' "$failure"
-	check partial preflight '{"ok":'
-	check space preflight 'fallback '
+	check partial 'preflight log' "$failure"
+	check space 'preflight log' "$failure"
 	check denied 'preflight capture' "$changed"
 	if [ "$action" = enable ]; then
 		check busy 'preflight capture shell lock' '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"lock_failed"}'
@@ -135,9 +135,8 @@ for action in enable disable; do
 	check stale "$path" "$changed"
 	check unreadable "$path" "$changed"
 	check success "$path transaction" '{"ok":true}'
-	check worker-failed "$path transaction log" '{"ok":false,"changed":false,"wan_zone":"@zone[1]","error":"rollback_tracking_failed"}'
-	check worker-empty "$path transaction" ''
-	check worker-partial "$path transaction" '{"ok":'
-	check worker-fallback "$path transaction" fallback
+	for fault in failed empty partial fallback; do
+		check "worker-$fault" "$path transaction log" '{"ok":false,"changed":null,"wan_zone":"@zone[1]","error":"wan_logging_outcome_unknown"}'
+	done
 done
 printf 'PASS %s WAN adapter traces and replies\n' "$count"

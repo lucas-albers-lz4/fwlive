@@ -12,23 +12,25 @@ it is read-only.
 | Adapter observation | Next step | May a WAN transaction have started? |
 | --- | --- | --- |
 | Successful preflight, exact fallback token after shell newline stripping | Capture through the shell | No, by the preflight-entry.uc protocol |
-| Preflight failed or empty | Return tracking error, stop | Yes |
-| Other successful preflight output | Return it, stop | Yes |
+| Preflight failed or incomplete | Report outcome unknown, stop | Yes |
+| Complete preflight JSON | Return it, stop | Yes |
 | Capture rejects | Return capture error, stop | No |
 | Enable cannot capture identity | Enter locked refusal path for lock and pending-edit precedence | No |
 | installed-entry.uc --check fails | Enter shell with captured state | No firewall transaction in check mode |
 | Check succeeds but firewall reread fails or differs | Return identity error, stop | No |
 | Reread agrees | Call installed transaction once with captured identity | Yes, once invoked |
-| Final transaction fails | Return tracking error, stop | Yes |
-| Final transaction exits successfully | Return output, stop, even if empty, partial or the fallback token | Yes |
+| Final transaction fails or lacks a complete reply | Report outcome unknown, stop | Yes |
+| Final transaction succeeds with complete JSON | Return output, stop | Yes |
 
 The identity check can create runtime directories and logging.lock through
 installedState and installedUci(true). These filesystem effects can occur
 even on fallback. The table concerns firewall transactions.
 
-The last row describes adapter behavior with synthetic replies. It does
-not establish that a real worker emits an invalid reply or that rpcd
-accepts it. A protocol error must not authorize another writer.
+The two native workers append a literal tab after serializing the reply
+object. The adapter consumes that byte. This detects a lost suffix without
+an extra process. It assumes trusted JSON emitters and does not validate
+arbitrary JSON. An unmarked reply from an older worker is inconclusive.
+The check-only identity and preflight fallback token are unchanged.
 
 ## Reproduce
 
