@@ -34,10 +34,11 @@ compat_toggle() {
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
 	fi
-	if reply=$(ucode -S "$entry" "$@" "$selection"); then
+	if reply=$(ucode -S "$entry" "$@" "$selection") && [ -n "$reply" ]; then
 		printf '%s' "$reply"
 	else
-		wan_log_tracking_failed_json "$zone_json"
+		# The worker may have committed before losing its reply.
+		printf '{"ok":false,"changed":null,"wan_zone":%s,"error":"wan_logging_outcome_unknown"}' "$zone_json"
 	fi
 }
 compat_toggle "$1"

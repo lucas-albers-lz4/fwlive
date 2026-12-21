@@ -1,0 +1,12 @@
+--- a/logging.js
++++ b/logging.js
+@@ -82,2 +82,7 @@
+-		case 'rollback_tracking_failed':
+-			return _('Could not track the logging change safely; logging was not changed.');
++		case 'wan_logging_unavailable':
++			return _('The router could not start the WAN logging change.');
++		case 'wan_logging_outcome_unknown':
++		case 'rollback_tracking_failed':
++			return _(
++				'WAN logging may have changed. Check the current logging status before trying again.'
++			);

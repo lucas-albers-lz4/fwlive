@@ -49,7 +49,7 @@ def check_sources():
     start = original.index("\twan_log_capture_toggle ")
     assert original[start : original.index("\tif ! selection=", start)] in compat
     end = original.index("\tif ! firewall_reply=", start)
-    assert original[end : original.index("\n}", end)] in compat
+    assert original[end : original.index("\n\tif reply=", end)] in compat
 
 
 def prepare(root, candidate):
@@ -408,12 +408,25 @@ def identity_budget(root, tmp):
         adapter.write_bytes(original)
 
 
+def committed_once(files, paths, action):
+    assert files["tmp/reloads"] == b"reload\n"
+    assert files["var/run/fwlive/wan-log-generation"].strip() == b"1"
+    masks = re.findall(rb"option\s+log\s+'([0-9]+)'", files["etc/config/firewall"])
+    assert masks == [b"3" if action == "enable" else b"2", b"4"], masks
+    assert paths.count("/etc/init.d/firewall") == 1
+
+
 def failures(root, tmp):
     # A missing lazy dependency must not affect discovery. Also discard a real
     # committed result inside a private wrapper and verify no writer replay.
     module = root / WAN[1:] / "dispatch-toggle.uc"
     module.rename(module.with_name("original.uc"))
-    for mode in ("missing", "unmapped", "lost"):
+    replies = []
+    for mode in ("missing", "capture", "unmapped", "lost"):
+        if mode == "capture":
+            module.write_text(
+                "return function() { return { kind: 'failure', phase: 'capture' }; };"
+            )
         if mode == "unmapped":
             module.write_text("""return function(action) {
     return { kind: 'failure', phase: 'transaction', zone: 'wide' };
@@ -434,20 +447,63 @@ return function(action) {
             initial = snapshot(tree)
             proc, paths = run(root, tree, "call", action + "_wan_logging")
             assert proc.returncode == 0 and not proc.stderr, proc.stderr
-            assert json.loads(proc.stdout) == dict(
+            refused = mode in ("missing", "capture")
+            reply = json.loads(proc.stdout)
+            assert reply == dict(
                 ok=False,
-                changed=False,
+                changed=False if refused else None,
                 wan_zone="wide" if mode == "unmapped" else None,
-                error="rollback_tracking_failed",
-            )
+                error="wan_logging_unavailable" if refused else "wan_logging_outcome_unknown",
+            ), reply
+            replies.append([action, mode, reply])
             files = snapshot(tree)
             if mode != "lost":
                 assert paths == [UC] and files == initial
             else:
-                assert paths == [UC, *RELOAD] and files["tmp/reloads"] == b"reload\n"
-                assert files["var/run/fwlive/wan-log-generation"].strip() == b"1"
-                assert files["etc/config/firewall"] != initial["etc/config/firewall"]
+                assert paths == [UC, *RELOAD]
+                committed_once(files, paths, action)
             print("PASS", action, mode, "terminal failure")
+    module.unlink()
+    module.with_name("original.uc").rename(module)
+
+    # Force a real native compatibility handoff, then discard the result
+    # after its commit. Test both an empty successful exit and nonzero exit.
+    entry = module.with_name("installed-entry.uc")
+    original = entry.read_text()
+    assert original.count("if (reply.body)") == 1
+    for status in (0, 1):
+        entry.write_text(original.replace("if (reply.body)", f"exit({status});\nif (reply.body)"))
+        for action in ("enable", "disable"):
+            tree = tmp / f"compat-lost-{status}" / action
+            scenario(tree, "other", action)
+            proc, paths = run(root, tree, "call", action + "_wan_logging")
+            assert proc.returncode == 0 and not proc.stderr, proc.stderr
+            reply = json.loads(proc.stdout)
+            assert reply == dict(
+                ok=False, changed=None, wan_zone="wide", error="wan_logging_outcome_unknown"
+            ), reply
+            assert paths.count(APP + "wan-compat.sh") == 1 and APP + "wan.sh" not in paths
+            committed_once(snapshot(tree), paths, action)
+            replies.append([action, "lost", reply])
+            print("PASS", action, "compat lost reply", status)
+    return replies
+
+
+def check_notices(tmp, replies):
+    # Apply the candidate strings only to a private copy of the real LuCI modules.
+    view = tmp / "view"
+    resources = Path("htdocs/luci-static/resources")
+    target = view / "openwrt-feed" / PKG.name / resources
+    shutil.copytree(PKG / resources, target)
+    shutil.copytree(HERE.parents[2] / "tests/lib", view / "tests/lib")
+    script = view / "tests/test-notice.js"
+    shutil.copyfile(HERE / script.name, script)
+    subprocess.run(
+        ["patch", "--batch", "--fuzz=0", "-p1", "-i", HERE / "logging-notice.patch"],
+        cwd=target / "fwlive",
+        check=True,
+    )
+    subprocess.run(["node", script], input=json.dumps(replies), text=True, check=True)
 
 
 def main(tmp):
@@ -473,7 +529,7 @@ def main(tmp):
             compare(roots, tmp, action, case)
     cycle(roots, tmp)
     identity_budget(roots[1], tmp)
-    failures(roots[1], tmp)
+    check_notices(tmp, failures(roots[1], tmp))
 
 
 if __name__ == "__main__":

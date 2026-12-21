@@ -230,7 +230,7 @@ or selector through stdin. The two method names select fixed actions.
 Run with the same native 25.12 host tools as above. Set UCODE_BIN,
 UCODE_MODULE_DIR and FWLIVE_TEST_UCI_NATIVE to absolute paths in one prefix.
 Use a Linux host with Python 3, strace with -z support, awk, dash as /bin/sh,
-Bubblewrap and unprivileged user namespaces. No sudo or router is needed.
+Node.js, patch, Bubblewrap and unprivileged user namespaces. No sudo or router is needed.
 
 ```sh
 python3 experiments/wan-contract/dispatcher/test-dispatch.py
@@ -267,11 +267,29 @@ An unsuccessful probe is terminal. The existing capture-error path still
 enters the locked refusal logic for error precedence.
 
 A four-call cycle checks that Enable, repeated Enable, Disable and repeated
-Disable share the expected baseline lifetime and two reloads. Six failure
-cases cover missing modules, a synthetic unmapped failure and an exception
-after a real commit. The latter leaves one generation and one reload.
-No failure starts a second writer. The dispatcher never calls wan.sh to
-resume compatibility, since that would run the original preflight again.
+Disable share the expected baseline lifetime and two reloads. Twelve failure
+cases exercise both actions. A missing module or an explicit request or
+capture failure returns `wan_logging_unavailable` with `changed: false`.
+An ambiguous binding still returns `wan_zone_identity_changed`. An unmapped
+transaction failure or a lost result after invocation instead returns
+`wan_logging_outcome_unknown` with `ok: false` and `changed: null`. A known
+reply keeps its original fields. Only explicit preflight delegation may
+start compatibility. No failure starts a second writer.
+
+The direct test discards the result after a real private UCI commit. The
+native compatibility test does the same with both zero and nonzero exit
+status and no output. Each leaves the expected masks, one generation and
+one stub reload. The dispatcher never calls wan.sh to resume compatibility,
+since that would run the original preflight again.
+
+The test applies [the notice patch](dispatcher/logging-notice.patch) to a
+private copy of logging.js. The Node view harness consumes the twelve
+dispatcher replies and two older `rollback_tracking_failed` replies with
+both successful and failed status refreshes. Older replies can also hide
+a commit. LuCI warns about uncertainty, attempts one refresh and never
+retries the write. A failed refresh leaves the previous status on screen.
+The shipped UI and translations are unchanged. Browser rendering and
+preservation of null through rpcd and HTTP still need guest testing.
 
 This is host evidence for the entry and dispatcher after authorization.
 The test bypasses rpcd, ACL enforcement and the compiled parent guard. It
