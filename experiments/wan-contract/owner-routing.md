@@ -361,3 +361,43 @@ Before adopting another format, test a reader-first transition, including
 removal while downgraded and missing workers. No silent promotion of old
 markers or second attempt after a possible write. These host results do
 not qualify a package transition or a physical reboot.
+
+## Reader-first compatibility experiment
+
+The same host test prepares a third copy with [a dual reader](dual-reader.uc).
+It selects the format from the header under the lock and compares the whole
+record with the expected bytes for that format. Unknown headers and a v2
+body under a v3 header (or the reverse) fail without a second parse. New
+baselines still use v2. The split-list fixture checks byte equality against
+the original writer. The reader cannot reconstruct the type of an old v2
+binding or make the shell and native v2 representations interchangeable.
+
+A reload runs outside the lock. A replacement marker can describe the same
+zone and mask in the other format. The first experiment pinned the format
+only in the live binding. This prevented cleanup during the call, but a new
+worker could retire the replacement on retry. The dual reader now adds
+`markerVersion: 3` only to experimental v3 reload intents. An untagged
+intent with a baseline is interpreted as v2. The earlier typed-only
+experiment also wrote untagged intents. The dual reader refuses those
+while a v3 marker remains. If a valid v2 replacement is already present,
+it cannot distinguish that pair from an interrupted v2 restore and can
+retire the replacement. Neither prototype shipped. Complete outstanding
+typed-only operations with their original worker before changing readers.
+
+The existing intent byte cap still applies. The small host fixture does
+not qualify the largest production intent.
+
+For intents written by the dual reader, each swap test preserves the
+replacement and intent after the committed
+restore and rejects a fresh retry without another reload. The test then
+puts back the original evidence and retries explicitly. A failed v2 restore
+can resume on the other reader in either direction. These checks depend on
+the intent surviving. They do not establish continuity through reboot,
+detect a byte-identical replacement or serialize independent operator edits.
+
+With the prepared native directory moved aside, the original shell helper
+restored the dual writer's v2 record. It left a v3 record and the on-bit
+untouched. A capable reader could restore it later. This directly invokes
+the helper in isolation. Package hooks, removal and installed dispatch are
+outside this test. Keep v2 writes and independent recovery until a missing
+worker or downgrade can be handled without stranding an active v3 baseline.
