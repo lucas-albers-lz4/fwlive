@@ -24,8 +24,13 @@ native() {
 }
 uci() { native "$@"; }
 compute_nf_log_state() { NF_LOG_IPV4_READY=true; NF_LOG_IPV6_READY=true; }
-logger() { :; }
-reload_firewall() { echo reload >>"$work/reloads"; }
+logger() { echo "$*" >>"$work/log"; }
+reload_firewall() {
+	echo reload >>"$work/reloads"
+	if [ "${inject_override:-no}" = yes ]; then
+		cp "$base" "$overlay"
+	fi
+}
 refused() {
 	result=$("$@")
 	case "$result" in
@@ -109,5 +114,33 @@ for foreign in no yes; do
 	[ -f "$work/marker" ]
 	[ "$(wc -l < "$work/reloads")" -eq 1 ]
 	rm "$overlay" "$work/delta/firewall" "$work/marker"
+done
+# A matching override appearing during unlocked reload must not authorize
+# marker cleanup. Both actions have already committed the persistent mask.
+uci() { native "$@"; }
+for action in restore disable; do
+	enable_wan_logging >/dev/null
+	[ "$(native get firewall.wide.log)" = 7 ]
+	cp "$work/marker" "$work/saved"
+	inject_override=yes
+	: >"$work/log"
+	if [ "$action" = restore ]; then
+		if restore_wan_log_baseline; then exit 1; fi
+	else
+		case "$(disable_wan_logging)" in
+			*'"ok":true,"changed":true'*) ;;
+			*) exit 1 ;;
+		esac
+	fi
+	inject_override=no
+	cmp "$work/marker" "$work/saved"
+	cmp "$base" "$overlay"
+	grep -Fq 'runtime firewall override present after reload' "$work/log"
+	rm "$overlay"
+	[ "$(native get firewall.wide.log)" = 6 ]
+	cp "$base" "$work/committed"
+	restore_wan_log_baseline
+	cmp "$base" "$work/committed"
+	[ ! -e "$work/marker" ]
 done
 echo 'PASS native UCI override refusal, marker retention and recovery'

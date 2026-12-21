@@ -6,6 +6,9 @@ Independent removal preserves the marker. The native transaction already
 rejects overrides. Host evidence uses private libuci paths with masks 7
 and 6, same-file-content overrides, a post-capture change and a post-stage
 change. The post-stage case keeps ambiguous staging for inspection.
+Host tests also inject an identical override during restore and Disable
+reloads. Both paths retain the marker, log the reason and allow a later
+restore without rewriting the committed mask. The log message is fixed.
 LuCI tests cover both actions. No ACL, format or release changes.
 These checks cannot atomically exclude an uncooperative writer or identify
 which file produced an older v2 marker after the override disappeared.

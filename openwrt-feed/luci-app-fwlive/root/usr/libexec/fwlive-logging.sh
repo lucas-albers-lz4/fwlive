@@ -1470,6 +1470,7 @@ restore_wan_log_after_reload() {
 	fi
 	if wan_log_firewall_override_present; then
 		release_wan_log_lock
+		logger -t fwlive "WAN log baseline retained: runtime firewall override present after reload" 2>/dev/null || true
 		return 1
 	fi
 	if ! wan_log_baseline_read_current_value; then
@@ -2035,6 +2036,7 @@ drop_wan_log_baseline_after_disable() {
 	fi
 	if wan_log_firewall_override_present; then
 		release_wan_log_lock
+		logger -t fwlive "WAN log baseline retained: runtime firewall override present after reload" 2>/dev/null || true
 		return 0
 	fi
 	if ! uci -q show "firewall.${drop_zone}" >/dev/null 2>&1; then
