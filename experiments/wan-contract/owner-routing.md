@@ -368,6 +368,27 @@ The guest checks restored the package files and removed the private pair
 before shutdown. Browser coverage uses Chromium viewports on x86-64 only.
 It does not cover physical phones or a newly built UI package.
 
+### Independent v2 recovery and shell boundary
+
+The [fixture assembler](dispatcher/candidate.py) operates on a disposable
+C1 source copy. The original wan.sh, native_wan_toggle, preflight-entry.uc
+and preflight.uc are unreachable once the new dispatcher owns invocation.
+The candidate removes them. Keep native_wan_stock_toggle for explicit
+preflight delegation, including a quoted binding that needs CLI capture.
+Keep native_wan_restore and the independent shell implementation. Removal
+must remain possible when the native worker directory is unavailable.
+The 2,308-line logging helper itself is unchanged from the C1 control.
+
+For each writer, the dispatcher test produces real v2 state and runs
+restore_wan_log_baseline with only the logging helper in /usr/libexec and
+the volatile transaction directory removed. No ucode executable runs in
+this phase. A valid record restores mask 2 without touching the other
+zone. A failed reload retains the record for a separate explicit retry.
+Legacy-only and conflicting records, changed binding, edited mask and
+pending staging leave the original bytes intact. This does not reconstruct
+historical UCI types from flat v2 text. Preserve ambiguous evidence for
+manual recovery where detectable. Do not introduce v3 writes.
+
 ## Larger identities in the direct dispatcher
 
 The [experiment preflight](direct-preflight.uc) differs from the prepared

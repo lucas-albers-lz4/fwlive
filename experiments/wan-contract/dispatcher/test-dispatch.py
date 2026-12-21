@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 
+from candidate import install_candidate
+
 HERE = Path(__file__).resolve().parent
 C1 = HERE.parents[1] / "ucode-rpcd/c1"
 PKG = HERE.parents[2] / "openwrt-feed/luci-app-fwlive"
@@ -56,25 +58,13 @@ def prepare(root, candidate):
     shutil.copytree(PKG / "root", root)
     subprocess.run(["sh", "current/prepare.sh", root], cwd=PKG, check=True)
     app = root / APP[1:]
-    wan = root / WAN[1:]
     for name in ("entry.uc", "policy.uc", "admission.uc"):
         shutil.copyfile(C1 / name, app / name)
-    source = HERE if candidate else C1
-    shutil.copyfile(source / "dispatcher.uc", app / "dispatcher.uc")
-    adapter = "wan-compat.sh" if candidate else "wan.sh"
-    shutil.copyfile(source / adapter, app / adapter)
-    (app / adapter).chmod(0o700)
+    for name in ("dispatcher.uc", "wan.sh"):
+        shutil.copyfile(C1 / name, app / name)
+    (app / "wan.sh").chmod(0o700)
     if candidate:
-        for module in (
-            "owner-binding.uc",
-            "native-owner.uc",
-            "direct-preflight.uc",
-        ):
-            shutil.copyfile(HERE.parent / module, wan / module)
-        (wan / "installed-map.uc").rename(wan / "original-map.uc")
-        shutil.copyfile(HERE / "installed-map.uc", wan / "installed-map.uc")
-        for module in ("dispatch-toggle.uc", "compat-check.uc"):
-            shutil.copyfile(HERE / module, wan / module)
+        install_candidate(root)
 
 
 def initialize(tree):
@@ -100,7 +90,7 @@ echo reload >>/tmp/reloads
     service.chmod(0o700)
 
 
-def run(root, tree, *args, request=b"{}"):
+def run(root, tree, *args, request=b"{}", restore=False):
     trace = tree / "exec.trace"
     # POSIX option ordering keeps --check in ARGV on glibc, as on musl.
     cmd = [
@@ -155,11 +145,14 @@ def run(root, tree, *args, request=b"{}"):
         cmd.extend(["--ro-bind", "/lib64", "/lib64"])
     for folder in ("etc", "tmp", "var"):
         cmd.extend(["--bind", tree / folder, "/" + folder])
-    cmd.extend(["/usr/bin/ucode", "-S", APP + "entry.uc", *args])
+    if restore:
+        cmd.extend(["/bin/sh", "-c", ". /usr/libexec/fwlive-logging.sh; restore_wan_log_baseline"])
+    else:
+        cmd.extend(["/usr/bin/ucode", "-S", APP + "entry.uc", *args])
     proc = subprocess.run(cmd, input=request, capture_output=True, timeout=20)
     launches = [line for line in trace.read_text().splitlines() if line.endswith("= 0")]
     paths = [re.search(r'execve\("([^"]+)"', line)[1] for line in launches]
-    assert paths[1:2] == ["/usr/bin/ucode"], (paths, proc.stderr)
+    assert paths[1:2] == ["/bin/sh" if restore else UC], (paths, proc.stderr)
     return proc, paths[1:]
 
 
@@ -422,6 +415,58 @@ def committed_once(files, paths, action):
     assert paths.count("/etc/init.d/firewall") == 1
 
 
+def independent_restore(roots, tmp):
+    # No WAN worker, adapter or volatile state survives into the removal test.
+    bare = tmp / "bare"
+    lib = Path("usr/libexec")
+    (bare / lib).mkdir(parents=True)
+    helper = lib / "fwlive-logging.sh"
+    shutil.copyfile(roots[1] / helper, bare / helper)
+    for writer in roots:
+        for case in ("valid", "legacy", "conflict", "binding", "mask", "staged", "failed"):
+            tree = tmp / "restore" / writer.name / case
+            scenario(tree, "normal", "enable")
+            proc, _ = run(writer, tree, "call", "enable_wan_logging")
+            assert proc.returncode == 0 and json.loads(proc.stdout)["changed"] is True
+            shutil.rmtree(tree / "var/run/fwlive")
+            (tree / "tmp/reloads").unlink()
+            config = tree / "etc/config/firewall"
+            marker = tree / "etc/fwlive/wan-log-baseline-v2"
+            saved = marker.read_bytes()
+            assert saved.startswith(b"FWLIVE_WAN_LOG_BASELINE_V2\n")
+            if case in ("legacy", "conflict"):
+                marker.with_name("wan-log-baseline").write_text("2\n")
+                if case == "legacy":
+                    marker.unlink()
+            if case == "binding":
+                config.write_text(config.read_text().replace("'wan'", "'other'"))
+            if case == "mask":
+                config.write_text(config.read_text().replace("'3'", "'7'"))
+            if case == "staged":
+                (tree / "tmp/.uci/firewall").write_text("firewall.local.log='6'\n")
+            if case == "failed":
+                (tree / "tmp/fail").touch()
+            before = snapshot(tree)
+            proc, paths = run(bare, tree, restore=True)
+            assert UC not in paths and WAN + "installed-entry.uc" not in paths
+            if case == "failed":
+                assert proc.returncode != 0 and marker.read_bytes() == saved
+                assert (tree / "tmp/reloads").read_bytes() == b"reload\n"
+                (tree / "tmp/fail").unlink()
+                proc, paths = run(bare, tree, restore=True)
+                assert UC not in paths
+            if case in ("valid", "failed"):
+                assert proc.returncode == 0 and not marker.exists(), proc.stderr
+                assert re.findall(rb"option\s+log\s+'([0-9]+)'", config.read_bytes()) == [
+                    b"2",
+                    b"4",
+                ]
+                assert paths.count("/etc/init.d/firewall") == 1
+            else:
+                assert proc.returncode != 0 and snapshot(tree) == before, case
+            print("PASS independent v2 restore", writer.name, case)
+
+
 def failed_reload_races(roots, tmp):
     # Change staging while the reload runs outside the lock. The committed
     # mask must not be compensated over an operator's edit, or replayed.
@@ -614,6 +659,7 @@ def main(tmp):
     cycle(roots, tmp)
     identity_budget(roots[1], tmp)
     failed_reload_races(roots, tmp)
+    independent_restore(roots, tmp)
     check_notices(tmp, failures(roots[1], tmp))
 
 
