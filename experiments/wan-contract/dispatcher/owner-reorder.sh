@@ -78,7 +78,18 @@ for action in enable disable; do
 	if [ "$action" = disable ]; then enable_logging; opposite=enable; else restored; opposite=disable; fi
 	mount --bind /tmp/order/delay /etc/rc.common
 	mount --bind /tmp/order/capture /usr/sbin/nft
+	if [ "${reorder_recovery:-0}" = 1 ] && [ "$action" = disable ]; then
+		# Padding is discarded by the first commit. The interrupted
+		# reload therefore leaves an in-budget file for the next owner.
+		fill=$((524288 - $(wc -c </etc/config/firewall)))
+		printf '#%*s\n' "$((fill-2))" '' >>/etc/config/firewall
+		[ "$(wc -c </etc/config/firewall)" = 524288 ]
+	fi
 	interrupt_owner first
+	if [ "${reorder_recovery:-0}" = 1 ] && [ "$action" = disable ]; then
+		[ "$(wc -c </etc/config/firewall)" -lt 262144 ]
+		echo 'PASS interrupted Disable committed from 512 KiB'
+	fi
 	original=$(cat "$generation")
 	interrupt_owner second
 	[ "$(cat "$generation")" = "$((original+1))" ]

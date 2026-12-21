@@ -138,3 +138,62 @@ Keep prediction as the preferred experiment for new Enable requests.
 It leaves the input cap intact. Before promotion, decide how to handle
 already oversized files on explicit Disable and check serializer parity
 on each supported libuci version. Removal is a separate recovery test.
+
+## Bounded recovery trial
+
+Use `--recovery` in place of `--forecast` when preparing the private pair.
+Pass `--budget recovery` to the installed runner, then repeat with a new
+result directory and `--reorder-recovery`. The two offline SDKs produced
+the same 82,339-byte app, 43 bytes above the forecast build.
+SHA-256 `30f8cf88d4f9869b6a376f83eb56d60a742b445a01cbec80971e12cd9358fb24`.
+
+| Operation | Combined base and staged input | Forecast for commit and compensation |
+| --- | ---: | ---: |
+| Enable | 256 KiB | 256 KiB |
+| Disable | 512 KiB | 512 KiB |
+| Status | 512 KiB | Read only |
+
+Status needs the extra room because the toolbar returns before rendering
+Disable on `wan_status_unavailable`. With the old limit, even a capable
+writer would have been unreachable through that toolbar. No new RPC
+fields or privileges are required. When the recovered file remains
+above 256 KiB, status correctly reports logging off, but the toolbar
+can offer an Enable that will refuse. Address this before promotion.
+
+The host comparison used the same 277,552-byte file and recovery records
+left by the original failed Disable. Status found the active zone and
+explicit Disable restored the mask. The compact Enable that produced
+the problem still refused. Separate tests checked both sides of the
+512 KiB input and normalized output boundaries. An operator edit after
+prediction survived with the existing baseline intact for retry.
+
+The installed test retains a large padding option through commit and
+rollback. At exactly 512 KiB a staged edit exceeds the combined budget
+and remains intact. After unstaging, a forced reload failure leaves the
+enabled mask, baseline and retry intent. A successful Disable retry
+restores the applied rules. An input one byte over the ceiling still
+requires separate recovery. Package removal restored the comment-padded
+fixture. A smaller input whose normalized output would exceed the limit
+also refuses before changing recovery state.
+
+The interruption test uses comment padding instead. It starts Disable
+at 512 KiB and interrupts the owner after commit but before the service
+lock. The commit drops the comment, so the second owner and opposite
+action operate on a small file. The test checks reverse release order
+and staged and committed operator edits. It does not demonstrate that
+Enable can supersede a Disable while the file remains above 256 KiB.
+
+### Recovery cost observations
+
+One run on each guest with the same 50 ms sampler as above. Elapsed
+times include the service call. Memory is the lowest guest-wide
+MemAvailable sample during the successful retry.
+
+| Guest | Status at limit (ms) | Failed Disable (ms) | Retry (ms) | Available (KiB) | Retry samples |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 KVM 128 MiB | 10 | 110 | 130 | 35,148 | 3 |
+| ARM64 emulated 512 MiB | 530 | 2,420 | 3,100 | 423,608 | 59 |
+
+Neither run establishes a worst case. The padding option consumes
+bytes with limited structural complexity. Configurations with many
+small sections can have different allocation and parsing costs.

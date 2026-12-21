@@ -1579,6 +1579,20 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-21 — private recovery allowance (#1727)
+
+- The [recovery experiment](../../experiments/wan-contract/integration-readiness.md#bounded-recovery-trial)
+  reuses the split input limits for status and Disable. Both read up to
+  512 KiB including staged changes. Enable keeps its 256 KiB ceiling.
+  Both changing actions compare snapshots and budget for rollback.
+- The host fixtures preserve operator edits and existing evidence.
+  Disposable guests cover failed reload compensation, retry and owner
+  interruption. Status visibility does not imply permission to write.
+  A disabled oversized file may still expose an unusable Enable button.
+- No change to feed files, ACLs, v2 records, removal hooks or signing.
+  A larger input can increase memory use. Keep these limits private
+  pending review of supported serializers and device costs.
+
 ### 2026-12-21 — private forecast package (#1727)
 
 - The [installed trial](../../experiments/wan-contract/integration-readiness.md#installed-forecast-comparison)

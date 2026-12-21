@@ -129,6 +129,99 @@ option padding 'X'
 
 
 
+def recovery_trial(source, scratch):
+    pair = scratch / "recovery"
+    prepare(source, pair, recovery=True)
+    root = pair / "applications/luci-app-fwlive/root"
+    app = root / t["APP"][1:]
+    (app / "fwlive.uc").rename(app / "entry.uc")
+    limit = b["LIMIT"]
+    unavailable = (None, False, ["wan_status_unavailable"])
+
+    def refuse(tree, action):
+        before = t["snapshot"](tree)
+        reply, paths = b["call"](root, tree, action)
+        assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
+        assert "/etc/init.d/firewall" not in paths and before == t["snapshot"](tree)
+
+    # The larger allowance must never authorize the original expanding Enable.
+    compact = scratch / "compact-recovery"
+    b["padded"](compact, limit, 3800)
+    (compact / "etc/fwlive").mkdir()
+    (compact / "etc/fwlive/logging.lock").touch()
+    assert projected_bytes(compact) > limit
+    refuse(compact, "enable")
+    print("PASS recovery mode still refuses expanding Enable")
+
+    # Use the actual grown configuration and v2 marker from the negative
+    # control, including its volatile state. No changes to the saved bytes.
+    grown = scratch / "prior-install"
+    assert b["status"](root, grown) == ("wide", True, [])
+    reply, paths = b["call"](root, grown, "disable")
+    assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert b["masks"](grown, b["BASE"]) == [2, 4]
+    assert not (grown / b["MARKER"]).exists()
+    print("PASS explicit recovery of original normalized growth fixture")
+
+    for size in (limit + 1, 2 * limit - 1, 2 * limit, 2 * limit + 1):
+        tree = scratch / f"recover-{size}"
+        t["initialize"](tree)
+        assert b["call"](root, tree, "enable")[0]["changed"]
+        config = tree / b["BASE"]
+        raw = config.read_bytes()
+        config.write_bytes(raw + b"#" + b"x" * (size - len(raw) - 2) + b"\n")
+        assert config.stat().st_size == size
+        refuse(tree, "enable")
+        if size > 2 * limit:
+            assert b["status"](root, tree) == unavailable
+            refuse(tree, "disable")
+        else:
+            assert b["status"](root, tree) == ("wide", True, [])
+            reply, paths = b["call"](root, tree, "disable")
+            assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+            assert b["masks"](tree, b["BASE"]) == [2, 4] and not (tree / b["MARKER"]).exists()
+        print("PASS recovery input", size)
+
+    # Insert an operator edit after forecasting. Keep the existing baseline for retry.
+    tree = scratch / "disable-race"
+    t["initialize"](tree)
+    assert b["call"](root, tree, "enable")[0]["changed"]
+    marker = tree / b["MARKER"]
+    saved = marker.read_bytes()
+    config = tree / b["BASE"]
+    with config.open("ab") as out:
+        out.write(b"#" + b"x" * limit + b"\n")
+    edited = config.read_bytes() + b"# operator edit\n"
+    copy = shutil.copytree(root, scratch / "instrumented-disable")
+    anchor = "if (!snapshotMatches(uci, view))"
+    edit = r"require('fs').writefile('/etc/config/firewall', view.original + '# operator edit\n');"
+    b["experiment"]["replace"](copy / t["WAN"][1:] / "lifecycle.uc", anchor, edit + "\n\t\t" + anchor)
+    reply, paths = b["call"](copy, tree, "disable")
+    assert reply["error"] == "firewall_commit_raced" and reply["changed"] is False
+    assert "/etc/init.d/firewall" not in paths and config.read_bytes() == edited
+    assert marker.read_bytes() == saved and not (tree / "var/run/fwlive/wan-log-reload-intent").exists()
+    assert b["call"](root, tree, "disable")[0]["changed"] and not marker.exists()
+    print("PASS oversized Disable preserves operator edit and baseline before retry")
+
+    for offset in (-1, 0, 1):
+        tree = scratch / f"normalize-{offset}"
+        t["initialize"](tree)
+        assert b["call"](root, tree, "enable")[0]["changed"]
+        config = tree / b["BASE"]
+        raw = config.read_text() + "config rule\noption target DROP\n" * 800 + "option pad x\n"
+        config.write_text(raw)
+        target = 2 * limit + offset
+        config.write_text(raw[:-1] + "x" * (target - projected_bytes(tree)) + "\n")
+        assert limit < config.stat().st_size < 2 * limit and projected_bytes(tree) == target
+        if offset > 0:
+            refuse(tree, "disable")
+        else:
+            assert b["call"](root, tree, "disable")[0]["changed"]
+            assert config.stat().st_size == target and b["status"](root, tree) == ("wide", False, [])
+            refuse(tree, "enable")
+        print("PASS recovery output", target)
+
+
 def trial(source, scratch, integration):
     mode = "integration" if integration else "bounded"
     pair = scratch / mode
@@ -170,6 +263,7 @@ def trial(source, scratch, integration):
             assert reply == refused and "/etc/init.d/firewall" not in paths
             assert config.read_bytes() == saved and marker.read_bytes() == baseline
             print("OBSERVED Disable refused after growth", len(initial), len(saved))
+            shutil.copytree(tree, scratch / "prior-install")
             bare = scratch / "bare"
             helper = Path("usr/libexec/fwlive-logging.sh")
             (bare / helper.parent).mkdir(parents=True)
@@ -198,3 +292,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         for integration in (False, True):
             trial(args.source, Path(directory), integration)
+        recovery_trial(args.source, Path(directory))

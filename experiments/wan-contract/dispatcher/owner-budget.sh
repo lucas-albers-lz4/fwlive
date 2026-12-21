@@ -35,7 +35,7 @@ fixture() {
 	sed -i '$d' "$config"
 	printf 'option pad x' >>"$config"
 	awk -v n="$fill" 'BEGIN { for (i=0;i<n;i++) printf "x"; print "" }' >>"$config"
-	[ "$(wc -c <"$config")" -lt "$limit" ]
+	[ "$(wc -c <"$config")" -lt "${ceiling:-$limit}" ]
 	[ "$(normalized)" = "$2" ]
 }
 
@@ -74,6 +74,11 @@ refusal() {
 	[ "$(jsonfilter -i "$work/reply" -e '@.changed')" = false ]
 	[ "$(jsonfilter -i "$work/reply" -e '@.error')" = "$1" ]
 }
+if [ -e ./owner-recovery.sh ]; then
+	# shellcheck disable=SC1091
+	. ./owner-recovery.sh
+	exit 0
+fi
 for sample in stock exact; do
 	if [ "$sample" = exact ]; then fixture 2 "$limit"; fi
 	measure enable_wan_logging "$sample"

@@ -92,10 +92,15 @@ def install_notices(app):
     )
 
 
-def install_forecast(root):
+def install_forecast(root, *, recovery=False):
     """Only the private comparison tree gets the pre-write prediction."""
     replace = runpy.run_path(str(HERE / "test-native-only.py"))["replace"]
     wan = root / "usr/libexec/fwlive-wan-native"
+    actions = "action === 'enable'"
+    limit = "256 * 1024"
+    if recovery:
+        actions = "(action === 'enable' || action === 'disable')"
+        limit = "(action === 'disable' ? 512 : 256) * 1024"
     shutil.copyfile(HERE / "projected-size.uc", wan / "projected-size.uc")
     replace(
         wan / "lifecycle.uc",
@@ -107,14 +112,14 @@ function begin(uci, state, action, hooks, expected) {""",
     replace(
         wan / "lifecycle.uc",
         "const changed = previous !== target;",
-        """const changed = previous !== target;
-	if (changed && action === 'enable') {
+        f"""const changed = previous !== target;
+	if (changed && {actions}) {{
 		const count = projectedSize(view, target);
 		if (!snapshotMatches(uci, view))
-			return { error: 'firewall_commit_raced' };
-		if (count > 256 * 1024)
-			return { error: 'forecast_limit' };
-	}""",
+			return {{ error: 'firewall_commit_raced' }};
+		if (count > {limit})
+			return {{ error: 'forecast_limit' }};
+	}}""",
     )
     replace(
         wan / "native-owner.uc",
@@ -142,12 +147,14 @@ export function writeUci(uci, expected, target, identity, hooks, forecastInput) 
     replace(
         wan / "lifecycle.uc",
         "writeUci(uci, previous, target, identity, hooks);",
-        "writeUci(uci, previous, target, identity, hooks, action === 'enable' ? view.original : null);",
+        f"writeUci(uci, previous, target, identity, hooks, {actions} ? view.original : null);",
     )
 
 
 def prepare(source, destination, study=False, owner=False, stop=False, bounded=False,
-            integration=False, forecast=False):
+            integration=False, forecast=False, recovery=False):
+    if recovery:
+        forecast = True
     if forecast:
         integration = True
     if integration:
@@ -181,7 +188,7 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
         root = app / "root"
         native["replace"](app / "Makefile", " fwlive-poll/wan.sh", "")
         if study or owner or stop:
-            install_study(app, integrated=bounded, reserve=not integration)
+            install_study(app, integrated=bounded, reserve=recovery or not integration)
             if owner or stop:
                 worker = runpy.run_path(str(HERE / "test-owner-pipe.py"))
                 worker["install"](root)
@@ -193,7 +200,7 @@ def prepare(source, destination, study=False, owner=False, stop=False, bounded=F
                     if integration:
                         install_notices(app)
                     if forecast:
-                        install_forecast(root)
+                        install_forecast(root, recovery=recovery)
                     # The local export already has upstream-shaped paths.
                     # Rescan after the experiment-only UI notice is added.
                     catalog = subprocess.check_output(
@@ -250,5 +257,10 @@ if __name__ == "__main__":
         "--forecast", action="store_true",
         help="compare the integration pair with a locked Enable size check",
     )
+    parser.add_argument(
+        "--recovery", action="store_true",
+        help="forecast both writes and allow 512 KiB for Disable and status",
+    )
     args = parser.parse_args()
-    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded, args.integration, args.forecast)
+    prepare(args.source, args.destination, args.study, args.owner, args.stop, args.bounded,
+            args.integration, args.forecast, args.recovery)
