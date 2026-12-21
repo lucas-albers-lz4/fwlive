@@ -1,5 +1,17 @@
 # Security review state
 
+**2026-12-20 WAN reload failure (#1714).** Scoped shell, native transaction
+and RPC review. A confirmed restore or a reload-only toggle without a write
+reports changed=false. Skipped, failed and unverified compensation reports
+an explicit null. The error remains firewall_reload_failed. The shell guard
+uses the existing identity, generation, staging and commit verification.
+Rollback to unset requires a readable section without a log option.
+A restored value requires a successful, matching read.
+No additional UCI writes, lock extensions, ACL changes or retries. The
+native mapper preserves restore exit semantics. Host fixtures and rollback
+trace projection distinguish successful compensation from refusals without
+using logger text. The status warning still covers saved and live divergence.
+
 **2026-12-20 WAN reply completion (#1713).** Scoped shell and RPC review.
 Both native toggle workers append a JSON whitespace terminator after
 serialization. A failed or truncated worker cannot select another writer.

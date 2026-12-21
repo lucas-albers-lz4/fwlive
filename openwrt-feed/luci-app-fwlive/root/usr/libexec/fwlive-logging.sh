@@ -231,6 +231,10 @@ wan_log_error_json() {
 	printf '{"ok":false,"changed":false,"wan_zone":%s,"error":"%s"}' "$1" "$2"
 }
 
+wan_log_reload_uncertain_json() {
+	printf '{"ok":false,"changed":null,"wan_zone":%s,"error":"firewall_reload_failed"}' "$1"
+}
+
 wan_log_tracking_failed_json() {
 	_zone_json="$1"
 	logger -t fwlive "WAN log toggle aborted: commit generation unavailable" 2>/dev/null || true
@@ -1671,7 +1675,13 @@ restore_wan_zone_log() {
 	fi
 	if [ "$_rollback_operation" = 1 ]; then
 		_rollback_checked=$(wan_log_operation_rollback_id) || return 1
-		verify_wan_log_commit "$_rollback_checked" "$previous" || return 1
+		# A failed get is not proof that a deleted option stayed absent.
+		if [ -z "$previous" ]; then
+			WAN_LOG_BASELINE_CURRENT_WRITE_ID="$_rollback_checked" wan_log_baseline_current_log_absent || return 1
+		else
+			_rollback_value=$(uci -q get "firewall.${_rollback_checked}.log" 2>/dev/null) || return 1
+			[ "$_rollback_value" = "$previous" ] || return 1
+		fi
 	fi
 	return 0
 }
@@ -1891,7 +1901,7 @@ report_wan_log_after_commit() {
 	if [ "$_rc" -eq 2 ]; then
 		if ! reload_firewall; then
 			logger -t fwlive "Firewall reload failed after raced WAN log commit" 2>/dev/null || true
-			wan_log_error_json "$zone_json" firewall_reload_failed
+			wan_log_reload_uncertain_json "$zone_json"
 			return 0
 		fi
 		if [ "$_drop_baseline" -eq 1 ]; then
@@ -1934,6 +1944,7 @@ reload_and_report_wan_log() {
 	fi
 
 	if ! reload_firewall; then
+		_wan_rollback_verified=0
 		# Re-acquire the logging lock so the rollback decision is atomic
 		# against concurrent toggles and check for an intervening ABA.
 		if acquire_wan_log_lock; then
@@ -1949,6 +1960,7 @@ reload_and_report_wan_log() {
 				# No later fwlive commit attempt advanced the generation, and
 				# UCI still carries this caller's committed value.
 				if restore_wan_zone_log "$_rollback_id" "$previous" 1; then
+					_wan_rollback_verified=1
 					logger -t fwlive "$fail_msg" 2>/dev/null || true
 				else
 					logger -t fwlive "Firewall reload failed; WAN log rollback skipped (pending changes or restore failed)" 2>/dev/null || true
@@ -1966,7 +1978,11 @@ reload_and_report_wan_log() {
 			# reload failure. The next toggle self-corrects the state.
 			logger -t fwlive "Firewall reload failed; rollback lock unavailable — skipped" 2>/dev/null || true
 		fi
-		wan_log_error_json "$zone_json" firewall_reload_failed
+		if [ "$_wan_rollback_verified" = 1 ]; then
+			wan_log_error_json "$zone_json" firewall_reload_failed
+		else
+			wan_log_reload_uncertain_json "$zone_json"
+		fi
 		return 0
 	fi
 	if [ "$_drop_baseline" -eq 1 ] && ! drop_wan_log_baseline_after_disable "$zone" "$committed_generation"; then

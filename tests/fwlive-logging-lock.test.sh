@@ -640,6 +640,7 @@ chmod +x "$RACE_DIR/runner.sh"
 printf '0\n' > "$RACE_DIR/commit-count"
 sh "$RACE_DIR/runner.sh" primary "$LOGGING_SH" "$RACE_DIR" \
 	|| die "C5: cooperating failed-write fixture did not complete"
+grep -Fq '"changed":null' "$RACE_DIR/primary-json" || die "C5: rollback skipped but change reported as known"
 grep -Fq '"error":"firewall_reload_failed"' "$RACE_DIR/primary-json" \
 	|| die "C5: primary caller must report its reload failure"
 grep -Fq '"error":"uci_commit_failed"' "$RACE_DIR/later-json" \
