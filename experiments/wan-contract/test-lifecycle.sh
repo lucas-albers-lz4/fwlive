@@ -216,6 +216,21 @@ check 4 2 1
 marker absent
 echo "PASS lifecycle $scenario"
 
+scenario=reload-only-failure
+reset_fixture 2
+run firewall_reload_failed enable fail
+printf '%s\n' "$reply" | jq -e '.rolledBack == true' >/dev/null || fail 'missing compensation'
+check 2 2 1
+marker 2
+run firewall_reload_failed disable fail
+printf '%s\n' "$reply" | jq -e '.changed == false and (has("rolledBack") | not)' >/dev/null || fail 'reload-only failure reported a rollback'
+check 2 3 2
+marker 2
+run false disable
+check 2 4 3
+marker absent
+echo "PASS lifecycle $scenario"
+
 scenario=changed-after-failure
 reset_fixture 2
 run firewall_reload_failed enable fail

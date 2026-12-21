@@ -243,7 +243,7 @@ def make_steps(scenario: str, facts: list[dict[str, str]]) -> tuple[str, list[tu
 
     if not primary_committed or not reload_failed or final is None or response is None:
         raise TraceError("incomplete primary execution observations")
-    if response.get("error") != "firewall_reload_failed" or response.get("ok") is not False or response.get("changed") is not False or final["point"] != "return:0":
+    if response.get("error") != "firewall_reload_failed" or response.get("ok") is not False or final["point"] != "return:0":
         raise TraceError("terminal primary return/JSON is not reload failure")
     if not terminal:
         if not reacquired and failed_lock is not None:
@@ -266,6 +266,10 @@ def make_steps(scenario: str, facts: list[dict[str, str]]) -> tuple[str, list[tu
             add("RestorePostStageRefusal", post_stage_changes)
         else:
             raise TraceError("unclassified restore termination")
+    # Require an explicit null when compensation was skipped or failed.
+    expected_change = False if steps[-1][0] == "RestoreCommitSuccess" else None
+    if "changed" not in response or response["changed"] is not expected_change:
+        raise TraceError("primary change report differs from observed rollback")
     if sum(step[0] in {"LaterCommit", "LaterNoOp", "LaterFailedAttempt"} for step in steps) > 2:
         raise TraceError("trace exceeds two later-attempt bound")
     if len(steps) > 8:

@@ -12,6 +12,11 @@ for (let action in ['enable', 'disable']) {
 			{ status: 0, body: { ok: true, changed, wan_zone: '@zone[1]' } });
 	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: true }, '@zone[1]'),
 		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+	equal(installedReply(action, { error: 'firewall_reload_failed', rolledBack: false }, '@zone[1]'),
+		{ status: 0, body: { ok: false, changed: null, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+	equal(installedReply(action, { error: 'firewall_reload_failed', changed: false }, '@zone[1]'),
+		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_reload_failed' } });
+	assert(installedReply(action, { error: 'firewall_reload_failed', changed: true }, 'wan') === null);
 	equal(installedReply(action, { error: 'firewall_commit_raced' }, '@zone[1]'),
 		{ status: 0, body: { ok: false, changed: false, wan_zone: '@zone[1]', error: 'firewall_commit_raced' } });
 }

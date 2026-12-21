@@ -355,7 +355,7 @@ if [ "$writers" = 1 ]; then
 	ucode -S -e '
 		import { readfile } from "fs";
 		const first = json(readfile(ARGV[0])); const second = json(readfile(ARGV[1]));
-		assert(first?.result?.[0] === 0 && first.result[1]?.ok === false && first.result[1]?.changed === false && first.result[1]?.error === "firewall_reload_failed");
+		assert(first?.result?.[0] === 0 && first.result[1]?.ok === false && exists(first.result[1], "changed") && first.result[1].changed === null && first.result[1]?.error === "firewall_reload_failed");
 		assert(second?.result?.[0] === 0 && second.result[1]?.ok === true && second.result[1]?.changed === true && second.result[1]?.wan_zone === "@zone[1]");
 	' "$work/writer-one.reply" "$work/writer-two.reply"
 	[ "$(private_mask)" = 2 ] && [ "$(cat "$fixture/generation")" = 2 ] && [ ! -e "$fixture/baseline" ] || exit 1

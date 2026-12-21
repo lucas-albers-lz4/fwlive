@@ -1105,6 +1105,7 @@ drive_toggle() {
 				[ -z "$CURRENT_LOG" ] || printf "firewall.cfgabcdef.log='%s'\n" "$CURRENT_LOG"
 				;;
 			'-q get firewall.cfgabcdef.log')
+				if [ "$mode" = rollback_read_error ] && [ "$UCI_COMMITS" -eq 2 ]; then return 2; fi
 			if [ "$mode" = verify_mismatch ] && [ "$UCI_COMMITS" -ge 1 ]; then
 				printf '9\n'
 			else
@@ -1176,6 +1177,7 @@ drive_toggle() {
 				esac
 				UCI_COMMITS=$((UCI_COMMITS + 1))
 				CURRENT_LOG="$STAGED_LOG"
+				if [ "$mode" = rollback_read_error ] && [ "$UCI_COMMITS" -eq 2 ]; then CURRENT_LOG=9; fi
 				STAGED_PENDING=0
 				;;
 			'-q revert firewall.@zone[0].log'|'-q revert firewall.cfgabcdef.log')
@@ -1198,7 +1200,7 @@ drive_toggle() {
 	reload_firewall() {
 		RELOADS=$((RELOADS + 1))
 		case "$mode" in
-			reload_fail|rollback_post_stage_foreign|rollback_uci_delete_fail|rollback_uci_set_fail)
+			reload_fail|rollback_read_error|rollback_post_stage_foreign|rollback_uci_delete_fail|rollback_uci_set_fail)
 				return 1 ;;
 			generation_mismatch)
 				_generation=$(cat "$WAN_LOG_GENERATION_FILE")
@@ -1305,7 +1307,7 @@ seed_toggle_baseline
 FWLIVE_CURRENT_LOG=''
 drive_toggle disable reload_fail
 case "$OUT" in
-	*'"error":"firewall_reload_failed"'*) ;;
+	*'"changed":false'*'"error":"firewall_reload_failed"'*) ;;
 	*) die "already-off reload failure should be surfaced, got: $OUT" ;;
 esac
 [ -f "$WAN_LOG_BASELINE_FILE" ] || die "failed already-off reload must keep baseline"
@@ -1349,7 +1351,7 @@ seed_toggle_baseline
 FWLIVE_CURRENT_LOG='3'
 drive_toggle disable reload_fail
 case "$OUT" in
-	*'"error":"firewall_reload_failed"'*) ;;
+	*'"changed":false'*'"error":"firewall_reload_failed"'*) ;;
 	*) die "disable reload failure should be surfaced, got: $OUT" ;;
 esac
 [ "$CURRENT_LOG" = '3' ] || die "failed disable reload should roll UCI back to 3, got '$CURRENT_LOG'"
@@ -1632,7 +1634,7 @@ FWLIVE_CURRENT_LOG=''
 generation_before=$(cat "$WAN_LOG_GENERATION_FILE")
 drive_toggle enable rollback_post_stage_foreign
 case "$OUT" in
-	*'"error":"firewall_reload_failed"'*) ;;
+	*'"changed":null'*'"error":"firewall_reload_failed"'*) ;;
 	*) die "#457 rollback/post-stage-foreign: expected reload failure, got: $OUT" ;;
 esac
 [ "$UCI_COMMITS" -eq 1 ] || die "#457 rollback/post-stage-foreign: rollback must not commit ($UCI_COMMITS)"
@@ -1645,6 +1647,20 @@ esac
 	|| die "#1126 restore staging refusal must follow its generation advance"
 ok "#457/#1126 rollback aborts on foreign delta after advancing restore generation"
 
+FWLIVE_CURRENT_LOG=''
+drive_toggle enable reload_fail
+case "$OUT" in
+	*'"changed":false'*'"error":"firewall_reload_failed"'*) ;;
+	*) die "#1714 verified unset rollback: $OUT" ;;
+esac
+drive_toggle enable rollback_read_error
+[ "$CURRENT_LOG" = 9 ] || die "#1714 missing competing mask"
+case "$OUT" in
+	*'"changed":null'*'"error":"firewall_reload_failed"'*) ;;
+	*) die "#1714 failed get cannot prove deletion: $OUT" ;;
+esac
+ok "#1714 unset rollback requires verified absence"
+
 # --- issue #618: rollback staging failure is not a successful restore ---
 # Failed uci set/delete in restore_wan_zone_log must return non-zero so the
 # caller logs rollback skip, not "reverted UCI WAN log". JSON stays
@@ -1653,7 +1669,7 @@ FWLIVE_CURRENT_LOG=''
 generation_before=$(cat "$WAN_LOG_GENERATION_FILE")
 drive_toggle enable rollback_uci_delete_fail
 case "$OUT" in
-	*'"error":"firewall_reload_failed"'*) ;;
+	*'"changed":null'*'"error":"firewall_reload_failed"'*) ;;
 	*) die "#618 enable/rollback-delete-fail: expected firewall_reload_failed, got: $OUT" ;;
 esac
 [ "$UCI_COMMITS" -eq 1 ] || die "#618 enable/rollback-delete-fail: restore must not commit ($UCI_COMMITS)"
@@ -1672,7 +1688,7 @@ FWLIVE_CURRENT_LOG='1'
 generation_before=$(cat "$WAN_LOG_GENERATION_FILE")
 drive_toggle disable rollback_uci_set_fail
 case "$OUT" in
-	*'"error":"firewall_reload_failed"'*) ;;
+	*'"changed":null'*'"error":"firewall_reload_failed"'*) ;;
 	*) die "#618 disable/rollback-set-fail: expected firewall_reload_failed, got: $OUT" ;;
 esac
 [ "$UCI_COMMITS" -eq 1 ] || die "#618 disable/rollback-set-fail: restore must not commit ($UCI_COMMITS)"

@@ -81,6 +81,9 @@ noop = (work / 'enable-unset-noop/observations.tsv').read_text()
 rewrite_json(noop, 'bad-noop-json.tsv', 'secondary',
              lambda body: body.update(ok=False))
 aba = (work / 'enable-unset-aba/observations.tsv').read_text()
+rewrite_json(text, 'bad-restored.tsv', 'primary', lambda body: body.update(changed=None))
+rewrite_json(aba, 'bad-skipped.tsv', 'primary', lambda body: body.update(changed=False))
+rewrite_json(aba, 'bad-absent.tsv', 'primary', lambda body: body.pop('changed'))
 missing = [row for row in aba.splitlines()
            if not (row.startswith('JSON|') and '|secondary|' in row)
            and not (row.startswith('SNAP|') and '|secondary|' in row and '|return:' in row)]
@@ -108,7 +111,7 @@ if not inserted:
 
 
 PY
-for mode in bad-final bad-json bad-kind bad-primary-json bad-noop-json bad-secondary-terminal bad-secondary-json bad-fatal-lock; do
+for mode in bad-restored bad-skipped bad-absent bad-final bad-json bad-kind bad-primary-json bad-noop-json bad-secondary-terminal bad-secondary-json bad-fatal-lock; do
 	if python3 "$PROJECT" "$WORK/$mode.tsv" "$WORK/$mode.cfg" > "$WORK/$mode.log" 2>&1; then
 		echo "expanded rollback: accepted $mode corruption" >&2
 		exit 1

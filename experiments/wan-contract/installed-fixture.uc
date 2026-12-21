@@ -100,8 +100,8 @@ function reloadFixture() {
 let result = transactFixture(dir, action, reloadFixture);
 // A no-change transaction skips reload, so independently verify the
 // currently applied rule before returning a successful no-op response.
-if ((mode == 'applied' || mode == 'multi') && result?.changed === false && !checkApplied(false))
-	result = { error: 'firewall_reload_failed', rolledBack: false };
+if ((mode == 'applied' || mode == 'multi') && !result?.error && result?.changed === false && !checkApplied(false))
+	result = { error: 'firewall_reload_failed', changed: false };
 const response = installedReply(action, result, '@zone[1]');
 if (!response) fail();
 if (response.body !== null)
