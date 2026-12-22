@@ -39,6 +39,18 @@ cp -R "$pkg/root" "$fixture/root"
 (cd "$pkg" && sh current/prepare.sh "$fixture/root")
 lib=$fixture/root/usr/libexec
 wan=$lib/fwlive-wan-native
+# The prerm hook and installed transaction modules are shared. Exercise
+# the removal-only shell library, adapter and policy shipped by the owner.
+case ${1:-feed} in
+	feed) ;;
+	owner)
+		owner=$pkg/../../native/luci-app-fwlive/root/usr/libexec
+		rm "$wan/preflight-entry.uc" "$wan/preflight.uc"
+		cp "$owner/fwlive-logging.sh" "$lib/"
+		cp "$owner/fwlive-wan-native/"*.uc "$owner/fwlive-wan-native/toggle.sh" "$wan/"
+		;;
+	*) exit 2 ;;
+esac
 staged_worker=$wan/installed-entry.uc
 toggle=$wan/toggle.sh
 baseline=$fixture/state/baseline
@@ -207,6 +219,21 @@ for scenario in absent-worker absent-adapter; do
 	esac
 	echo "PASS incomplete installation $scenario restores the v2 baseline in shell"
 done
+
+scenario=shell-generation-exhausted
+reset
+mv "$toggle" "$fixture/adapter"
+printf '2147483646\n' >"$generation"
+cp "$fixture/config/firewall" "$fixture/committed"
+run_hook 0 wrapper remove
+assert_workers ''
+assert_warning
+grep -Fq 'commit generation unavailable' "$fixture/messages"
+assert_state 3 2147483646 0
+cmp "$fixture/committed" "$fixture/config/firewall"
+cmp "$fixture/saved" "$baseline"
+mv "$fixture/adapter" "$toggle"
+echo 'PASS shell restore warns and preserves state when generation is exhausted'
 
 scenario=operator-edits
 reset

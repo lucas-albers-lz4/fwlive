@@ -60,8 +60,12 @@ native_status() {
 	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-preflight.sh
 	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" dash experiments/wan-contract/test-lifecycle.sh
 	FWLIVE_TEST_UCI_NATIVE="$FWLIVE_NATIVE_UCI" busybox sh experiments/wan-contract/test-lifecycle.sh
-	dash tests/fwlive-wan-native-prerm.test.sh
-	busybox sh tests/fwlive-wan-native-prerm.test.sh
+	local layout
+	for layout in feed owner; do
+		echo "== prerm $layout =="
+		dash tests/fwlive-wan-native-prerm.test.sh "$layout"
+		busybox sh tests/fwlive-wan-native-prerm.test.sh "$layout"
+	done
 }
 
 native_request() {
