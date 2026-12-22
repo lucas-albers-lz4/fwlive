@@ -483,11 +483,11 @@ if [[ "$LOCAL_NATIVE" == 1 ]]; then
 		# baseline C1 retain their own preflight and shell entry points.
 		wan="$libexec/fwlive-wan-native"
 		mkdir "$wan"
-		mv "$OUT/current/wan/"{direct,lifecycle,installed-entry,installed-map,lock,state}.uc "$wan/"
-		rm "$OUT/current/wan/"{preflight-entry.uc,preflight.uc,wan-policy.uc,toggle.sh}
+		mv "$OUT/current/wan/"{direct,lifecycle,installed-map,lock,state}.uc "$wan/"
+		rm "$OUT/current/wan/"{preflight-entry.uc,preflight.uc,installed-entry.uc,wan-policy.uc,toggle.sh}
 		rmdir "$OUT/current/wan"
 		owner_files=(fwlive-logging.sh fwlive-logging-status-worker.uc fwlive-poll/dispatcher.uc
-			fwlive-wan-native/{direct-preflight,dispatch-toggle,native-owner,owner-binding,owner-pipe,wan-policy}.uc
+			fwlive-wan-native/{direct-preflight,dispatch-toggle,installed-entry,native-owner,owner-binding,owner-pipe,wan-policy}.uc
 			fwlive-wan-native/{pending-stop,projected-size,reload-admission,reload-owner}.uc fwlive-wan-native/toggle.sh)
 		mkdir "$NATIVE_ROOT/owner"
 		git archive "$NATIVE_HEAD:$OWNER" "${owner_files[@]}" | tar -x -C "$NATIVE_ROOT/owner"

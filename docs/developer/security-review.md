@@ -1593,6 +1593,20 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### Restore-only native entry (#1737)
+
+- The native export selects a complete uninstall worker. It accepts only
+  `--check restore` and `restore IDENTITY`. The transaction checks the
+  captured identity under lock before writing. No caller-supplied action
+  or command reaches reload. The shared mapper still determines exit status.
+  The feed and explicit shell comparison keep the existing toggle worker.
+- Both status workers read the same snapshot with their existing input
+  limits. The feed compares only the stamp. No change to ACLs, RPC methods,
+  shell fallback or retry policy.
+- Check the two layouts under Dash and BusyBox ash, including rejected
+  toggle arguments, missing or stale identity, and failed reload without
+  replay. Verify the selected files and modes in the native export.
+
 ### Removal coverage (#1734)
 
 - Host tests exercise the feed and native owner removal sources under

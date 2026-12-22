@@ -15,7 +15,7 @@ FWLIVE_NATIVE_UCI=/path/to/uci node tests/fwlive-ucode-logging-status.test.js \
   /path/to/ucode -L '/path/to/modules/*.so'
 ```
 
-The candidate input check loads `firewallInputStamp()` from the actual package
+The candidate input check loads `firewallInputSnapshot()` from the actual package
 source. Test it against the candidate checkout using the default path or by
 setting `FWLIVE_STATUS_PACKAGE_MODULE` to its module. The fixtures check the
 inclusive 256 KiB cap across effective base and saved delta, override

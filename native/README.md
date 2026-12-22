@@ -15,8 +15,10 @@ No test assembler, generated dispatcher or line-based RPC
 substitution runs during export.
 
 Both layouts take the status module, direct writer, transaction lifecycle,
-installed entry and mapper, lock and state from the feed. The ACL, guarded
-RPC entry, library, hooks and UI stay common to both C1 exports.
+mapper, lock and state from the feed. The native owner selects a complete
+restore-only installed entry. The feed keeps its toggle and restore entry.
+The ACL, guarded RPC entry, library, hooks and UI stay common to both
+C1 exports.
 
 The installed wan-policy.uc determines how to read zones and format list
 values. The feed keeps its full UCI scan and original list format. The
@@ -65,7 +67,8 @@ trial removed the JSON helpers and redundant identity bookkeeping, keeping
 the generation failure warning. It saved 79 lines and about 734 bytes in
 a gzip estimate for the script alone. The observed outcomes matched across
 the 35 cases on each shell. This small saving would reduce the number of
-identical feed functions from 39 to 35. Keep the shared code for now.
+identical function bodies shared by the feed and owner from 39 to 35.
+Keep the shared code for now.
 
 Two limits deserve separate consideration. The library itself must still
 be present for the hook to source it. In a separate invocation after a
@@ -91,9 +94,10 @@ bash tests/fwlive-upstream-cut.test.sh
 
 The required native host suite also runs the removal hook with both
 feed and owner sources. To repeat this subset, set FWLIVE_NATIVE_UCI
-to the absolute path of the native UCI CLI alongside the variables above.
+to the absolute path of the native UCI CLI and set UCODE_BIN and
+UCODE_MODULE_DIR. This subset does not need FWLIVE_TEST_UCI_NATIVE.
 The fixture uses the shared hook and prepared transaction modules, then
-selects the owner library, adapter and policy for the second layout.
+selects the owner library, adapter, entry and policy for the second layout.
 It uses temporary configuration, a simulated reload and real libuci.
 
 ```sh
