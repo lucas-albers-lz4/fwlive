@@ -73,8 +73,8 @@ int main(int argc, char **argv)
 		parent = getppid();
 		if (parent <= 1 || !rpcd_parent(parent) || getppid() != parent)
 			return FAILURE;
-		// Poll uses a parent-death guard. Other methods delegate
-		// to the installed companion with their usual process lifetime.
+		// Tie poll, rules and resolve to rpcd. WAN writes must be able
+		// to finish even if rpcd exits during a firewall reload.
 		if (argc == 3 && (!strcmp(argv[2], "poll") || !strcmp(argv[2], "rules") ||
 		    !strcmp(argv[2], "resolve")) && !guard_parent(parent))
 			return FAILURE;

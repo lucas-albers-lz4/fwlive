@@ -300,7 +300,18 @@ endef' "$OUT/Makefile"
 		'Rules and reverse DNS need kernel PID namespaces to stop the entire worker tree.' \
 		'Check CONFIG_PID_NS on the running kernel when installing prebuilt packages.' \
 		'The app owns the RPC entry point, ACL and WAN uninstall restore.' \
-		'Live polling requires both app and system-log read grants on the same session.' >>"$OUT/README.md"
+		'Live polling requires both app and system-log read grants on the same session.' '' \
+		'### Why the runtime uses C' '' \
+		'The ucode dispatcher handles authorization, validation and method policy.' \
+		'Before executing it, the guard checks that rpcd is the direct parent.' \
+		'For poll, rules and resolve it also asks Linux to kill the process if' \
+		'rpcd exits. It rechecks the parent after arming the signal to catch' \
+		'an exit during setup. WAN changes can finish even if the reply is lost.' '' \
+		'A timeout in the dispatcher alone could leave descendants running.' \
+		'The C readers isolate each rules or reverse DNS worker in a PID namespace' \
+		'so that terminating its namespace init also stops its descendants.' \
+		'Each reader limits buffered output and shares one monotonic deadline' \
+		'between collection and publication. These are reader limits, not total RPC times.' >>"$OUT/README.md"
 else
 	rm -rf "$OUT/current"
 	sed -i '/^-include \.\/current\/prepare\.mk$/ { N; s/^-include \.\/current\/prepare\.mk\n$//; /^$/d; }' "$OUT/Makefile"
