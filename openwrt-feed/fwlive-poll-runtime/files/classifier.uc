@@ -89,7 +89,7 @@ function summaryRule(message) {
 	return colon && lc(colon[1]) != 'kernel' && lc(colon[1]) != 'iptables' ? colon[1] : '';
 }
 
-// spec is trusted experiment configuration serialized directly from core.
+// Build these patterns from the trusted classification spec serialized from core.
 export function createClassifier(spec, observe) {
 	const glue = regexp('(' + join('|', spec.glueKeys) + ')=');
 	const trimAtom = '(' + join('|', spec.trimWhitespace) + ')';

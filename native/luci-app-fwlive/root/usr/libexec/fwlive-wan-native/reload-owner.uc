@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Private experiment. Complete the transaction before touching the reply
-// pipe. The reader may have disappeared during firewall reload.
+// Complete the transaction before writing the reply. The reader may
+// have disappeared during firewall reload.
 if (length(ARGV) != 1 || (ARGV[0] != 'enable' && ARGV[0] != 'disable'))
 	exit(2);
 
