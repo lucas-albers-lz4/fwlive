@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.71] — 2026-12-22
+
+### Changed
+
+- The native package README explains why the compiled guards manage worker
+  lifetimes and output limits. Source comments now describe the production
+  WAN transaction and classifier (#1733, #1735).
+- The native host tests exercise both uninstall libraries, including recovery
+  when the commit generation counter is exhausted (#1734, #1736).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.70] — 2026-12-21
 
 ### Changed
@@ -1212,6 +1228,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.71]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.70...v0.1.71
 [v0.1.70]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.69...v0.1.70
 [v0.1.69]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.68...v0.1.69
 [v0.1.68]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.67...v0.1.68
