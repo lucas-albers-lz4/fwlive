@@ -30,9 +30,9 @@ function inputs(t, { base, overlay, delta } = {}) {
 	const driver = path.join(work, 'check.uc');
 	fs.writeFileSync(driver, `
 import { stdin } from 'fs';
-import { ${owner ? 'firewallInputSnapshot' : 'firewallInputStamp'} } from ${JSON.stringify(source)};
+import { firewallInputSnapshot } from ${JSON.stringify(source)};
 const paths = json(stdin.read('all'));
-printf('%J\\n', ${owner ? 'firewallInputSnapshot(paths, 524288)' : 'firewallInputStamp(paths)'});
+printf('%J\\n', firewallInputSnapshot(paths${owner ? ', 524288' : ''}));
 `);
 	function stamp() {
 		const value = JSON.parse(execFileSync(ucode, [...flags, driver], {
@@ -40,7 +40,7 @@ printf('%J\\n', ${owner ? 'firewallInputSnapshot(paths, 524288)' : 'firewallInpu
 			encoding: 'utf8',
 			env: { ...process.env, LC_ALL: 'C' }
 		}));
-		if (!owner || value === null) return value;
+		if (value === null) return value;
 		const effective = fs.existsSync(paths.overlay) ? paths.overlay : paths.base;
 		const saved = fs.existsSync(paths.delta) ? fs.statSync(paths.delta).size : 0;
 		assert.equal(value.bytes, fs.statSync(effective).size + saved);

@@ -41,7 +41,8 @@ lib=$fixture/root/usr/libexec
 wan=$lib/fwlive-wan-native
 # The prerm hook and installed transaction modules are shared. Exercise
 # the removal-only shell library, adapter and policy shipped by the owner.
-case ${1:-feed} in
+layout=${1:-feed}
+case "$layout" in
 	feed) ;;
 	owner)
 		owner=$pkg/../../native/luci-app-fwlive/root/usr/libexec
@@ -119,6 +120,9 @@ ucode() {
 		restore) echo restore >>"$fixture/workers" ;;
 		*) fail 'unexpected worker action' ;;
 	esac
+	installed_worker "$@"
+}
+installed_worker() {
 	guard_uci || return 1
 	[ -f "$staged_worker" ] || return 1
 	set -- -S -- "$staged_worker" "$@"
@@ -168,6 +172,41 @@ assert_workers() {
 assert_warning() {
 	grep -Fq 'WAN log baseline restore failed during uninstall' "$fixture/messages" || fail 'missing uninstall warning'
 }
+
+reject_entry() {
+	if installed_worker "$@" >"$fixture/reply"; then
+		fail "unexpected entry success for $1"
+	fi
+	[ ! -s "$fixture/reply" ] || fail 'unexpected reply from rejected entry'
+}
+
+scenario=installed-entry
+reset
+identity=$(installed_worker --check restore)
+[ -n "$identity" ] || fail 'restore check returned no identity'
+if [ "$layout" = owner ]; then
+	reject_entry restore
+	reject_entry restore ''
+	reject_entry restore "stale-$identity"
+	reject_entry restore "$identity" extra
+	reject_entry --check restore extra
+fi
+check_toggle_args() {
+	if [ "$layout" = owner ]; then
+		reject_entry --check "$@"
+		reject_entry "$@"
+		reject_entry "$@" "$identity"
+	else
+		selection=$(installed_worker --check "$@")
+		[ "$selection" = "$identity" ] || fail 'feed toggle identity changed'
+	fi
+}
+for action in enable disable; do
+	check_toggle_args "$action" wide wide wan wan eth9 wide
+done
+assert_state 3 4 0
+cmp "$fixture/saved" "$baseline"
+echo 'PASS installed entry accepts only the actions for its layout'
 
 scenario=upgrade-guards
 reset

@@ -1210,6 +1210,10 @@ cmp "$owner_exec/rpcd/fwlive" "$exec_dir/rpcd/fwlive"
 for path in fwlive-logging-status.uc fwlive-wan-native/{direct,lifecycle}.uc; do
 	cmp "$owner_exec/$path" "$exec_dir/$path"
 done
+cmp "$exec_dir/fwlive-wan-native/installed-entry.uc" "$ROOT/$PKG/current/wan/installed-entry.uc"
+if grep -Fq 'firewallInputStamp' "$owner_exec/fwlive-logging-status.uc"; then
+	die "native export retained unused status wrapper"
+fi
 cmp "$owner_exec/fwlive-wan-native/wan-policy.uc" "$ROOT/$owner_src/fwlive-wan-native/wan-policy.uc"
 cmp "$exec_dir/fwlive-wan-native/wan-policy.uc" "$ROOT/$PKG/current/wan/wan-policy.uc"
 # Removal must still work with just its standalone shell library. Compare
