@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.72] — 2026-12-22
+
+### Changed
+
+- The native LuCI package now uses a restore-only entry point during uninstall.
+  The public feed retains its existing WAN logging controls. Both packages
+  read firewall configuration snapshots directly for logging status
+  (#1737, #1738).
+
+Supported OpenWrt: **23.05**, **24.10** (opkg) · **25.12** (apk)
+Feed install: [binary-feed.md](docs/binary-feed.md)
+Menu: **Status → Firewall Live View**
+Requires firewall rules with **`log`** — [enabling firewall logs](docs/user/enabling-firewall-logs.md)
+Manual install: [installation.md](docs/user/installation.md)
+
 ## [v0.1.71] — 2026-12-22
 
 ### Changed
@@ -1228,6 +1243,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.72]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.71...v0.1.72
 [v0.1.71]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.70...v0.1.71
 [v0.1.70]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.69...v0.1.70
 [v0.1.69]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.68...v0.1.69
