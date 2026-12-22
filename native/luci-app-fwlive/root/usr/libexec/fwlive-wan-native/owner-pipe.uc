@@ -73,8 +73,8 @@ function validResult(result, action) {
 	return false;
 }
 
-// Private experiment. Never retry after launch or use request text to
-// construct a command. No new timeout or descendant supervision here.
+// Never retry after launch or construct a command from request text.
+// The reply pipe imposes no timeout and does not supervise descendants.
 return function(action) {
 	if (action !== 'enable' && action !== 'disable')
 		return { kind: 'failure', phase: 'request' };

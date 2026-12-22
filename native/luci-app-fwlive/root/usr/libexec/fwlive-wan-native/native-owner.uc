@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
 
-// Experiment only. The authorized caller supplies fixed paths and operations.
+// The authorized caller supplies fixed paths and operations.
 // A delegate result is possible only before entering the transaction.
 import { captureToggle } from './direct-preflight.uc';
 import { installedReply, validZoneSelector } from './installed-map.uc';
@@ -36,7 +36,7 @@ export function runToggle(action, paths, proc, checkIdentity, transact) {
 		const mapped = installedReply(action, result, capture.zone);
 		if (mapped?.body)
 			return { kind: 'reply', body: mapped.body };
-		// Match preflight-entry.uc for a returned but unmapped result.
+		// An unmapped result leaves the outcome unknown. Never retry here.
 		return { kind: 'failure', phase, zone: capture.zone };
 	} catch (e) {
 		// The caller must treat a transaction failure as outcome unknown.

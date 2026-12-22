@@ -1602,6 +1602,13 @@ should carry a note saying what would raise it.
   the separate v0.1.70 trace and limits of fallback. No shipped changes,
   new guest runs or full audit in this revision.
 
+### Native guard documentation (#1733)
+
+- Source review of the guard, reader build flags and WAN owner comments.
+  The export adds static README text. No changes to commands, permissions,
+  ACLs, worker limits or transaction behavior. Scope is documentation and
+  export verification. No new guest or full security audit is claimed.
+
 ### Private native WAN default (#1730)
 
 - Source and host. Only the private two-package export changes its

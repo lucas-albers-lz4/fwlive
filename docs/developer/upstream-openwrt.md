@@ -167,6 +167,21 @@ kernel when installing prebuilt APKs. Verify `CONFIG_PID_NS=y` in the
 target kernel configuration. Without it the readers fail before launching
 a worker. Do not disable isolation to accommodate a smaller kernel.
 
+The [guard](../../openwrt-feed/fwlive-poll-runtime/src/guard.c) checks
+the rpcd parent before dispatch. For `poll`, `rules` and `resolve`, it
+arms `PR_SET_PDEATHSIG` before exec and checks the parent again to catch
+an exit during setup. This tracks process death, not browser disconnects.
+Applying the same policy to WAN writes could interrupt a transaction
+after commit. A lost reply gives no assurance that retrying is safe.
+
+The [reader](../../openwrt-feed/fwlive-poll-runtime/src/read-peer.c)
+uses a private PID namespace because timing out a pipe read alone cannot
+stop grandchildren. The [build flags](../../openwrt-feed/fwlive-poll-runtime/Makefile)
+select a fixed worker and limits for each build. Rules gets 64 KiB and
+5 seconds, reverse DNS gets 16 KiB and 3 seconds. Collection and output
+share one monotonic deadline. These limits exclude end-to-end RPC overhead
+and do not guarantee a bound on kernel teardown.
+
 ### Complete C1 files in the private cut
 
 The cut takes the app, library and [C1 sources](../../experiments/ucode-rpcd/c1/README.md)
