@@ -1593,6 +1593,15 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### Removal coverage (#1734)
+
+- Host tests exercise the feed and native owner removal sources under
+  Dash and BusyBox ash. An exhausted generation counter must leave the
+  firewall and marker intact, log the failure and skip reload. The
+  [recovery audit](../../native/README.md#removal-and-recovery) records
+  the separate v0.1.70 trace and limits of fallback. No shipped changes,
+  new guest runs or full audit in this revision.
+
 ### Native guard documentation (#1733)
 
 - Source review of the guard, reader build flags and WAN owner comments.

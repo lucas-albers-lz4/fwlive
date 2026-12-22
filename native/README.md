@@ -37,6 +37,42 @@ The export test compares 39 function bodies across both copies. Five
 owner functions specialize zone lookup, identity and baseline restore.
 Review changes to those five separately.
 
+## Removal and recovery
+
+Keep the standalone [shell library](luci-app-fwlive/root/usr/libexec/fwlive-logging.sh).
+The native export sources it from the [package removal hook](../openwrt-feed/luci-app-fwlive/Makefile).
+Normal RPC calls do not source it. The public feed still has shell RPC callers.
+
+| Removal state | Expected behavior |
+|---|---|
+| Upgrade or package build | Skip recovery. |
+| No baseline | Leave the firewall alone. |
+| v2 baseline and successful [adapter](luci-app-fwlive/root/usr/libexec/fwlive-wan-native/toggle.sh) check | Run native restore once. A failure after launch never triggers shell replay in that invocation. |
+| Missing adapter or unsuccessful native check | Try independent shell recovery. Recheck identity, mask, lock, runtime overrides and staged changes before writing. |
+| Legacy marker alone or alongside v2 | Warn and retain both the firewall configuration and any markers. The old marker cannot identify the original zone. |
+| Shell restore commits | Release the lock for reload. Reacquire it and verify the marker and current configuration before retiring the baseline. |
+
+At v0.1.70 the 1,305-line library matched the copies extracted from the
+x86-64 and arm64 lab APKs. A one-time audit ran 35 isolated removal scenarios
+under both Dash and BusyBox ash, then repeated them with a function-entry
+trace under Dash. All 44 functions ran across the matrix. That measures
+function reachability, not branch coverage. Cases included anonymous
+zones, absent options, failed commits, foreign staging and marker changes
+during reload. None of these paths requires supporting a package downgrade.
+
+The hook discards restore stdout, including JSON error replies. A disposable
+trial removed the JSON helpers and redundant identity bookkeeping, keeping
+the generation failure warning. It saved 79 lines and about 734 bytes in
+a gzip estimate for the script alone. The observed outcomes matched across
+the 35 cases on each shell. This small saving would reduce the number of
+identical feed functions from 39 to 35. Keep the shared code for now.
+
+Two limits deserve separate consideration. The library itself must still
+be present for the hook to source it. In a separate invocation after a
+failed native reload, a successful shell retry can retire v2 while leaving
+the native reload intent in place. The audit did not establish the effect
+of that leftover intent on subsequent operations.
+
 ## Host checks
 
 Use a clean checkout on Linux with Git, Node, Python, Bubblewrap,
@@ -51,6 +87,20 @@ d=experiments/wan-contract/dispatcher
 ./scripts/upstream-cut.sh --local-native "$scratch/owner"
 python3 -B "$d/test-integration.py" "$scratch/owner"
 bash tests/fwlive-upstream-cut.test.sh
+```
+
+The required native host suite also runs the removal hook with both
+feed and owner sources. To repeat this subset, set FWLIVE_NATIVE_UCI
+to the absolute path of the native UCI CLI alongside the variables above.
+The fixture uses the shared hook and prepared transaction modules, then
+selects the owner library, adapter and policy for the second layout.
+It uses temporary configuration, a simulated reload and real libuci.
+
+```sh
+for layout in feed owner; do
+	dash tests/fwlive-wan-native-prerm.test.sh "$layout"
+	busybox sh tests/fwlive-wan-native-prerm.test.sh "$layout"
+done
 ```
 
 ## Public feed transition
