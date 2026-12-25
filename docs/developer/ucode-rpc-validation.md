@@ -240,7 +240,7 @@ OpenWrt 24.10 includes the helper for configured log files.
 ## Package evidence
 
 When the CI path filter selects the SDK matrix, `test-ipk-payload` builds
-the four combinations below. The [verifier](../../tests/fwlive-ucode-payload.test.py)
+the four combinations below. Counts apply to v0.1.72. The [verifier](../../tests/fwlive-ucode-payload.test.py)
 compares all extracted `.uc` paths and file contents with the Git blobs at
 `HEAD`. The SDK job sets `FWLIVE_PAYLOAD_RELEASE` for the app. For OpenWrt
 25.12, it validates one copy of the noarch app and both runtime APKs.
@@ -249,10 +249,10 @@ compares all extracted `.uc` paths and file contents with the Git blobs at
 | --- | --- | ---: | ---: |
 | x86/64 | 23.05.5 | 3 | — |
 | x86/64 | 24.10.8 | 4 | — |
-| x86/64 | 25.12.5 | 11 | 14 |
+| x86/64 | 25.12.5 | 12 | 14 |
 | armsr/armv8 | 25.12.5 | Same noarch app as on x86/64 | 14 |
 
-The four combinations contain 27 different source files. The
+The four combinations contain 28 different source files. The
 [host fixture](../../tests/fwlive-ucode-payload-host.test.sh) uses the
 committed sources to make all four package layouts without an SDK.
 The fixture makes sure that the verifier rejects extra, changed or missing
@@ -287,31 +287,32 @@ inline ucode. Use the feed procedure to check package integrity.
 
 ## Ucode CodeQL coverage
 
-The repository has 103 tracked paths with the `.uc` extension. The
-shipped source inventory contains 27 modules with 2,973 physical lines.
-The line totals include comments and blank lines. The inventory excludes
-ucode embedded in shell scripts, experiments, test fixtures, and host tools.
+The [v0.1.72 feed run](https://github.com/lucas-albers-lz4/fwlive/actions/runs/51142648671)
+extracted all 28 selected source modules once with zero extraction errors.
+The retained `coverage-packages-openwrt.json` records each path, source
+SHA-256 and extraction count. The older [v0.1.65 run](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49988792674)
+covered 27 modules. Use the [payload verifier](../../tests/fwlive-ucode-payload.test.py)
+to compare release-specific installed paths and bytes with Git. Count shared
+sources once across releases. Neither architecture adds another copy to
+the source count.
 
-| Package profile | Shipped `.uc` files | Physical lines | Files extracted |
-| --- | ---: | ---: | ---: |
-| OpenWrt 23.05 app | 3 | 433 | 3 / 3 |
-| OpenWrt 24.10 app | 4 | 586 | 4 / 4 |
-| OpenWrt 25.12 app | 11 | 1,347 | 11 / 11 |
-| OpenWrt 25.12 optional runtime | 14 | 1,292 | 14 / 14 |
-| OpenWrt 25.12 app with runtime | 25 | 2,639 | 25 / 25 |
-| Unique shipped modules across supported releases | 27 | 2,973 | 27 / 27 |
+### Native coverage gap
 
-The last row counts shared source files once. The two runtime APK
-architectures ship the same ucode files. To count a package profile, use
-the Git blobs selected by the [payload verifier](../../tests/fwlive-ucode-payload.test.py).
+On v0.1.72 the local native pair contained 38 ucode modules on both
+x86-64 and ARM64. Twenty matched the feed by path and bytes. The generated
+classifier differed in its banner. Thirteen files came from `native/` and
+four from the selected C1 sources, including `entry.uc` installed as
+`fwlive.uc`. The [workflow path filters](../../.github/workflows/fwlive-ucode-codeql.yml)
+and [source manifest](../../scripts/check-ucode-codeql.py) cover the public
+feed. A native-only edit can be absent from both.
 
-[GitHub reports CodeQL coverage by file](https://docs.github.com/en/code-security/concepts/code-scanning/tool-status-page).
-The [v0.1.65 source scan](https://github.com/lucas-albers-lz4/fwlive/actions/runs/49988792674)
-successfully extracted **27 of 27 shipped modules (100%)** with zero
-extraction errors. The workflow retains `coverage-packages-openwrt.json`.
-Each selected entry lists the source SHA-256 and extraction counts.
-The report's paths and hashes match the shipped module inventory in this
-snapshot.
+For a native coverage claim, compare the actual `--local-native` export
+with each package's installed paths and hashes. Record the source path,
+installed path, source and installed digests, and extraction count for
+each module. Keep separate results when two layouts install different
+bytes at the same path. A matching file inventory alone does not prove
+that the native export was extracted. Shell-embedded snippets and test
+fixtures remain outside the production module count.
 
 ### What the queries check
 

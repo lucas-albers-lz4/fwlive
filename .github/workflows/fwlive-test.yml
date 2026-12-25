@@ -67,11 +67,9 @@ jobs:
       - name: Link check (internal markdown links + external URLs)
         run: ./scripts/fwlive-linkcheck.sh
 
-  # R9a: inspect real current-version package artifacts, not only the
-  # source-shaped host fallback. Keep this job id stable for branch protection;
-  # the loop covers both package-manager formats used by supported releases.
-  # Do not put `if:` on this job — a skipped required check blocks merge (#557).
-  # Gate only the SDK build/inspect steps; path detection fail-closes to run.
+  # Keep the packaging decision visible on every PR (#557). A skipped job
+  # reports success. A workflow filter can leave a required check pending.
+  # Condition only the SDK steps. An uncertain diff runs the full matrix.
   test-ipk-payload:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -185,7 +183,7 @@ jobs:
             python3 -B tests/fwlive-ucode-payload.test.py 25.12-runtime "$runtime_payload"
           done
 
-  # Tier 2 mocked LuCI view smoke — required check (add test-view-mock to branch protection).
+  # Tier 2 mocked LuCI view smoke. See docs/developer/pr-cycle.md for sign-off.
   test-view-mock:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
