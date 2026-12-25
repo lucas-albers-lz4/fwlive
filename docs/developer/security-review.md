@@ -1607,6 +1607,13 @@ should carry a note saying what would raise it.
   invocation. The export test counts worker launches and checks exact
   replies for a missing worker, preflight refusal, binding change, valid
   results, malformed or absent output, and uncertain completion.
+- `guest` — On OpenWrt 25.12.5 x86-64 and ARM64, local APKs from
+  `9a80789b` passed with the native pair, the public app with its runtime
+  and the public app alone. After removing wan6 from the binding, Disable
+  changed mask 3 to 2 and kept the original marker byte for byte. Enable
+  returned `baseline_identity_mismatch`. Restoring the original binding
+  and on-mask allowed Disable to retire the marker. Removal and the
+  fixture's configuration and package restore checks passed in all six runs.
 - `manual` — The in-process native preflight carries the marker snapshot.
   The feed keeps its fallback. Restore still checks the original binding.
   No change to grants, RPC arguments, external commands or automatic retries.
