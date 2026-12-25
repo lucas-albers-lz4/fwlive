@@ -1394,6 +1394,42 @@ function watchPaint(el) {
 	};
 }
 
+async function testProtocolContrast(browser) {
+	const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 900 } });
+	try {
+		await waitForHarness(page);
+		await page.locator('#fwlive-pause').click();
+		const map = page.locator('.fwlive-map');
+		const row = page.locator('tr.fwlive-row-deny').first();
+		const protocol = row.locator('.fwlive-proto a');
+		const action = row.locator('.fwlive-action a');
+		for (const [bg, text, primary] of [['#fff', '#404040', '#1976d2'], ['#222', '#bfbfbf', '#4da1c0']]) {
+			await page.addStyleTag({ content: `body { background: ${bg}; color: ${text};
+				--primary-color-high: ${primary}; --text-color-high: ${text}; --background-color-medium: ${bg}; }` });
+			for (const tint of ['classic', 'accessible']) {
+				await map.evaluate((el, value) => { el.dataset.rowTint = value; }, tint);
+				await page.mouse.move(1, 1);
+				const color = await action.evaluate(el => getComputedStyle(el).color);
+				await action.hover();
+				assert.equal(await action.evaluate(el => getComputedStyle(el).color), color);
+				await protocol.hover();
+				const { contrast } = await protocol.evaluate(watchPaint);
+				assert.ok(contrast >= 4.5, `${bg} ${tint} hovered protocol: ${contrast}`);
+				assert.equal(await protocol.evaluate(el => getComputedStyle(el).textDecorationStyle), 'solid');
+				await page.mouse.move(1, 1);
+				await protocol.focus();
+				await page.keyboard.press('Shift+Tab');
+				await page.keyboard.press('Tab');
+				assert.ok(await protocol.evaluate(el => el.matches(':focus-visible')));
+				assert.ok((await protocol.evaluate(watchPaint)).contrast >= 4.5);
+			}
+		}
+		console.log('OK: protocol link contrast and action colors in both palettes and row tints');
+	} finally {
+		await page.close();
+	}
+}
+
 async function testSegmentToggles(browser) {
 	const page = await browser.newPage();
 	try {
@@ -2346,6 +2382,7 @@ async function runSmoke(browser) {
 		await waitForHarness(page);
 		await testConsentEnableMovesFocus(browser);
 		await testLoggingRefresh(browser);
+		await testProtocolContrast(browser);
 		await testInitialRender(page);
 		await testPackedModulePrologues(browser);
 		await testFilterControlAccessibleNames(page);
@@ -2362,6 +2399,7 @@ async function runSmoke(browser) {
 			await accessibilityPage.addStyleTag({ content: `
 				.fwlive-map {
 					--text-color-high: #404040;
+					--primary-color-high: #1976d2;
 					--text-color-medium: #808080;
 					--background-color-low: #f5f5f5;
 				}

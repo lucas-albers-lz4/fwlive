@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Filter links keep their text color when tapped or hovered on a tinted row.
+  A solid underline marks hover and keyboard focus (#1728).
 - Live View offers a status refresh if it cannot confirm a WAN logging
   change. A later status takes precedence over an earlier success notice
   (#1720).
