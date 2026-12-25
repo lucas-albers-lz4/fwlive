@@ -22,11 +22,15 @@ export function pendingStop(section) {
 		if (plan?.action !== 'disable' ||
 		    (mask !== plan.target && mask !== plan.previous))
 			return false;
-		// A retry on a replacement WAN can advance generation and exit
-		// before replacing the intent. Keep the earlier stop visible.
-		if (generation !== plan.generation &&
-		    !(generation > plan.generation && plan.baseline === null && hasBaseline(state)))
-			return false;
+		// A reload-only retry can exit between bumping the generation
+		// and publishing its intent. The original V2 may now be archived.
+		if (generation !== plan.generation) {
+			if (generation < plan.generation || plan.baseline !== null)
+				return false;
+			// Check for legacy or unreadable state. Either a retained V2
+			// or verified absence is compatible with a markerless plan.
+			hasBaseline(state);
+		}
 		const identity = { ...section };
 		delete identity.log;
 		return plan.identity === sprintf('%J', identity) && readGeneration(state) === generation;

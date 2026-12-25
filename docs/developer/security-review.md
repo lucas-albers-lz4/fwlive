@@ -1595,6 +1595,12 @@ should carry a note saying what would raise it.
 
 ### 2026-12-25 — Native WAN binding changes
 
+- `host` — After the archive and a new stop, two interrupted reload-only
+  retries leave the unconfirmed stop visible without a V2 file. The
+  dispatcher checks that status changes no files and the final explicit
+  retry reloads once without writing UCI. A future generation or legacy
+  file excludes this older evidence. A hand-edited identity cannot
+  establish a new binding.
 - `host` — After an interrupted Disable and manual archival of the
   original V2 marker, a fresh Disable can stop a different, enabled WAN.
   The dispatcher fixture checks that 7 becomes 6 with one reload, the

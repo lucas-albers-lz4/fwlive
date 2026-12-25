@@ -479,6 +479,12 @@ def archived_binding(root, scratch, source, before_publish, before_reload):
     intent.write_bytes(pending.replace(b'"baseline": null', b'"baseline": "6"'))
     assert json.loads(intent.read_bytes())["baseline"] == "6"
     refused()
+    # A manually reformatted identity cannot establish a different binding.
+    edited = pending.replace(b'"identity": "{ ', b'"identity": "{  ')
+    old_zone, edited_zone = (json.loads(plan)["identity"] for plan in (pending, edited))
+    assert edited_zone != old_zone and json.loads(edited_zone) == json.loads(old_zone)
+    intent.write_bytes(edited)
+    refused()
     intent.write_bytes(pending)
 
     race = shutil.copytree(root, scratch / "archive-race")
@@ -524,6 +530,28 @@ def archived_binding(root, scratch, source, before_publish, before_reload):
     reply, paths = call(before_reload, tree, "disable")
     assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
     assert masks(tree, BASE) == [6, 4] and status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    # C's stop now owns the intent. Even without a V2 file, an interrupted
+    # reload-only retry must leave Retry Disable visible for this exact WAN.
+    third = intent.read_bytes()
+    assert third != pending and json.loads(third)["baseline"] is None
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        reply, paths = call(before_publish, tree, "disable")
+        assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == third
+        before = snapshot(tree)
+        actual = status(root, tree)
+        assert actual == ("wide", False, ["wan_disable_unconfirmed"]), actual
+        assert snapshot(tree) == before
+    legacy = tree / "etc/fwlive/wan-log-baseline"
+    legacy.write_text("2\n")
+    assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+    legacy.unlink()
+    saved_generation = generation.read_bytes()
+    generation.write_text(f"{json.loads(third)['generation'] - 1}\n")
+    assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+    generation.write_bytes(saved_generation)
+    assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
     reply, paths = call(root, tree, "disable")
     assert reply == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
     assert not intent.exists() and not marker.exists() and archive.read_bytes() == saved
