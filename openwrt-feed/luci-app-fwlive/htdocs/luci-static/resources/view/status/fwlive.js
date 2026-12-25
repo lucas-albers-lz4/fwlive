@@ -50,6 +50,7 @@ const callFwliveResolve = rpc.declare({
 const callFwliveLoggingStatus = rpc.declare({
 	object: 'fwlive',
 	method: 'logging_status',
+	reject: true,
 	expect: {
 		'': {
 			wan_zone: null,
@@ -259,6 +260,7 @@ return view.extend({
 	loggingStatus: null,
 	/* Invalidates status reads started before a newer toggle or refresh. */
 	loggingStatusReadGeneration: 0,
+	loggingStatusStale: false,
 	loggingBusy: false,
 	loggingNotice: '',
 	loggingNoticeFail: false,
@@ -939,7 +941,7 @@ return view.extend({
 		this.updateEmptyStateUi();
 	},
 
-	async loadLoggingStatus(epoch) {
+	async loadLoggingStatus(epoch, expected) {
 		const readGeneration = ++this.loggingStatusReadGeneration;
 		const wasWeakDevice = this.weakDevice;
 		try {
@@ -950,7 +952,13 @@ return view.extend({
 			)
 				return;
 			this.loggingStatus = status;
-			if (!this._loggingNoticeFromToggle) {
+			this.loggingStatusStale = false;
+			if (typeof expected === 'boolean' && status.wan_log !== expected) {
+				this.loggingNotice = _(
+					'The latest WAN logging status differs from the requested change.'
+				);
+				this.loggingNoticeFail = true;
+			} else if (!this._loggingNoticeFromToggle) {
 				this.loggingNotice = '';
 				this.loggingNoticeFail = false;
 			}
@@ -963,7 +971,12 @@ return view.extend({
 				return;
 			/* Keep last-known toolbar on refresh failure. First-fetch failure
 			 * leaves status unknown and sets loggingNotice for the toolbar. */
-			if (!this.loggingNotice) {
+			if (expected !== undefined) {
+				this.loggingStatusStale = true;
+				if (!this.loggingNoticeFail)
+					this.loggingNotice = _('Could not confirm WAN logging status.');
+				this.loggingNoticeFail = true;
+			} else if (!this.loggingNotice) {
 				this.loggingNotice = this.loggingStatus
 					? _('Could not refresh logging status; showing the last known state.')
 					: _('Could not load logging status.');
@@ -979,8 +992,20 @@ return view.extend({
 			this.renderRows(true);
 	},
 
+	async refreshLoggingStatus() {
+		if (this.loggingBusy || !this.loggingStatusStale) return;
+		this.loggingBusy = true;
+		this.updateLoggingToolbarUi();
+		try {
+			await this.loadLoggingStatus();
+		} finally {
+			this.loggingBusy = false;
+			this.updateLoggingToolbarUi();
+		}
+	},
+
 	async runLoggingToggle(opts) {
-		if (this.loggingBusy) return;
+		if (this.loggingBusy || this.loggingStatusStale) return;
 
 		/* Older recovery reads must not overwrite this toggle's later status. */
 		this.loggingStatusReadGeneration++;
@@ -1012,7 +1037,7 @@ return view.extend({
 				this.loggingNotice = opts.failureNotice(res);
 				this.loggingNoticeFail = true;
 				this._loggingNoticeFromToggle = true;
-				await this.loadLoggingStatus();
+				await this.loadLoggingStatus(undefined, null);
 				return;
 			}
 
@@ -1020,7 +1045,7 @@ return view.extend({
 			this.loggingNoticeFail = false;
 			this._loggingNoticeFromToggle = !!this.loggingNotice;
 			if (opts.onSuccess) opts.onSuccess(res);
-			await this.loadLoggingStatus();
+			await this.loadLoggingStatus(undefined, opts.enabled);
 		} catch (e) {
 			this.loggingNotice =
 				typeof opts.catchNotice === 'function'
@@ -1028,7 +1053,7 @@ return view.extend({
 					: _('Could not reach the router; check the current logging state.');
 			this.loggingNoticeFail = true;
 			this._loggingNoticeFromToggle = true;
-			await this.loadLoggingStatus();
+			await this.loadLoggingStatus(undefined, null);
 		} finally {
 			/* Survive only the refresh owned by this toggle. */
 			this._loggingNoticeFromToggle = false;
@@ -1040,6 +1065,7 @@ return view.extend({
 
 	async handleEnableLogging() {
 		return this.runLoggingToggle({
+			enabled: true,
 			call: () => callFwliveEnableLogging(),
 			initialUi: () => {
 				this.updateEmptyStateUi();
@@ -1065,6 +1091,7 @@ return view.extend({
 
 	async handleDisableLogging() {
 		return this.runLoggingToggle({
+			enabled: false,
 			call: () => callFwliveDisableLogging(),
 			initialUi: () => this.updateLoggingToolbarUi(),
 			failureNotice: (res) =>
@@ -1081,7 +1108,7 @@ return view.extend({
 
 	shouldShowLoggingConsent() {
 		const st = this.loggingStatus;
-		if (!st || st.wan_log) return false;
+		if (this.loggingStatusStale || !st || st.wan_log) return false;
 		const blockers = st.blockers || [];
 		if (blockers.length) return false;
 		if (logging.consentDismissedPermanent()) return false;
@@ -1098,7 +1125,8 @@ return view.extend({
 
 	loggingState() {
 		return {
-			loggingStatus: this.loggingStatus,
+			loggingStatus: this.loggingStatusStale ? null : this.loggingStatus,
+			loggingStatusStale: this.loggingStatusStale,
 			loggingBusy: this.loggingBusy,
 			loggingWaiting: this.loggingWaiting,
 			loggingNotice: this.loggingNotice,
@@ -1121,6 +1149,7 @@ return view.extend({
 			blockers,
 			candidates,
 			this.loggingBusy ? '1' : '0',
+			this.loggingStatusStale ? '1' : '0',
 			this.loggingWaiting || '',
 			this.loggingNotice || '',
 			this.loggingNoticeFail ? 'f1' : 'f0',
@@ -1141,7 +1170,8 @@ return view.extend({
 		);
 		logging.renderToolbar(bar, this.loggingState(), {
 			onEnable: () => this.handleEnableLogging(),
-			onDisable: () => this.handleDisableLogging()
+			onDisable: () => this.handleDisableLogging(),
+			onRefresh: () => this.refreshLoggingStatus()
 		});
 		logging.restoreFocus(bar, focused);
 		this._loggingToolbarSig = sig;

@@ -149,6 +149,7 @@ async function testWeakDeviceDisplayCap() {
 
 async function testLoggingStatusFailurePreservesToolbar() {
 	let rejectStatus = false;
+	let writes = 0;
 	const goodStatus = {
 		wan_log: false,
 		wan_log_limit: null,
@@ -162,6 +163,7 @@ async function testLoggingStatusFailurePreservesToolbar() {
 				return goodStatus;
 			},
 			'fwlive.enable_wan_logging': async function () {
+				writes++;
 				return { ok: true, changed: true };
 			}
 		}
@@ -196,22 +198,17 @@ async function testLoggingStatusFailurePreservesToolbar() {
 		false,
 		'failed refresh after enable must keep last-known wan_log'
 	);
-	assert.match(collectText(bar), /Enable logging/, 'toolbar must keep the last-known off control');
-	assert.match(String(v.loggingNotice), /WAN drop\/reject logging is on/);
-	assert.doesNotMatch(
-		String(v.loggingNotice),
-		/last known state/,
-		'toggle success notice must not be replaced by the generic last-known string'
-	);
-	assert.match(
-		collectText(bar),
-		/WAN drop\/reject logging is on/,
-		'toolbar must keep the toggle success notice'
-	);
+	assert.match(collectText(bar), /Refresh logging status/);
+	assert.doesNotMatch(collectText(bar), /Enable logging|WAN drop\/reject logging is on/);
+	assert.equal(v.shouldShowLoggingConsent(), false, 'stale status must not offer another write');
+	await v.handleEnableLogging();
+	assert.equal(writes, 1, 'stale controls must not repeat a write');
 
 	rejectStatus = false;
 	goodStatus.wan_log = true;
-	await v.loadLoggingStatus();
+	await v.refreshLoggingStatus();
+	assert.equal(writes, 1);
+	assert.match(collectText(bar), /WAN logging on/);
 	assert.equal(
 		String(v.loggingNotice),
 		'',

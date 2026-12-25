@@ -177,6 +177,7 @@ function primaryLoggingControl(root) {
 	return (
 		findLoggingControl(root, 'enable') ||
 		findLoggingControl(root, 'disable') ||
+		findLoggingControl(root, 'refresh') ||
 		findLoggingControl(root, 'dismiss')
 	);
 }
@@ -388,6 +389,26 @@ function renderToolbar(host, state, callbacks) {
 	const live = toolbarLiveStatus(host);
 	replaceToolbarControls(host, live);
 	updateLiveStatus(live, state);
+
+	if (state.loggingStatusStale) {
+		host.style.display = 'contents';
+		placeToolbarNode(
+			host,
+			live,
+			E(
+				'button',
+				{
+					'class': 'cbi-button',
+					'type': 'button',
+					'data-fwlive-logging-action': 'refresh',
+					'aria-disabled': state.loggingBusy ? 'true' : null,
+					'click': () => callbacks.onRefresh()
+				},
+				[_('Refresh logging status')]
+			)
+		);
+		return;
+	}
 
 	const st = state.loggingStatus;
 	if (!st) {

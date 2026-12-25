@@ -2285,6 +2285,55 @@ async function testConsentEnableMovesFocus(browser) {
 	}
 }
 
+async function testLoggingRefresh(browser) {
+	const page = await browser.newPage();
+	try {
+		await waitForHarness(page);
+		const bar = page.locator('#fwlive-logging-bar');
+		const control = bar.locator('button[data-fwlive-logging-action]');
+		const live = bar.locator('[role="status"]');
+		await page.evaluate(() => {
+			const original = window.setFwliveLoggingStatusMock(() => {
+				if (window.failLoggingRead) throw new Error('status unavailable');
+				const status = original();
+				if (window.oppositeStatus) status.wan_log = !status.wan_log;
+				return status;
+			});
+		});
+		for (const action of ['enable', 'disable']) {
+			await page.evaluate(() => { window.failLoggingRead = true; });
+			assert.equal(await control.getAttribute('data-fwlive-logging-action'), action);
+			await control.click();
+			await bar.locator('[data-fwlive-logging-action="refresh"]').waitFor();
+			assert.ok(await control.evaluate(el => el === document.activeElement));
+			assert.doesNotMatch(await live.textContent(), /logging is (on|off)/);
+			assert.equal(await page.locator('#fwlive-consent button').count(), 0);
+			await control.click();
+			assert.equal(await control.getAttribute('data-fwlive-logging-action'), 'refresh');
+			await page.evaluate(() => { window.failLoggingRead = false; });
+			await control.click();
+			const next = action === 'enable' ? 'disable' : 'enable';
+			await bar.locator('[data-fwlive-logging-action="' + next + '"]').waitFor();
+			assert.ok(await control.evaluate(el => el === document.activeElement));
+			assert.equal(await live.textContent(), '');
+		}
+		for (const action of ['enable', 'disable']) {
+			await page.evaluate(() => { window.oppositeStatus = true; });
+			await control.click();
+			assert.equal(await control.getAttribute('data-fwlive-logging-action'), action);
+			assert.match(await live.textContent(), /latest WAN logging status/i);
+			assert.doesNotMatch(await live.textContent(), /logging is (on|off)/);
+			await page.evaluate(async () => {
+				window.oppositeStatus = false;
+				await window.fwliveView.loadLoggingStatus();
+			});
+		}
+		console.log('OK: WAN read-only refresh, keyboard focus and superseded success');
+	} finally {
+		await page.close();
+	}
+}
+
 async function runSmoke(browser) {
 	const pageErrors = [];
 	const page = await browser.newPage();
@@ -2296,6 +2345,7 @@ async function runSmoke(browser) {
 	try {
 		await waitForHarness(page);
 		await testConsentEnableMovesFocus(browser);
+		await testLoggingRefresh(browser);
 		await testInitialRender(page);
 		await testPackedModulePrologues(browser);
 		await testFilterControlAccessibleNames(page);
