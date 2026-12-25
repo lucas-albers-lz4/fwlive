@@ -2,7 +2,7 @@
 'use strict';
 
 // WAN logging transaction shared by installed actions and host fixtures.
-import { inputFits, fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
+import { inputFits, fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, differentBinding, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
 import { legacyMarkers, foreignBaseline, retainedUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 import { forecast } from './wan-policy.uc';
@@ -15,6 +15,9 @@ function begin(uci, state, action, hooks, expected) {
 	const savedIntent = readReloadIntent(state);
 	const generationNow = readGeneration(state);
 	const pendingReload = savedIntent?.generation === generationNow ? savedIntent : null;
+	const nativeStop = forecast && expected?.identity != null && action === 'disable' && savedIntent?.action === 'disable';
+	if (nativeStop && savedIntent.generation > generationNow)
+		return { error: 'rollback_tracking_failed' };
 	// Only an interrupted stop on this same replacement WAN can be retried.
 	// An older plan is evidence for a fresh reload, never for discarding staging.
 	if (retained && (action !== 'disable' || (savedIntent &&
@@ -53,12 +56,17 @@ function begin(uci, state, action, hooks, expected) {
 	let reload = changed || (action != 'enable' && (baseline !== null || !!retained?.v2));
 	const sameIntent = savedIntent && identity === savedIntent.identity && baseline === savedIntent.baseline;
 	const committedTarget = sameIntent && decimal(previous) == decimal(savedIntent.target);
-	if (pendingReload || (retained && savedIntent)) {
+	const markerlessStop = nativeStop && !retained && baseline === null && savedIntent.baseline === null;
+	if (pendingReload || (retained && savedIntent) || markerlessStop) {
 		// Publication precedes commit. Either value can be the committed
 		// state at interruption, including after a failed reload rollback.
 		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(savedIntent.previous));
-		if (!compatible && action === savedIntent.action)
-			return { error: 'wan_zone_identity_changed' };
+		if (!compatible && action === savedIntent.action) {
+			// With no marker, a verified new WAN that is on can be stopped
+			// independently. Keep even an older intent until atomic publication.
+			if (!markerlessStop || !changed || !differentBinding(savedIntent.identity, binding))
+				return { error: 'wan_zone_identity_changed' };
+		}
 		reload = reload || compatible;
 	} else if (savedIntent) {
 		// A retry can exit after bumping generation and before replacing intent.

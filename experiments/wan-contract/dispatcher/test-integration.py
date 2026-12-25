@@ -438,6 +438,98 @@ def dispatcher_replies(root, scratch):
     print("PASS dispatcher reply mapping and single worker launch")
 
 
+def archived_binding(root, scratch, source, before_publish, before_reload):
+    # A's marker survived an interrupted stop on B. Select C, then archive A.
+    tree = shutil.copytree(source, scratch / "archived")
+    config, marker = tree / BASE, tree / MARKER
+    archive_path = "etc/archived-original"
+    intent_path = "var/run/fwlive/wan-log-reload-intent"
+    archive, intent = tree / archive_path, tree / intent_path
+    generation = tree / "var/run/fwlive/wan-log-generation"
+    saved, pending = marker.read_bytes(), intent.read_bytes()
+    second = FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'")
+    current = second.replace("list network 'wan'", "list network 'wan'\n list network 'wan6'")
+    config.write_text(current)
+
+    def refused(changed=False):
+        before = snapshot(tree)
+        reply, paths = call(root, tree, "disable")
+        assert not reply["ok"] and reply["changed"] is changed, reply
+        assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+
+    refused()
+    marker.rename(archive)
+    assert status(root, tree) == ("wide", True, [])
+    # An index change or an unrelated option does not prove a new binding.
+    for edit in (second.replace("log '7'", "log '9'"),
+                 "config rule\n" + second, second.replace("name 'wan'", "name 'wan'\n option input 'DROP'"),
+                 current.replace("log '7'", "log '6'")):
+        config.write_text(edit)
+        refused()
+    config.write_text(current)
+    for name, changed in (("tmp/.uci/firewall", False), ("var/run/fwlive/wan-writer/firewall", None)):
+        delta = tree / name
+        delta.write_text("firewall.wide.log='6'\n")
+        refused(changed)
+        delta.unlink()
+    start = generation.read_bytes()
+    generation.write_text(f"{int(start) - 1}\n")
+    refused()
+    generation.write_bytes(start)
+    intent.write_bytes(pending.replace(b'"baseline": null', b'"baseline": "6"'))
+    assert json.loads(intent.read_bytes())["baseline"] == "6"
+    refused()
+    intent.write_bytes(pending)
+
+    race = shutil.copytree(root, scratch / "archive-race")
+    anchor = "const result = transact(action, capture.expected);"
+    edit = current.replace("name 'wan'", "name 'wan'\n option input 'DROP'")
+    inject = "require('fs').writefile('/etc/config/firewall', " + json.dumps(edit) + ");"
+    replace(race / WAN[1:] / "native-owner.uc", anchor, inject + anchor)
+    before = snapshot(tree)
+    reply, paths = call(race, tree, "disable")
+    assert reply["error"] == "wan_zone_identity_changed" and "/etc/init.d/firewall" not in paths, reply
+    assert snapshot(tree) == {**before, BASE: edit.encode()}
+    config.write_text(current)
+
+    fresh = shutil.copytree(tree, scratch / "archived-success")
+    reply, paths = call(root, fresh, "disable")
+    assert reply == dict(ok=True, changed=True, wan_zone="wide"), reply
+    assert paths.count("/etc/init.d/firewall") == 1 and masks(fresh, BASE) == [6, 4]
+    assert not (fresh / intent_path).exists() and not (fresh / MARKER).exists()
+    assert (fresh / archive_path).read_bytes() == saved
+
+    # Failure compensates only C, and an explicit retry can then stop C.
+    failed = shutil.copytree(tree, scratch / "archived-failure")
+    (failed / "tmp/fail").touch()
+    reply, paths = call(root, failed, "disable")
+    assert reply["error"] == "firewall_reload_failed" and reply["changed"] is False, reply
+    assert paths.count("/etc/init.d/firewall") == 1 and masks(failed, BASE) == [7, 4]
+    (failed / "tmp/fail").unlink()
+    reply, paths = call(root, failed, "disable")
+    assert reply["ok"] and reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert masks(failed, BASE) == [6, 4] and (failed / archive_path).read_bytes() == saved
+    assert not (failed / intent_path).exists() and not (failed / MARKER).exists()
+
+    # A fresh stop publishes over B atomically, even after a generation gap.
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        reply, paths = call(before_publish, tree, "disable")
+        assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == pending
+        assert config.read_text() == current and archive.read_bytes() == saved
+    config.write_text(current.replace("log '7'", "log '6'"))
+    refused()
+    config.write_text(current)
+    reply, paths = call(before_reload, tree, "disable")
+    assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+    assert masks(tree, BASE) == [6, 4] and status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    reply, paths = call(root, tree, "disable")
+    assert reply == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert not intent.exists() and not marker.exists() and archive.read_bytes() == saved
+    print("PASS fresh Disable on a new WAN after archiving, interruption and rollback")
+
+
 def changed_binding(root, scratch):
     # Use the real writer to create the original V2 marker. A replacement
     # starts with a different mask so copying the saved value is observable.
@@ -516,6 +608,7 @@ def changed_binding(root, scratch):
     retry = shutil.copytree(root, scratch / "retained-retry-interrupted")
     anchor = "saveReloadIntent(state, plan);"
     replace(retry / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    archived_binding(root, scratch, tree, retry, interrupted)
     intent = tree / "var/run/fwlive/wan-log-reload-intent"
     generation = tree / "var/run/fwlive/wan-log-generation"
     pending = intent.read_bytes()

@@ -1595,6 +1595,14 @@ should carry a note saying what would raise it.
 
 ### 2026-12-25 — Native WAN binding changes
 
+- `host` — After an interrupted Disable and manual archival of the
+  original V2 marker, a fresh Disable can stop a different, enabled WAN.
+  The dispatcher fixture checks that 7 becomes 6 with one reload, the
+  other zone stays at 4 and the archived bytes survive. Two interruptions
+  before publication preserve the previous intent. A stop interrupted after commit
+  can be retried on the new WAN, and reload failure restores only its mask.
+  A live marker, same-binding edit, pending delta, future generation or
+  change between capture and lock still blocks the new operation.
 - `host` — Two interrupted retries advance generation before publishing
   a new intent. Status still reports the matching unconfirmed stop.
   Explicit Disable checks the replacement WAN and mask again, reloads
