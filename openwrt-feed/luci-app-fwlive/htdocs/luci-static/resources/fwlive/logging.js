@@ -687,7 +687,10 @@ function canConfirmStatus(status) {
 	if (typeof status?.wan_zone !== 'string' || !status.wan_zone) return false;
 	if (typeof status.wan_log !== 'boolean' || !Array.isArray(status.blockers)) return false;
 	return !status.blockers.some(
-		code => code === 'wan_status_unavailable' || code === 'wan_zone_limit_exceeded' || code === 'no_wan_zone'
+		(code) =>
+			code === 'wan_status_unavailable' ||
+			code === 'wan_zone_limit_exceeded' ||
+			code === 'no_wan_zone'
 	);
 }
 
