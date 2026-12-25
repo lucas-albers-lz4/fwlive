@@ -940,9 +940,12 @@ return view.extend({
 		this.updateEmptyStateUi();
 	},
 
-	async readLoggingStatus() {
+	async readLoggingStatus(confirmChange) {
 		try {
-			return await callFwliveLoggingStatus();
+			const status = await callFwliveLoggingStatus();
+			/* An unavailable scan returns a placeholder false for wan_log. */
+			if (confirmChange && status?.blockers?.includes('wan_status_unavailable')) return null;
+			return status;
 		} catch (_e) {
 			return null;
 		}
@@ -963,6 +966,8 @@ return view.extend({
 				failed: true
 			};
 		}
+		if (toggle && !toggle.failed && status.blockers?.includes('wan_disable_unconfirmed'))
+			return { text: '', failed: false };
 		if (toggle && !toggle.failed && status.wan_log !== toggle.enabled)
 			return {
 				text: _('The latest WAN logging status differs from the requested change.'),
@@ -973,7 +978,7 @@ return view.extend({
 
 	async loadLoggingStatus(epoch, toggle) {
 		const generation = ++this.loggingStatusReadGeneration;
-		const status = await this.readLoggingStatus();
+		const status = await this.readLoggingStatus(!!toggle || this.loggingStatusStale);
 		if (!this.isCurrentPollEpoch(epoch) || generation !== this.loggingStatusReadGeneration)
 			return;
 		const notice = this.loggingStatusNotice(status, toggle);

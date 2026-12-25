@@ -588,6 +588,51 @@ async function testStatusReadOrder() {
 	assert.equal(h.view.loggingStatusStale, false);
 }
 
+async function testUnavailableToggleStatus() {
+	for (const enabled of [true, false]) {
+		let writes = 0;
+		let blockers = ['wan_status_unavailable'];
+		const h = loadFwliveView({
+			rpcMocks: {
+				[enabled ? 'fwlive.enable_wan_logging' : 'fwlive.disable_wan_logging']: async () => {
+					writes++;
+					return { ok: true, changed: true };
+				},
+				'fwlive.logging_status': async () => ({
+					...LOGGING_STATUS_DEFAULT,
+					wan_log: !blockers.length && enabled,
+					blockers
+				})
+			}
+		});
+		const v = h.view;
+		v.updateBackendUi = v.updateEmptyStateUi = function () {};
+		const bar = h.document.getElementById('fwlive-logging-bar');
+		bar.style = {};
+		await v.loadLoggingStatus();
+		assert.match(collectText(bar), /WAN logging status unavailable/);
+		if (enabled) await v.handleEnableLogging();
+		else await v.handleDisableLogging();
+		for (let i = 0; i < 2; i++) {
+			assert.deepEqual(findButtons(bar), ['Refresh logging status']);
+			assert.match(collectText(bar), /Could not confirm WAN logging status/);
+			assert.doesNotMatch(collectText(bar), /logging is (on|off)|differs from/);
+			if (!i) await v.refreshLoggingStatus();
+		}
+		blockers = [];
+		await v.refreshLoggingStatus();
+		assert.equal(writes, 1);
+		assert.equal(v.loggingStatusStale, false);
+		assert.equal(v.loggingStatus.wan_log, enabled);
+		if (!enabled) {
+			blockers = ['wan_disable_unconfirmed'];
+			await v.handleDisableLogging();
+			assert.match(collectText(bar), /Retry Disable/);
+			assert.doesNotMatch(collectText(bar), /logging is off/);
+		}
+	}
+}
+
 async function testToggleSuccessNoticeSurvivesRefresh() {
 	const h = loadFwliveView({
 		rpcMocks: {
@@ -855,6 +900,7 @@ async function testConsentEnableMovesFocusToToolbar() {
 		await testDisableVariants();
 		await testDisableNoChangeClearsLastKnownNotice();
 		await testToggleSuccessNoticeSurvivesRefresh();
+		await testUnavailableToggleStatus();
 		await testStatusReadOrder();
 		await testInitialLoggingStatusRejectIsUnknown();
 		await testLoggingStatusDefaultReply();
