@@ -148,9 +148,11 @@ def growth_while_waiting(root, scratch):
                 while not (tree / "var/run/fwlive/wan-writer").exists():
                     assert time.monotonic() < deadline and not future.done(), (action, mask)
                     time.sleep(0.005)
-                # A comment disappears during normalization, so an output-only
-                # check would allow this input even on the write path.
-                cfg.write_bytes(raw + b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                # Path validation can still be running before the lock attempt.
+                # Append so it never sees a transient empty file. Normalization
+                # drops the comment, so an output-only check would miss it.
+                with cfg.open("ab") as config:
+                    config.write(b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
                 assert cfg.stat().st_size == limit + 1
                 before = snapshot(tree)
                 fcntl.flock(stream, fcntl.LOCK_UN)
