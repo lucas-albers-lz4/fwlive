@@ -399,6 +399,40 @@ def size_notice(root, scratch):
     subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
 
 
+def dispatcher_replies(root, scratch):
+    # Replace only the child. Exercise the actual pipe validator and RPC
+    # mapping, including a missing module before launch and missing output after.
+    copy = shutil.copytree(root, scratch / "reply-root")
+    tree = scratch / "replies"
+    initialize(tree)
+    child = copy / WAN[1:] / "reload-owner.uc"
+    child.unlink()
+    refused = dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable")
+    unknown = dict(ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown")
+    success = dict(ok=True, changed=True, wan_zone="wide")
+    mismatch = dict(ok=False, changed=False, wan_zone="wide", error="baseline_identity_mismatch")
+    result, paths = call(copy, tree, "enable")
+    assert result == refused and paths == [UC]
+    for frame, expected in (
+        ({"kind": "reply", "body": success}, success),
+        ({"kind": "reply", "body": mismatch}, mismatch),
+        ({"kind": "delegate", "reason": "preflight"}, refused),
+        ({"kind": "delegate", "reason": "binding"}, {**refused, "error": "wan_zone_identity_changed"}),
+        ({"kind": "failure", "phase": "request"}, refused),
+        ({"kind": "failure", "phase": "capture"}, refused),
+        ({"kind": "failure", "phase": "transaction", "zone": "wide"}, {**unknown, "wan_zone": "wide"}),
+        ({"kind": "reply", "body": {"ok": True}}, unknown),
+        ({"kind": "other"}, unknown),
+        (None, unknown),
+    ):
+        child.write_text("exit(0);" if frame is None else "printf('%J\\t', " + json.dumps(frame) + ");")
+        for action in ("enable", "disable"):
+            result, paths = call(copy, tree, action)
+            want = unknown if expected == mismatch and action == "disable" else expected
+            assert result == want and paths.count(UC) == 2, (frame, result, paths)
+    print("PASS dispatcher reply mapping and single worker launch")
+
+
 def changed_binding(root, scratch):
     # Use the real writer to create the original V2 marker. A replacement
     # starts with a different mask so copying the saved value is observable.
@@ -532,6 +566,7 @@ def recovery_trial(scratch, exported):
     discovery_tree = scratch / "discovery"
     initialize(discovery_tree)
     discovery(root, discovery_tree)
+    dispatcher_replies(root, scratch)
     changed_binding(root, scratch)
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"

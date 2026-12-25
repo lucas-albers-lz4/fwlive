@@ -84,6 +84,25 @@ function peer(rules) {
 	print(reply);
 }
 
+function toggleReply(result, invoked) {
+	if (result?.kind === 'delegate' && result.reason === 'preflight')
+		result = { kind: 'failure', phase: 'capture' };
+
+	if (result?.kind === 'reply' && type(result.body?.ok) === 'bool')
+		return result.body;
+
+	// Only the owner can prove that a failed invocation stopped before
+	// transaction entry. Missing or unrecognized results are inconclusive.
+	const binding = result?.kind === 'delegate' && result.reason === 'binding';
+	const refused = !invoked || binding || (result?.kind === 'failure' &&
+		(result.phase === 'capture' || result.phase === 'request'));
+	return {
+		ok: false, changed: refused ? false : null, wan_zone: result?.zone ?? null,
+		error: binding ? 'wan_zone_identity_changed' :
+			(refused ? 'wan_logging_unavailable' : 'wan_logging_outcome_unknown')
+	};
+}
+
 function toggle(action) {
 	// Load WAN dependencies only for a toggle. Discovery and read methods
 	// must still work if the transaction modules are missing.
@@ -98,22 +117,7 @@ function toggle(action) {
 	} catch (e) {
 		// A worker failure may follow commit. Never try a second writer.
 	}
-	if (result?.kind === 'delegate' && result.reason === 'preflight')
-		result = { kind: 'failure', phase: 'capture' };
-
-	if (result?.kind === 'reply' && type(result.body?.ok) === 'bool')
-		return printf('%J', result.body);
-
-	// Only the owner can prove that a failed invocation stopped before
-	// transaction entry. Missing or unrecognized results are inconclusive.
-	const binding = result?.kind === 'delegate' && result.reason === 'binding';
-	const refused = !invoked || binding || (result?.kind === 'failure' &&
-		(result.phase === 'capture' || result.phase === 'request'));
-	printf('%J', {
-		ok: false, changed: refused ? false : null, wan_zone: result?.zone ?? null,
-		error: binding ? 'wan_zone_identity_changed' :
-			(refused ? 'wan_logging_unavailable' : 'wan_logging_outcome_unknown')
-	});
+	printf('%J', toggleReply(result, invoked));
 }
 
 const methods = {

@@ -1603,6 +1603,10 @@ should carry a note saying what would raise it.
   ambiguous selection and replacement of a captured marker. A failed
   reload can compensate. An interrupted stop requires an explicit retry
   with the same binding and generation.
+- `host` — The native dispatcher maps the worker result separately from
+  invocation. The export test counts worker launches and checks exact
+  replies for a missing worker, preflight refusal, binding change, valid
+  results, malformed or absent output, and uncertain completion.
 - `manual` — The in-process native preflight carries the marker snapshot.
   The feed keeps its fallback. Restore still checks the original binding.
   No change to grants, RPC arguments, external commands or automatic retries.
