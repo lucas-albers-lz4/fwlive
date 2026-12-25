@@ -560,11 +560,32 @@ async function testDisableNoChangeClearsLastKnownNotice() {
 	await h.view.handleDisableLogging();
 	assert.equal(String(h.view.loggingNotice), '');
 	assert.equal(h.view.loggingNoticeFail, false);
-	assert.equal(h.view._loggingNoticeFromToggle, false);
 
 	await h.view.loadLoggingStatus();
 	assert.equal(String(h.view.loggingNotice), '');
 	console.log('fwlive-view logging: disable no-change clears last-known notice OK');
+}
+
+async function testStatusReadOrder() {
+	let release;
+	let reads = 0;
+	const h = loadFwliveView({ rpcMocks: {
+		'fwlive.logging_status': () => {
+			if (++reads === 1) return new Promise(resolve => { release = resolve; });
+			return { wan_log: true, weak_device: false };
+		},
+		'fwlive.enable_wan_logging': () => ({ ok: true, changed: true })
+	} });
+	const stale = h.view.loadLoggingStatus();
+	await waitFor(() => !!release);
+	await h.view.handleEnableLogging();
+	const confirmed = h.view.loggingNotice;
+	release({ wan_log: false, weak_device: true });
+	await stale;
+	assert.equal(h.view.loggingStatus.wan_log, true);
+	assert.equal(h.view.weakDevice, false);
+	assert.equal(h.view.loggingNotice, confirmed);
+	assert.equal(h.view.loggingStatusStale, false);
 }
 
 async function testToggleSuccessNoticeSurvivesRefresh() {
@@ -584,12 +605,6 @@ async function testToggleSuccessNoticeSurvivesRefresh() {
 
 	await h.view.handleEnableLogging();
 	assert.match(String(h.view.loggingNotice), /WAN drop\/reject logging is on/);
-	assert.equal(
-		h.view._loggingNoticeFromToggle,
-		false,
-		'toggle flag must be consumed after the post-toggle refresh'
-	);
-
 	await h.view.loadLoggingStatus();
 	assert.equal(
 		String(h.view.loggingNotice),
@@ -840,6 +855,7 @@ async function testConsentEnableMovesFocusToToolbar() {
 		await testDisableVariants();
 		await testDisableNoChangeClearsLastKnownNotice();
 		await testToggleSuccessNoticeSurvivesRefresh();
+		await testStatusReadOrder();
 		await testInitialLoggingStatusRejectIsUnknown();
 		await testLoggingStatusDefaultReply();
 		testMktempFailedBackendLabel();

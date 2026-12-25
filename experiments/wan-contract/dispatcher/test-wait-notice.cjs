@@ -29,7 +29,11 @@ async function scenario(mode) {
 	const updates = [];
 	view.updateLoggingToolbarUi = () => updates.push(view.loggingWaiting);
 	view.updateEmptyStateUi = () => {};
-	view.loadLoggingStatus = async () => { reads++; };
+	let outcome;
+	view.loadLoggingStatus = async (_epoch, result) => {
+		reads++;
+		outcome = result;
+	};
 	const opts = {
 		initialUi() {},
 		call() {
@@ -59,7 +63,7 @@ async function scenario(mode) {
 	assert.equal(writes, 1);
 	assert.equal(timer, null);
 	assert.ok(!view.loggingWaiting && !view.loggingBusy);
-	assert.equal(view.loggingNotice, mode === 'lost' ? 'unknown' : mode === 'refused' ? 'refused' : 'done');
+	assert.equal(outcome.text, mode === 'lost' ? 'unknown' : mode === 'refused' ? 'refused' : 'done');
 	console.log('PASS waiting notice', mode);
 }
 

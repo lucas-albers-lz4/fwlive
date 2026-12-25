@@ -264,7 +264,6 @@ return view.extend({
 	loggingBusy: false,
 	loggingNotice: '',
 	loggingNoticeFail: false,
-	_loggingNoticeFromToggle: false,
 	/* Session-only dismiss of first-run consent (Not now without checkbox). */
 	consentDismissedSession: false,
 	_loggingToolbarSig: '',
@@ -941,47 +940,55 @@ return view.extend({
 		this.updateEmptyStateUi();
 	},
 
-	async loadLoggingStatus(epoch, expected) {
-		const readGeneration = ++this.loggingStatusReadGeneration;
-		const wasWeakDevice = this.weakDevice;
+	async readLoggingStatus() {
 		try {
-			const status = await callFwliveLoggingStatus();
-			if (
-				!this.isCurrentPollEpoch(epoch) ||
-				readGeneration !== this.loggingStatusReadGeneration
-			)
-				return;
-			this.loggingStatus = status;
-			this.loggingStatusStale = false;
-			if (typeof expected === 'boolean' && status.wan_log !== expected) {
-				this.loggingNotice = _(
-					'The latest WAN logging status differs from the requested change.'
-				);
-				this.loggingNoticeFail = true;
-			} else if (!this._loggingNoticeFromToggle) {
-				this.loggingNotice = '';
-				this.loggingNoticeFail = false;
-			}
-			this.weakDevice = !!(this.loggingStatus && this.loggingStatus.weak_device === true);
+			return await callFwliveLoggingStatus();
 		} catch (_e) {
-			if (
-				!this.isCurrentPollEpoch(epoch) ||
-				readGeneration !== this.loggingStatusReadGeneration
-			)
-				return;
-			/* Keep last-known toolbar on refresh failure. First-fetch failure
-			 * leaves status unknown and sets loggingNotice for the toolbar. */
-			if (expected !== undefined) {
-				this.loggingStatusStale = true;
-				if (!this.loggingNoticeFail)
-					this.loggingNotice = _('Could not confirm WAN logging status.');
-				this.loggingNoticeFail = true;
-			} else if (!this.loggingNotice) {
-				this.loggingNotice = this.loggingStatus
+			return null;
+		}
+	},
+
+	loggingStatusNotice(status, toggle) {
+		if (!status) {
+			if (toggle)
+				return toggle.failed
+					? toggle
+					: { text: _('Could not confirm WAN logging status.'), failed: true };
+			if (this.loggingNotice)
+				return { text: this.loggingNotice, failed: this.loggingNoticeFail };
+			return {
+				text: this.loggingStatus
 					? _('Could not refresh logging status; showing the last known state.')
-					: _('Could not load logging status.');
-				this.loggingNoticeFail = true;
-			}
+					: _('Could not load logging status.'),
+				failed: true
+			};
+		}
+		if (toggle && !toggle.failed && status.wan_log !== toggle.enabled)
+			return {
+				text: _('The latest WAN logging status differs from the requested change.'),
+				failed: true
+			};
+		return toggle || { text: '', failed: false };
+	},
+
+	async loadLoggingStatus(epoch, toggle) {
+		const generation = ++this.loggingStatusReadGeneration;
+		const status = await this.readLoggingStatus();
+		if (!this.isCurrentPollEpoch(epoch) || generation !== this.loggingStatusReadGeneration)
+			return;
+
+		const notice = this.loggingStatusNotice(status, toggle);
+		this.applyLoggingStatus(status, notice, !!toggle);
+	},
+
+	applyLoggingStatus(status, notice, afterToggle) {
+		const wasWeakDevice = this.weakDevice;
+		this.loggingNotice = notice.text;
+		this.loggingNoticeFail = notice.failed;
+		this.loggingStatusStale = !status && (afterToggle || this.loggingStatusStale);
+		if (status) {
+			this.loggingStatus = status;
+			this.weakDevice = status.weak_device === true;
 		}
 		this.updateBackendUi();
 		this.updateLoggingToolbarUi();
@@ -1004,17 +1011,7 @@ return view.extend({
 		}
 	},
 
-	async runLoggingToggle(opts) {
-		if (this.loggingBusy || this.loggingStatusStale) return;
-
-		/* Older recovery reads must not overwrite this toggle's later status. */
-		this.loggingStatusReadGeneration++;
-		this.loggingBusy = true;
-		this.loggingNotice = '';
-		this.loggingNoticeFail = false;
-		this._loggingNoticeFromToggle = false;
-		opts.initialUi();
-
+	async requestLoggingToggle(opts) {
 		try {
 			const timer = setTimeout(() => {
 				if (this.viewDisposed) return;
@@ -1033,30 +1030,34 @@ return view.extend({
 					if (!this.viewDisposed) this.updateLoggingToolbarUi();
 				}
 			}
-			if (!res || !res.ok) {
-				this.loggingNotice = opts.failureNotice(res);
-				this.loggingNoticeFail = true;
-				this._loggingNoticeFromToggle = true;
-				await this.loadLoggingStatus(undefined, null);
-				return;
-			}
-
-			this.loggingNotice = opts.successNotice(res);
-			this.loggingNoticeFail = false;
-			this._loggingNoticeFromToggle = !!this.loggingNotice;
+			if (!res || !res.ok) return { text: opts.failureNotice(res), failed: true };
 			if (opts.onSuccess) opts.onSuccess(res);
-			await this.loadLoggingStatus(undefined, opts.enabled);
+			return { text: opts.successNotice(res), enabled: opts.enabled, failed: false };
 		} catch (e) {
-			this.loggingNotice =
-				typeof opts.catchNotice === 'function'
-					? opts.catchNotice(e)
-					: _('Could not reach the router; check the current logging state.');
-			this.loggingNoticeFail = true;
-			this._loggingNoticeFromToggle = true;
-			await this.loadLoggingStatus(undefined, null);
+			return {
+				text:
+					typeof opts.catchNotice === 'function'
+						? opts.catchNotice(e)
+						: _('Could not reach the router; check the current logging state.'),
+				failed: true
+			};
+		}
+	},
+
+	async runLoggingToggle(opts) {
+		if (this.loggingBusy || this.loggingStatusStale) return;
+
+		/* Older recovery reads must not overwrite this toggle's later status. */
+		this.loggingStatusReadGeneration++;
+		this.loggingBusy = true;
+		this.loggingNotice = '';
+		this.loggingNoticeFail = false;
+		opts.initialUi();
+
+		try {
+			const toggle = await this.requestLoggingToggle(opts);
+			await this.loadLoggingStatus(undefined, toggle);
 		} finally {
-			/* Survive only the refresh owned by this toggle. */
-			this._loggingNoticeFromToggle = false;
 			this.loggingBusy = false;
 			this.updateEmptyStateUi();
 			this.updateLoggingToolbarUi();
