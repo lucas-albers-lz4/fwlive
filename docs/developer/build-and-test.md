@@ -144,6 +144,12 @@ job sets all of them and always runs the
 [shared tests](../../scripts/lib/native-contracts.sh). A missing module,
 a failed test or a reported skip causes the job to fail.
 
+The dedicated job also runs the [dispatcher integration test](../../experiments/wan-contract/dispatcher/test-integration.py)
+on a fresh `--local-native` export of the checked-out commit. Keep the
+package and export inputs clean. The test uses Bubblewrap namespaces
+and strace to check the RPC replies, WAN masks, saved markers and reload
+calls in disposable copies of the exported package.
+
 | General runner input | Contracts |
 | --- | --- |
 | `UCODE_BIN` | Poll and adaptive policy, reverse DNS including resolv, request authorization budget |
