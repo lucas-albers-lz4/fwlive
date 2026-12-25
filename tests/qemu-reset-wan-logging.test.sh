@@ -39,6 +39,10 @@ if [[ "$cmd" == 'rm -f /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-basel
 	[[ -n "$marker" ]] && printf 'rm\n' >>"$marker"
 	exit 0
 fi
+if [[ "$cmd" == 'test ! -f /etc/fwlive/wan-log-baseline-v2 && test ! -f /etc/fwlive/wan-log-baseline' ]]; then
+	[[ "${FWLIVE_STUB_RETAINED:-0}" == 0 ]]
+	exit $?
+fi
 if [[ "$cmd" == *'logging_status'* ]]; then
 	printf '%s\n' '{"wan_zone":"wan","wan_log":false}'
 	exit 0
@@ -52,6 +56,7 @@ run_reset() {
 	PATH="$TMP/bin:$PATH" OPENWRT_HOST=127.0.0.1 OPENWRT_SSH_PORT=2222 \
 		FWLIVE_STUB_INSTALLED="${FWLIVE_STUB_INSTALLED:-1}" \
 		FWLIVE_STUB_DISABLE_OK="${FWLIVE_STUB_DISABLE_OK:-1}" \
+		FWLIVE_STUB_RETAINED="${FWLIVE_STUB_RETAINED:-0}" \
 		FWLIVE_STUB_RM_MARKER="$TMP/rm.${label}" \
 		bash "$SCRIPT" >"$TMP/${label}.log" 2>&1
 }
@@ -64,12 +69,15 @@ grep -Fq 'baseline preserved in /etc/fwlive' "$TMP/refused.log" \
 [[ -e "$TMP/rm.refused" ]] && die 'ok:false deleted the baseline'
 ok 'ok:false preserves baseline'
 
-FWLIVE_STUB_DISABLE_OK=1 run_reset oktrue || die 'reset failed on ok:true disable'
-[[ -e "$TMP/rm.oktrue" ]] || die 'ok:true did not remove the baseline'
-ok 'ok:true removes baseline'
-
-FWLIVE_STUB_INSTALLED=0 run_reset absent || die 'reset failed when fwlive is absent'
-[[ -e "$TMP/rm.absent" ]] || die 'absent fwlive did not remove the baseline'
-ok 'absent fwlive still removes baseline'
+for installed in 1 0; do
+	FWLIVE_STUB_INSTALLED="$installed" run_reset "clean-$installed" || die 'clean guest reset failed'
+	FWLIVE_STUB_INSTALLED="$installed" FWLIVE_STUB_RETAINED=1 run_reset "retained-$installed" \
+		&& die 'reset accepted a retained baseline'
+	grep -Fq 'baseline preserved in /etc/fwlive' "$TMP/retained-$installed.log" \
+		|| die 'missing retained baseline diagnostic'
+	[[ ! -e "$TMP/rm.clean-$installed" && ! -e "$TMP/rm.retained-$installed" ]] \
+		|| die 'reset tried to remove a baseline'
+done
+ok 'reset requires a clean guest and leaves retained baselines alone'
 
 echo 'qemu reset wan-logging tests passed'

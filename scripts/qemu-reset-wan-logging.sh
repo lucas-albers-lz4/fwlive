@@ -34,8 +34,11 @@ else
 	ok "fwlive not installed — skip ubus disable"
 fi
 
-ssh_guest 'rm -f /etc/fwlive/wan-log-baseline-v2 /etc/fwlive/wan-log-baseline'
-ok "removed WAN log baseline markers (if present)"
+# Disable can succeed on a replacement WAN while preserving the old WAN's
+# backup. Only the package can retire that backup on a matching binding.
+ssh_guest 'test ! -f /etc/fwlive/wan-log-baseline-v2 && test ! -f /etc/fwlive/wan-log-baseline' \
+	|| die "cannot confirm clean guest — baseline preserved in /etc/fwlive"
+ok "no WAN log baseline markers remain"
 
 if [ "$FWLIVE_INSTALLED" = 1 ]; then
 	ZONE="$(ssh_guest 'ubus call fwlive logging_status 2>/dev/null | jsonfilter -e '\''$.wan_zone'\'' 2>/dev/null || true')"

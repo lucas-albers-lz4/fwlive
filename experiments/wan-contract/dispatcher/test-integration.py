@@ -511,14 +511,41 @@ def changed_binding(root, scratch):
     result, paths = call(interrupted, tree, "disable")
     assert result["changed"] is None and "/etc/init.d/firewall" not in paths
     assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
-    previous = config.read_text()
-    config.write_text(previous.replace("name 'wan'", "name 'other'"))
+    # Kill two explicit retries after generation advances but before the new
+    # intent is published. The old intent still describes an unconfirmed stop.
+    retry = shutil.copytree(root, scratch / "retained-retry-interrupted")
+    anchor = "saveReloadIntent(state, plan);"
+    replace(retry / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    intent = tree / "var/run/fwlive/wan-log-reload-intent"
+    generation = tree / "var/run/fwlive/wan-log-generation"
+    pending = intent.read_bytes()
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        result, paths = call(retry, tree, "disable")
+        assert result["changed"] is None and "/etc/init.d/firewall" not in paths, result
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == pending
+        before = snapshot(tree)
+        assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+        assert snapshot(tree) == before and marker.read_bytes() == saved
+    # Even a delta that looks like the old write is no longer owned.
+    staging = tree / "var/run/fwlive/wan-writer/firewall"
+    staging.write_text("firewall.wide.log='6'\n")
     before = snapshot(tree)
     result, paths = call(root, tree, "disable")
     assert not result["ok"] and "/etc/init.d/firewall" not in paths and snapshot(tree) == before
-    config.write_text(previous)
+    staging.unlink()
+    previous = config.read_text()
+    for edit in (previous.replace("name 'wan'", "name 'other'"), previous.replace("log '6'", "log '2'")):
+        assert edit != previous
+        config.write_text(edit)
+        before = snapshot(tree)
+        assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+        result, paths = call(root, tree, "disable")
+        assert not result["ok"] and "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+        config.write_text(previous)
     result, paths = call(root, tree, "disable")
     assert result == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert not intent.exists() and config.read_text() == previous
     assert marker.read_bytes() == saved and status(root, tree) == ("wide", False, [])
 
     # Replace the marker with identical bytes between capture and the lock.

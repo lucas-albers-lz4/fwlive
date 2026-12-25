@@ -13,11 +13,13 @@ function begin(uci, state, action, hooks, expected) {
 
 	const retained = expected?.legacy ?? expected?.foreign;
 	const savedIntent = readReloadIntent(state);
-	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
+	const generationNow = readGeneration(state);
+	const pendingReload = savedIntent?.generation === generationNow ? savedIntent : null;
 	// Only an interrupted stop on this same replacement WAN can be retried.
+	// An older plan is evidence for a fresh reload, never for discarding staging.
 	if (retained && (action !== 'disable' || (savedIntent &&
-	    (retained.old || pendingReload?.action !== 'disable' ||
-	     pendingReload.identity !== expected.identity || pendingReload.baseline !== null))))
+	    (retained.old || savedIntent.generation > generationNow || savedIntent.action !== 'disable' ||
+	     savedIntent.identity !== expected.identity || savedIntent.baseline !== null))))
 		return { error: 'rollback_tracking_failed' };
 	const view = inspectUci(uci, pendingReload, expected);
 	if (view.error)
@@ -51,11 +53,11 @@ function begin(uci, state, action, hooks, expected) {
 	let reload = changed || (action != 'enable' && (baseline !== null || !!retained?.v2));
 	const sameIntent = savedIntent && identity === savedIntent.identity && baseline === savedIntent.baseline;
 	const committedTarget = sameIntent && decimal(previous) == decimal(savedIntent.target);
-	if (pendingReload) {
+	if (pendingReload || (retained && savedIntent)) {
 		// Publication precedes commit. Either value can be the committed
 		// state at interruption, including after a failed reload rollback.
-		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(pendingReload.previous));
-		if (!compatible && action === pendingReload.action)
+		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(savedIntent.previous));
+		if (!compatible && action === savedIntent.action)
 			return { error: 'wan_zone_identity_changed' };
 		reload = reload || compatible;
 	} else if (savedIntent) {

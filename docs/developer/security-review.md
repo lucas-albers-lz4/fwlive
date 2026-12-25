@@ -1595,6 +1595,12 @@ should carry a note saying what would raise it.
 
 ### 2026-12-25 — Native WAN binding changes
 
+- `host` — Two interrupted retries advance generation before publishing
+  a new intent. Status still reports the matching unconfirmed stop.
+  Explicit Disable checks the replacement WAN and mask again, reloads
+  once and leaves the original marker intact. An older intent cannot
+  authorize discarding staging. The QEMU reset helper now checks for a
+  clean guest and refuses to delete either marker, even after success.
 - `host` — After a replacement WAN's failed Disable restores the on-mask,
   an intervening Enable leaves the pending reload and generation intact.
   The integration test checks the full state snapshot and verifies that
@@ -1608,7 +1614,7 @@ should carry a note saying what would raise it.
 - `host` — The same fixture checks refusal on invalid state, pending edits,
   ambiguous selection and replacement of a captured marker. A failed
   reload can compensate. An interrupted stop requires an explicit retry
-  with the same binding and generation.
+  on the same binding.
 - `host` — The native dispatcher maps the worker result separately from
   invocation. The export test counts worker launches and checks exact
   replies for a missing worker, preflight refusal, binding change, valid
