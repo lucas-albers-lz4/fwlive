@@ -298,11 +298,17 @@ the source count.
 
 ### Native coverage gap
 
-On v0.1.72 the local native pair contained 38 ucode modules on both
-x86-64 and ARM64. Twenty matched the feed by path and bytes. The generated
-classifier differed in its banner. Thirteen files came from `native/` and
-four from the selected C1 sources, including `entry.uc` installed as
-`fwlive.uc`. The [workflow path filters](../../.github/workflows/fwlive-ucode-codeql.yml)
+On v0.1.72 the local native pair contained the same 38 ucode modules
+on x86-64 and ARM64.
+
+| Module source | Count |
+| --- | ---: |
+| Exact feed matches by path and bytes | 20 |
+| Generated `classify-spec.uc`, differing from the feed only in its banner | 1 |
+| Files from `native/` | 13 |
+| Selected C1 sources, including `entry.uc` installed as `fwlive.uc` | 4 |
+
+The [workflow path filters](../../.github/workflows/fwlive-ucode-codeql.yml)
 and [source manifest](../../scripts/check-ucode-codeql.py) cover the public
 feed. A native-only edit can be absent from both.
 
