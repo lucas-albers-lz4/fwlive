@@ -58,6 +58,7 @@ function validResult(result, action) {
 		return body.changed === false || body.changed === null;
 	case 'nf_log_missing':
 	case 'legacy_baseline_present':
+	case 'baseline_identity_mismatch':
 		return action === 'enable' && body.changed === false;
 	case 'firewall_changes_pending':
 	case 'wan_zone_identity_changed':

@@ -292,6 +292,9 @@ UCI can already contain the restored value.
 The WAN zone can differ from the zone in the saved file.
 If **Enable logging** must change UCI for that zone, LuCI shows `/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
 
+If fwlive can verify the current WAN, **Disable logging** clears only its filter logging bit.
+It keeps the other logging settings and the saved file for the previous zone.
+
 Older versions used `/etc/fwlive/wan-log-baseline` for a single `log` value.
 After a downgrade, the older package ignores the `-v2` file. You can use that file for manual recovery or with a later version.
 If you disable logging or remove the package, fwlive keeps the older file for manual recovery.

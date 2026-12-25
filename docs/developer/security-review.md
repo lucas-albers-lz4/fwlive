@@ -1593,6 +1593,21 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-25 — Native WAN binding changes
+
+- `host` — The local export integration fixture checks that a changed
+  network, device, name or section keeps the V2 marker. Explicit Disable
+  clears only the selected WAN's filter bit. A mutating Enable reports
+  the mismatch. An unrelated edit still permits ordinary cleanup.
+- `host` — The same fixture checks refusal on invalid state, pending edits,
+  ambiguous selection and replacement of a captured marker. A failed
+  reload can compensate. An interrupted stop requires an explicit retry
+  with the same binding and generation.
+- `manual` — The in-process native preflight carries the marker snapshot.
+  The feed keeps its fallback. Restore still checks the original binding.
+  No change to grants, RPC arguments, external commands or automatic retries.
+  Scope is limited to this change. Independent review remains due before merge.
+
 ### Restore-only native entry (#1737)
 
 - The native export selects a complete uninstall worker. It accepts only

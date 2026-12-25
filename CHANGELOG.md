@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a WAN binding change, the native package can disable filter logging
+  on the verified current WAN. It preserves the old backup and explains
+  why that backup prevents enabling logging on the replacement zone (#1716).
+
 ## [v0.1.72] — 2026-12-22
 
 ### Changed

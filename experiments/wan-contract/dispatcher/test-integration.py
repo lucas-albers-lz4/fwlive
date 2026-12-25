@@ -454,6 +454,39 @@ def changed_binding(root, scratch):
     assert masks(tree, BASE) == [6, 4] and marker.read_bytes() == saved
     print("PASS changed WAN binding rollback and explicit retry")
 
+    # Stop after UCI commit and before reload. A retry for another binding
+    # must leave the old intent alone. Only a matching retry may reload it.
+    interrupted = shutil.copytree(root, scratch / "retained-interrupted")
+    anchor = "const succeeded = reload() === true;"
+    replace(interrupted / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    result, paths = call(interrupted, tree, "disable")
+    assert result["changed"] is None and "/etc/init.d/firewall" not in paths
+    assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    previous = config.read_text()
+    config.write_text(previous.replace("name 'wan'", "name 'other'"))
+    before = snapshot(tree)
+    result, paths = call(root, tree, "disable")
+    assert not result["ok"] and "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    config.write_text(previous)
+    result, paths = call(root, tree, "disable")
+    assert result == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert marker.read_bytes() == saved and status(root, tree) == ("wide", False, [])
+
+    # Replace the marker with identical bytes between capture and the lock.
+    race = shutil.copytree(root, scratch / "retained-race")
+    anchor = "const result = transact(action, capture.expected);"
+    edit = """const fs = require('fs'), path = '/etc/fwlive/wan-log-baseline-v2';
+		fs.writefile(path + '.new', fs.readfile(path));
+		fs.rename(path + '.new', path);"""
+    replace(race / WAN[1:] / "native-owner.uc", anchor, edit + anchor)
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    before = snapshot(tree)
+    result, paths = call(race, tree, "disable")
+    assert result["error"] == "rollback_tracking_failed" and result["changed"] is False, result
+    assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    print("PASS interrupted stop, changed selection and replacement marker")
+
     for label in ("malformed", "unreadable", "ambiguous", "staged"):
         tree = scratch / f"binding-{label}"
         initialize(tree)
