@@ -399,6 +399,84 @@ def size_notice(root, scratch):
     subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
 
 
+def changed_binding(root, scratch):
+    # Use the real writer to create the original V2 marker. A replacement
+    # starts with a different mask so copying the saved value is observable.
+    for label, old, new in (
+        ("network", "list network 'lan'", ""),
+        ("device", "option name 'wan'", "option name 'wan'\n option device 'eth9'"),
+        ("name", "option name 'wan'", "option name 'uplink'"),
+        ("section", "config zone 'wide'", "config zone 'uplink'"),
+        ("unrelated", "option name 'lan'", "option name 'guest'"),
+        ("other-field", "option name 'wan'", "option name 'wan'\n option input 'DROP'"),
+    ):
+        tree = scratch / f"binding-{label}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config, marker = tree / BASE, tree / MARKER
+        original, saved = config.read_bytes(), marker.read_bytes()
+        assert original.count(old.encode()) == 1
+        config.write_text(FIREWALL.replace(old, new).replace("log '2'", "log '7'"))
+        zone = "uplink" if label == "section" else "wide"
+        assert status(root, tree) == (zone, True, [])
+        result, paths = call(root, tree, "disable")
+        assert result == dict(ok=True, changed=True, wan_zone=zone), (label, result)
+        assert paths.count("/etc/init.d/firewall") == 1 and masks(tree, BASE) == [6, 4]
+        assert status(root, tree) == (zone, False, [])
+        if label in ("unrelated", "other-field"):
+            assert not marker.exists()
+            continue
+        assert marker.read_bytes() == saved
+        before = snapshot(tree)
+        result, paths = call(root, tree, "enable")
+        assert result == dict(ok=False, changed=False, wan_zone=zone, error="baseline_identity_mismatch"), result
+        assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+        # Only the original binding may retire the marker.
+        config.write_bytes(original)
+        assert call(root, tree, "disable")[0]["changed"] and not marker.exists()
+        assert masks(tree, BASE) == [2, 4]
+    print("PASS changed WAN binding, explicit stop, Enable refusal and matching cleanup")
+
+    tree = scratch / "retained-retry"
+    initialize(tree)
+    assert call(root, tree, "enable")[0]["changed"]
+    config, marker = tree / BASE, tree / MARKER
+    saved = marker.read_bytes()
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    fail = tree / "tmp/fail"
+    fail.touch()
+    result, paths = call(root, tree, "disable")
+    assert result["error"] == "firewall_reload_failed" and result["changed"] is False, result
+    assert masks(tree, BASE) == [7, 4] and marker.read_bytes() == saved
+    fail.unlink()
+    result, paths = call(root, tree, "disable")
+    assert result["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert masks(tree, BASE) == [6, 4] and marker.read_bytes() == saved
+    print("PASS changed WAN binding rollback and explicit retry")
+
+    for label in ("malformed", "unreadable", "ambiguous", "staged"):
+        tree = scratch / f"binding-{label}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config, marker = tree / BASE, tree / MARKER
+        config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '3'"))
+        if label == "malformed":
+            marker.write_bytes(marker.read_bytes()[:-2] + b"bad\n")
+        elif label == "unreadable":
+            marker.chmod(0o644)
+        elif label == "ambiguous":
+            config.write_text(config.read_text().replace("name 'lan'", "name 'wan'"))
+        else:
+            (tree / "tmp/.uci/firewall").write_text("firewall.local.log='6'\n")
+        for action in ("enable", "disable"):
+            before = snapshot(tree)
+            result, paths = call(root, tree, action)
+            assert not result["ok"] and result["changed"] is False, (label, result)
+            assert result["error"] != "baseline_identity_mismatch"
+            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    print("PASS malformed or inaccessible marker, ambiguous WAN and pending edits")
+
+
 def recovery_trial(scratch, exported):
     pair = scratch / "owner"
     # Fault injection is confined to temporary copies.
@@ -421,6 +499,7 @@ def recovery_trial(scratch, exported):
     discovery_tree = scratch / "discovery"
     initialize(discovery_tree)
     discovery(root, discovery_tree)
+    changed_binding(root, scratch)
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"
     subprocess.run(
