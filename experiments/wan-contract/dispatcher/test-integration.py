@@ -108,7 +108,6 @@ def run(root, tree, *args, request=b"{}"):
         ("/usr/bin", "/tools"),
         ("/bin/sh", "/bin/sh"),
         ("/lib", "/lib"),
-        (LIB, LIB),
         (UCODE, "/usr/bin/ucode"),
         (UCI, "/usr/bin/uci"),
         (root / "usr/libexec", "/usr/libexec"),
@@ -120,6 +119,9 @@ def run(root, tree, *args, request=b"{}"):
         cmd.extend(["--ro-bind", "/lib64", "/lib64"])
     for folder in ("etc", "tmp", "var"):
         cmd.extend(["--bind", tree / folder, "/" + folder])
+    # The host job builds under /tmp. Mount its compiled library path last
+    # so the fixture's private /tmp does not hide libucode or its modules.
+    cmd.extend(["--ro-bind", LIB, LIB])
     cmd.extend(["/usr/bin/ucode", "-S", APP + "fwlive.uc", *args])
     proc = subprocess.run(cmd, input=request, capture_output=True, timeout=20)
     launches = [line for line in trace.read_text().splitlines() if line.endswith("= 0")]
@@ -219,9 +221,10 @@ def projected_bytes(tree):
     # Do not let the CLI consult host overrides or pending changes.
     command = [
         "bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
-        "--ro-bind", "/lib", "/lib", "--ro-bind", LIB, LIB,
+        "--ro-bind", "/lib", "/lib",
         "--ro-bind", UCI, "/bin/uci", "--ro-bind", tree / "etc", "/etc",
         "--tmpfs", "/tmp", "--dir", "/tmp/.uci", "--dir", "/var/run/uci",
+        "--ro-bind", LIB, LIB,
     ]
     if Path("/lib64").exists():
         command.extend(["--ro-bind", "/lib64", "/lib64"])
