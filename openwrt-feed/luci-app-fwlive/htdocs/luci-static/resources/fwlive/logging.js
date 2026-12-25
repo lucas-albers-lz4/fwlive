@@ -681,7 +681,18 @@ function renderManualTestNodes(host, _state, _callbacks) {
 	host.appendChild(document.createTextNode(_('Then ping the router.')));
 }
 
+/* A missing zone, a bounded scan failure and the RPC default all carry
+   wan_log=false. Only a selected WAN can confirm the result of a toggle. */
+function canConfirmStatus(status) {
+	if (typeof status?.wan_zone !== 'string' || !status.wan_zone) return false;
+	if (typeof status.wan_log !== 'boolean' || !Array.isArray(status.blockers)) return false;
+	return !status.blockers.some(
+		code => code === 'wan_status_unavailable' || code === 'wan_zone_limit_exceeded' || code === 'no_wan_zone'
+	);
+}
+
 return baseclass.extend({
+	canConfirmStatus: canConfirmStatus,
 	CONSENT_STORAGE_KEY: CONSENT_STORAGE_KEY,
 	consentDismissedPermanent: consentDismissedPermanent,
 	persistConsentDismissed: persistConsentDismissed,

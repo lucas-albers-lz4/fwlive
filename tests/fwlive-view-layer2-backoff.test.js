@@ -151,6 +151,7 @@ async function testLoggingStatusFailurePreservesToolbar() {
 	let rejectStatus = false;
 	let writes = 0;
 	const goodStatus = {
+		wan_zone: 'wan',
 		wan_log: false,
 		wan_log_limit: null,
 		blockers: [],

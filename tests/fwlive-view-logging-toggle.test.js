@@ -25,6 +25,8 @@ const LOGGING_STATUS_DEFAULT = {
 	warnings: []
 };
 
+const WAN_STATUS = { ...LOGGING_STATUS_DEFAULT, wan_zone: 'wan' };
+
 function makeHarness(method, reply, storage, options) {
 	options = options || {};
 	let calls = 0;
@@ -45,7 +47,7 @@ function makeHarness(method, reply, storage, options) {
 			},
 			'fwlive.logging_status': async function () {
 				statusLoads++;
-				return Object.assign({}, LOGGING_STATUS_DEFAULT, { wan_log: mockWanLog });
+				return Object.assign({}, WAN_STATUS, { wan_log: mockWanLog });
 			}
 		}
 	});
@@ -532,7 +534,7 @@ function testLegacyIptablesWarning() {
 
 async function testDisableNoChangeClearsLastKnownNotice() {
 	let rejectStatus = false;
-	const goodStatus = Object.assign({}, LOGGING_STATUS_DEFAULT, { ready: true });
+	const goodStatus = Object.assign({}, WAN_STATUS, { ready: true });
 	const h = loadFwliveView({
 		rpcMocks: {
 			'fwlive.logging_status': async function () {
@@ -572,7 +574,7 @@ async function testStatusReadOrder() {
 	const h = loadFwliveView({ rpcMocks: {
 		'fwlive.logging_status': () => {
 			if (++reads === 1) return new Promise(resolve => { release = resolve; });
-			return { wan_log: true, weak_device: false };
+			return { ...WAN_STATUS, wan_log: true };
 		},
 		'fwlive.enable_wan_logging': () => ({ ok: true, changed: true })
 	} });
@@ -591,18 +593,14 @@ async function testStatusReadOrder() {
 async function testUnavailableToggleStatus() {
 	for (const enabled of [true, false]) {
 		let writes = 0;
-		let blockers = ['wan_status_unavailable'];
+		let status = { ...LOGGING_STATUS_DEFAULT, blockers: ['wan_status_unavailable'] };
 		const h = loadFwliveView({
 			rpcMocks: {
 				[enabled ? 'fwlive.enable_wan_logging' : 'fwlive.disable_wan_logging']: async () => {
 					writes++;
 					return { ok: true, changed: true };
 				},
-				'fwlive.logging_status': async () => ({
-					...LOGGING_STATUS_DEFAULT,
-					wan_log: !blockers.length && enabled,
-					blockers
-				})
+				'fwlive.logging_status': async () => status
 			}
 		});
 		const v = h.view;
@@ -613,19 +611,26 @@ async function testUnavailableToggleStatus() {
 		assert.match(collectText(bar), /WAN logging status unavailable/);
 		if (enabled) await v.handleEnableLogging();
 		else await v.handleDisableLogging();
-		for (let i = 0; i < 2; i++) {
-			assert.deepEqual(findButtons(bar), ['Refresh logging status']);
+		for (const reply of [
+			status,
+			{ ...LOGGING_STATUS_DEFAULT, blockers: ['wan_zone_limit_exceeded'] },
+			{ ...LOGGING_STATUS_DEFAULT, blockers: ['no_wan_zone'] },
+			...WRONG_TYPE_REPLIES, {}, LOGGING_STATUS_DEFAULT,
+			{ ...WAN_STATUS, wan_log: 0 }, { ...WAN_STATUS, blockers: 'invalid' }
+		]) {
+			status = reply;
+			await v.refreshLoggingStatus();
+			assert.deepEqual(findButtons(bar), ['Refresh logging status'], JSON.stringify(reply));
 			assert.match(collectText(bar), /Could not confirm WAN logging status/);
 			assert.doesNotMatch(collectText(bar), /logging is (on|off)|differs from/);
-			if (!i) await v.refreshLoggingStatus();
 		}
-		blockers = [];
+		status = { ...WAN_STATUS, wan_log: enabled };
 		await v.refreshLoggingStatus();
 		assert.equal(writes, 1);
 		assert.equal(v.loggingStatusStale, false);
 		assert.equal(v.loggingStatus.wan_log, enabled);
 		if (!enabled) {
-			blockers = ['wan_disable_unconfirmed'];
+			status = { ...WAN_STATUS, blockers: ['wan_disable_unconfirmed'] };
 			await v.handleDisableLogging();
 			assert.match(collectText(bar), /Retry Disable/);
 			assert.doesNotMatch(collectText(bar), /logging is off/);
@@ -640,7 +645,7 @@ async function testToggleSuccessNoticeSurvivesRefresh() {
 				return { ok: true, changed: true };
 			},
 			'fwlive.logging_status': async function () {
-				return Object.assign({}, LOGGING_STATUS_DEFAULT, { wan_log: true, ready: true });
+				return Object.assign({}, WAN_STATUS, { wan_log: true, ready: true });
 			}
 		}
 	});
@@ -782,14 +787,14 @@ async function testToolbarKeepsPreToggleBusyLabel() {
 			},
 			'fwlive.logging_status': async function () {
 				if (enableReturned) await statusGate;
-				return Object.assign({}, LOGGING_STATUS_DEFAULT, {
+				return Object.assign({}, WAN_STATUS, {
 					wan_log: mockWanLog,
 					ready: true
 				});
 			}
 		}
 	});
-	h.view.loggingStatus = Object.assign({}, LOGGING_STATUS_DEFAULT, {
+	h.view.loggingStatus = Object.assign({}, WAN_STATUS, {
 		wan_log: false,
 		ready: true
 	});
@@ -819,14 +824,14 @@ async function testLoggingToggleRestoresFocusAndLiveStatus() {
 				return { ok: true, changed: true };
 			},
 			'fwlive.logging_status': async function () {
-				return Object.assign({}, LOGGING_STATUS_DEFAULT, {
+				return Object.assign({}, WAN_STATUS, {
 					wan_log: mockWanLog,
 					ready: true
 				});
 			}
 		}
 	});
-	h.view.loggingStatus = Object.assign({}, LOGGING_STATUS_DEFAULT, {
+	h.view.loggingStatus = Object.assign({}, WAN_STATUS, {
 		wan_log: false,
 		ready: true
 	});
@@ -864,14 +869,14 @@ async function testConsentEnableMovesFocusToToolbar() {
 				return { ok: true, changed: true };
 			},
 			'fwlive.logging_status': async function () {
-				return Object.assign({}, LOGGING_STATUS_DEFAULT, {
+				return Object.assign({}, WAN_STATUS, {
 					wan_log: mockWanLog,
 					ready: true
 				});
 			}
 		}
 	});
-	h.view.loggingStatus = Object.assign({}, LOGGING_STATUS_DEFAULT, {
+	h.view.loggingStatus = Object.assign({}, WAN_STATUS, {
 		wan_log: false,
 		ready: true
 	});

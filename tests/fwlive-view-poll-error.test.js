@@ -174,7 +174,7 @@ async function testLoggingToggleInvalidatesOlderStatusRead() {
 					await oldReadGate;
 					return { wan_log: false, warnings: [] };
 				}
-				return { wan_log: true, warnings: [] };
+				return { wan_zone: 'wan', wan_log: true, blockers: [], warnings: [] };
 			}
 		}
 	});

@@ -1605,8 +1605,9 @@ should carry a note saying what would raise it.
   an intervening Enable leaves the pending reload and generation intact.
   The integration test checks the full state snapshot and verifies that
   an explicit Disable can still clear the filter bit with one reload.
-  The view keeps a read-only refresh when the worker returns unavailable
-  status and preserves Retry Disable for a known unconfirmed reload.
+  The view keeps a read-only refresh when the worker cannot select a WAN
+  or the RPC reply lacks a usable status. A known unconfirmed reload
+  still offers Retry Disable.
 - `host` — The local export integration fixture checks that a changed
   network, device, name or section keeps the V2 marker. Explicit Disable
   clears only the selected WAN's filter bit. A mutating Enable reports

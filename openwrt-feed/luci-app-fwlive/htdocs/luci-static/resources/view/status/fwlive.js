@@ -943,8 +943,8 @@ return view.extend({
 	async readLoggingStatus(confirmChange) {
 		try {
 			const status = await callFwliveLoggingStatus();
-			/* An unavailable scan returns a placeholder false for wan_log. */
-			if (confirmChange && status?.blockers?.includes('wan_status_unavailable')) return null;
+			/* Keep first-load diagnostics, but require a selected WAN after a write. */
+			if (confirmChange && !logging.canConfirmStatus(status)) return null;
 			return status;
 		} catch (_e) {
 			return null;
