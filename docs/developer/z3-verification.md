@@ -192,8 +192,8 @@ length restriction must be stated by a future consumer contract.
 ### Enforcement and next work
 
 The existing `fwlive-test` job `z3-verify` invokes `--full` for F1–F5 with pinned
-stock Z3 and installs BusyBox for host replay. This is workflow execution;
-repository required-check enforcement is a separate setting. The suite mixes
+stock Z3 and installs BusyBox for host replay. See [PR checks and sign-off](pr-cycle.md#pr-checks-and-sign-off)
+for the merge procedure. The suite mixes
 bounded symbolic predicates (F1/F2/F5), finite real-engine parity/replay (F3/F5),
 and malformed-input robustness/selftests (F4). None establishes whole-parser,
 whole-repository, installed-router or full UTF-16 regex correctness.

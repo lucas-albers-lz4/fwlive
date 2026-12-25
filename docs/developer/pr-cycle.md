@@ -82,6 +82,67 @@ Do not apply a bot suggestion without checking it against the code, tests, or
 real API behavior. Plan-mode execution and author self-review do not replace an
 independent review.
 
+## PR checks and sign-off
+
+The maintainer verifies the checks on the proposed head before merging.
+Record the SHA, a link to the PR’s checks page, which conditional steps
+ran or were omitted, and the [review record](#required-review-record)
+in the PR. If a check fails, is cancelled or goes missing, inspect the run
+and obtain a passing result for applicable work. A previous head's result
+cannot cover a later change.
+For a path exclusion, record why the work was outside scope. For a release,
+follow the [release procedure](../release.md) separately.
+
+### What GitHub enforces
+
+On 2026-12-25 the GitHub API for `master` returned no required status
+contexts, no required PR reviews, administrator enforcement disabled and
+no applicable branch rules. The repository therefore relies on maintainer
+sign-off for these checks and independent reviews. A green merge button
+alone cannot establish sign-off. Recheck the settings when changing jobs
+or branch rules.
+
+```sh
+gh api repos/lucas-albers-lz4/fwlive/branches/master/protection \
+  --jq '{required_status_checks,required_pull_request_reviews,enforce_admins}'
+gh api repos/lucas-albers-lz4/fwlive/rules/branches/master
+gh pr checks "$pr" --json name,state,link
+```
+
+### Check inventory
+
+The names below were observed on [PR #1739](https://github.com/lucas-albers-lz4/fwlive/pull/1739/checks)
+at `cd45e292`. Use the workflow logs for step results and keep links to any
+coverage or failure artifacts used for a decision. These names can change
+independently of job identifiers.
+
+| Check | Trigger and evidence to verify |
+| --- | --- |
+| `test` | Every PR. Host contracts, release-specific jshn, BusyBox parity, lint and links. Check the runner skip count and the individual suite reports. |
+| `test-view-mock` | Every PR. Chromium renders the mocked LuCI view. Installed service behavior needs separate evidence. |
+| `test-ipk-payload` | Every PR. Check the path decision. The four SDK builds and payload inspections run on packaging changes or an uncertain diff. A confirmed unrelated diff can pass without building packages. |
+| `z3-verify` | Every PR. Check the [full verification suite](z3-verification.md) and BusyBox replay. |
+| `actionlint`, `zizmor` | Every PR. Both workflow checks must pass. |
+| `native-host` | Every PR. Verify the [pinned host build and contracts](build-and-test.md#required-native-host-contracts) and check for prerequisites or skips. |
+| `formal-tlc`, `formal-quint` | Every PR has a path decision. Check whether TLC models, rollback replay and induction or the Quint model and polling traces actually ran. Consult the job's diagnostics on failure. |
+| `dependency-review` | Every PR. Inspect the runtime and development dependency comparison. |
+| `ucode` | Selected feed, tooling, test and workflow paths. Check the [feed inventory and extraction report](ucode-rpc-validation.md#ucode-codeql-coverage). A native-only change can skip the workflow. |
+| `Analyze (actions)`, `Analyze (c-cpp)`, `Analyze (javascript-typescript)`, `Analyze (python)`, `CodeQL` | GitHub default setup. Inspect the language jobs and aggregate result when reported. A neutral result warrants checking the details before claiming coverage. These jobs do not establish ucode coverage. |
+| `CodeRabbit` | Follow the [review tiers](#pull-request-review-tiers) and [round procedure](coderabbit.md). Confirm the review covers this SHA. A draft skip or quota response is not a review. |
+
+[Main workflow](../../.github/workflows/fwlive-test.yml) ·
+[Native host](../../.github/workflows/fwlive-native-host.yml) ·
+[TLC](../../.github/workflows/formal-tlc.yml) ·
+[Quint](../../.github/workflows/formal-quint.yml) ·
+[Dependency review](../../.github/workflows/dependency-review.yml) ·
+[Ucode](../../.github/workflows/fwlive-ucode-codeql.yml)
+
+A [job skipped by a condition](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions)
+reports success. Filtering out an entire workflow can leave a
+[required check pending](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
+Keep the packaging decision visible on every PR and condition only the
+expensive steps.
+
 ## CodeRabbit and upstream OpenWrt
 
 For elevated-risk PRs, CodeRabbit is one of the two required reviewers when

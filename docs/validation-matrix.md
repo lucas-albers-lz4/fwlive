@@ -3,6 +3,10 @@
 The validation scripts use the same procedure as the original
 end-to-end test on OpenWrt 23.05.5 for x86.
 
+Use [PR checks and sign-off](developer/pr-cycle.md#pr-checks-and-sign-off)
+to identify which jobs ran for a particular change. This matrix describes
+the available validation procedures.
+
 ## Principles
 
 1. Start with the parser and script checks in `validate-baseline.sh`.
@@ -132,7 +136,7 @@ do not measure the current 24.10.8 release.
 
 | Job | Runner | Cold | Warm | Date |
 |-----|--------|------|------|------|
-| `test-view-mock` (Tier-2, required) | GitHub-hosted `ubuntu-latest` | About 25 s for the steps and 28 s for the full job | About 3 s (`npm run test:view`) | 2026-09-05, run 33940847911 |
+| `test-view-mock` (Tier 2, per PR) | GitHub-hosted `ubuntu-latest` | About 25 s for the steps and 28 s for the full job | About 3 s (`npm run test:view`) | 2026-09-05, run 33940847911 |
 | Local `test:view` | x86_64 container with cached browsers | Not applicable | About 2 s | 2026-09-05 |
 | `qemu-playwright-lab-smoke.sh` | Local x86 lab with running guest | Not applicable | **32 s** for three tests in one Chromium session | 2026-09-05 |
 | `qemu-smoke-fwlive.sh` | Local x86 lab with running guest | No measurement | **5 s** | 2026-09-05 |
@@ -184,7 +188,7 @@ separately. The `theme-tint` test needs a theme change through SSH and
 two sessions. The `i18n-spotcheck` test needs a language change. Both
 tests stay separate.
 
-The `fwlive-test.yml` workflow excludes the lab bundle. The required test
+The `fwlive-test.yml` workflow excludes the lab bundle. The per-PR test
 uses one Playwright file (`tests/fwlive-view-smoke.mjs`) and starts one
 browser. It runs the harness server (`scripts/serve-view-harness.mjs`)
 in the same process on localhost.

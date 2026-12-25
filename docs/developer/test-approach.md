@@ -111,11 +111,14 @@ revisit condition.
 
 ## Project priorities
 
-The bug history in #240 makes these the highest-return areas for targeted
-review:
+Choose the next review from observed failures and changes to the affected
+contract. Keep the historical #240 examples as context. Issue counts and
+labels cannot tell us the fraction of defects that escaped testing.
 
 | Area | Evidence to favor |
 | --- | --- |
+| Test and CI false passes | Exercise a missing prerequisite, an omitted assertion and a change outside the path filter. Check the actual step results and inspected files (#557, #1185–#1188). |
+| Configuration changes during a transaction | Track the saved mask, generation, selected WAN and pending edits through a failed reload, operator edit, retry and removal (#1165, #1177). |
 | Shell, BusyBox, jshn, jsonfilter, and UCI boundaries | Real production helpers with faithful shell/dependency semantics. Include portability, quoting, limits, locking, rollback, and unrelated-state preservation. |
 | rpcd, logging, and ACL behavior | Contract tests for input limits, filtering, permissions, and read/write separation. Add installed-system checks when service wiring is the risk. |
 | View polling, rendering, and asynchronous state | Host tests for state transitions and stale-result guards. Use browser tests for real DOM/event behavior. Include failure-to-recovery and bounded-work paths. |
@@ -129,25 +132,52 @@ area changes, reconsider that area.
 
 ## Current execution tiers
 
-The normal per-PR path is the host suite, real-jshn compatibility and BusyBox
-shell checks, link checking, the required mocked-LuCI view job, Z3 verification,
-and workflow static analysis (`zizmor` and `actionlint`), as defined in
-[`fwlive-test.yml`](../../.github/workflows/fwlive-test.yml). Keep that path
-fast enough for routine development. The required `test-ipk-payload` check
-always reports. The [four SDK builds](ucode-rpc-validation.md#package-evidence)
-run when packaging paths change or path detection fails (#557). The project does not
-use a percentage threshold, a broad browser matrix, or routine per-PR QEMU.
+Use [PR checks and sign-off](pr-cycle.md#pr-checks-and-sign-off) for trigger
+conditions, exact check names and enforcement. A successful packaging job
+can reflect only the path decision. Its [SDK matrix](ucode-rpc-validation.md#package-evidence)
+runs on packaging changes and uncertain diffs. Review the separate
+[native host contracts](build-and-test.md#required-native-host-contracts)
+when changing the LuCI package pair.
 
-The QEMU lane remains valuable for the narrow path that host and mocked tests
-cannot prove: installed LuCI/rpcd dispatch, real `ubus log.read` to filtering
-and classification, UCI commit/reload behavior, BusyBox execution, and
-firewall/log integration. It runs as part of CI on the publish/release path,
-not on a calendar. Keep that lane representative and small. Record measured
-runtime and flakes before you change its frequency or scope. When a LuCI or
-rpcd change warrants it, the contributor
-workflow's `qemu-install-fwlive.sh` plus manual LuCI check is a
-`Manually verified` step. That step is not a
-missing per-PR CI job. See [`contributing.md`](contributing.md).
+### Host contracts and remaining limits
+
+- **IPv6 lookup.** The [jshn compatibility driver](../../tests/fwlive-jshn-compat.test.py)
+  exercises the copied production `resolve` source under host BusyBox ash
+  with matched jshn variants and stubbed services. It checks the returned
+  names for both BIND-style and BusyBox-style IPv6 answers. The separate
+  `testResolveNslookup` driver uses IPv4. The IPv6 fixtures leave lookup
+  failures and empty answers open. They do not exercise target BusyBox,
+  installed rpcd dispatch or live DNS. Revisit on a resolver change, a
+  new supported answer format or a field failure.
+- **WAN state.** The [logging suite](../../tests/fwlive-logging.test.sh)
+  exercises an already-on mask of 3, reconstructs the baseline and checks
+  that uninstall restores 2 (#1165). The latent #1177 case makes the
+  caller's global zone differ from the positional zone and checks which
+  baseline a raced Disable retires. Retain both contracts when changing
+  the writer. The [package lifecycle suite](../../tests/fwlive-package-lifecycle.test.sh)
+  checks the removal and upgrade hook paths on the host.
+
+### Installed evidence
+
+The [publish workflow](../../.github/workflows/publish-packages.yml) runs one
+x86-64 feed smoke after tag publication. Automatic selection uses **25.12**
+for the optional runtime profile and **24.10** for stock releases. A manual
+dispatch can omit smoke or choose a version. This is separate from PR sign-off.
+
+The [installer](../../scripts/qemu-install-from-feed.sh) checks the guest,
+package and index versions and the selected runtime profile. The
+[smoke script](../../scripts/qemu-smoke-fwlive.sh) checks `poll`, `resolve`,
+`rules` and `logging_status` via ubus, LuCI assets, menu and page reachability,
+and parsed firewall events. Tag smoke does not toggle WAN logging, verify
+commit or reload rollback, or uninstall the app.
+
+Use a separate disposable guest for those transitions. The 2026-10-05
+**disable baseline retirement** entry in the [review ledger](security-review.md)
+records a [24.10.8 IPK smoke](../../scripts/qemu-logging-uninstall-smoke.sh)
+with 0.1.51-r1. An operator mask of 2 survived removal after Disable retired
+the marker. The [2026-12-19 C1 APK evidence](../evidence/issue-1664/wan-transitions.md)
+covers selected installed WAN transitions on two architectures. Each record
+applies to the tested package and date. Keep QEMU off the routine PR path.
 
 Renderer tests that construct descriptive objects do not render. They cannot
 prove that a value reaches the DOM as text rather than an HTML sink. Rendering
@@ -205,7 +235,11 @@ Do not begin by counting tests. Begin with evidence and risk:
    ledger names. Deduplicate by root cause. History informs priority but does
    not waive severe risks. If that interval is too small to be informative,
    a longer lookback is optional context, not a second required window.
-6. Produce a small ranked backlog and choose only the highest-value additions.
+6. When removing or replacing a regression test, identify the successor
+   assertion for every retained contract. Record why any retired contract
+   no longer applies. Check the replacement against the original fault
+   using the [test selection criteria](#choosing-a-test).
+7. Produce a small ranked backlog and choose only the highest-value additions.
    Reassess after those changes rather than expand the matrix all at once.
 
 For a project-wide review, keep the ledger in the review issue or pull request
@@ -213,10 +247,15 @@ as a comment using the template below. A committed ledger is optional. Add one
 only if repeated reviews show that issue/PR comments lose the
 necessary history.
 
-The review ledger has at least:
+Record the finding source separately from the consequence. A product
+escape, latent finding or test/CI failure can each affect data integrity,
+security, responsiveness or usability. Group repeated reports of one root
+cause together.
+
+The review ledger has at least these fields.
 
 ```text
-risk or contract | owner | consequence | production surface | existing assertion
+risk or contract | owner | finding source | consequence | production surface | existing assertion
 artifact and fidelity | fault injection | oracle | execution/enforcement state
 proposed outcome | acceptance artifact | maintenance cost | revisit trigger
 ```
@@ -325,9 +364,8 @@ payload inspector.
   PTR fixtures, and the required host suite executes that selftest
   (`fwlive-rpcd-security.test.js`). The
   dedicated `testResolveNslookup` driver is IPv4 `in-addr.arpa` only.
-  Residual: no direct end-to-end IPv6 resolve (stubbed `nslookup`
-  through `resolve`, or installed QEMU). Revisit on a resolver change
-  or IPv6 resolve escape.
+  The [current host evidence](#host-contracts-and-remaining-limits)
+  supersedes this snapshot for successful stubbed IPv6 replies.
 
 ## Implementation follow-up from #370
 
