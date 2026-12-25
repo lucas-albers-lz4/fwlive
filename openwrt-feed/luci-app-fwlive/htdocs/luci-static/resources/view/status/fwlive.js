@@ -976,7 +976,6 @@ return view.extend({
 		const status = await this.readLoggingStatus();
 		if (!this.isCurrentPollEpoch(epoch) || generation !== this.loggingStatusReadGeneration)
 			return;
-
 		const notice = this.loggingStatusNotice(status, toggle);
 		this.applyLoggingStatus(status, notice, !!toggle);
 	},
@@ -1007,6 +1006,7 @@ return view.extend({
 			await this.loadLoggingStatus();
 		} finally {
 			this.loggingBusy = false;
+			this.updateEmptyStateUi();
 			this.updateLoggingToolbarUi();
 		}
 	},

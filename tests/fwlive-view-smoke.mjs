@@ -2337,7 +2337,11 @@ async function testLoggingRefresh(browser) {
 			});
 		});
 		for (const action of ['enable', 'disable']) {
-			await page.evaluate(() => { window.failLoggingRead = true; });
+			await page.evaluate(() => {
+				/* Simulate a browser that did not retain the earlier dismissal. */
+				localStorage.removeItem('fwlive-logging-consent-v1');
+				window.failLoggingRead = true;
+			});
 			assert.equal(await control.getAttribute('data-fwlive-logging-action'), action);
 			await control.click();
 			await bar.locator('[data-fwlive-logging-action="refresh"]').waitFor();
@@ -2352,6 +2356,12 @@ async function testLoggingRefresh(browser) {
 			await bar.locator('[data-fwlive-logging-action="' + next + '"]').waitFor();
 			assert.ok(await control.evaluate(el => el === document.activeElement));
 			assert.equal(await live.textContent(), '');
+			if (next === 'enable') {
+				const consent = page.locator('#fwlive-consent [data-fwlive-logging-action="enable"]');
+				assert.equal(await consent.count(), 1);
+				assert.equal(await consent.getAttribute('aria-disabled'), null);
+				assert.equal(await consent.textContent(), 'Enable logging');
+			}
 		}
 		for (const action of ['enable', 'disable']) {
 			await page.evaluate(() => { window.oppositeStatus = true; });
