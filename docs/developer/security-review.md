@@ -1593,6 +1593,59 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-25 — Native WAN binding changes
+
+- `host` — After the archive and a new stop, two interrupted reload-only
+  retries leave the unconfirmed stop visible without a V2 file. The
+  dispatcher checks that status changes no files and the final explicit
+  retry reloads once without writing UCI. A future generation or legacy
+  file excludes this older evidence. A hand-edited identity cannot
+  establish a new binding.
+- `host` — After an interrupted Disable and manual archival of the
+  original V2 marker, a fresh Disable can stop a different, enabled WAN.
+  The dispatcher fixture checks that 7 becomes 6 with one reload, the
+  other zone stays at 4 and the archived bytes survive. Two interruptions
+  before publication preserve the previous intent. A stop interrupted after commit
+  can be retried on the new WAN, and reload failure restores only its mask.
+  A live marker, same-binding edit, pending delta, future generation or
+  change between capture and lock still blocks the new operation.
+- `host` — Two interrupted retries advance generation before publishing
+  a new intent. Status still reports the matching unconfirmed stop.
+  Explicit Disable checks the replacement WAN and mask again, reloads
+  once and leaves the original marker intact. An older intent cannot
+  authorize discarding staging. The QEMU reset helper now checks for a
+  clean guest and refuses to delete either marker, even after success.
+- `host` — After a replacement WAN's failed Disable restores the on-mask,
+  an intervening Enable leaves the pending reload and generation intact.
+  The integration test checks the full state snapshot and verifies that
+  an explicit Disable can still clear the filter bit with one reload.
+  The view keeps a read-only refresh when the worker cannot select a WAN
+  or the RPC reply lacks a usable status. A known unconfirmed reload
+  still offers Retry Disable.
+- `host` — The local export integration fixture checks that a changed
+  network, device, name or section keeps the V2 marker. Explicit Disable
+  clears only the selected WAN's filter bit. A mutating Enable reports
+  the mismatch. An unrelated edit still permits ordinary cleanup.
+- `host` — The same fixture checks refusal on invalid state, pending edits,
+  ambiguous selection and replacement of a captured marker. A failed
+  reload can compensate. An interrupted stop requires an explicit retry
+  on the same binding.
+- `host` — The native dispatcher maps the worker result separately from
+  invocation. The export test counts worker launches and checks exact
+  replies for a missing worker, preflight refusal, binding change, valid
+  results, malformed or absent output, and uncertain completion.
+- `guest` — On OpenWrt 25.12.5 x86-64 and ARM64, local APKs from
+  `9a80789b` passed with the native pair, the public app with its runtime
+  and the public app alone. After removing wan6 from the binding, Disable
+  changed mask 3 to 2 and kept the original marker byte for byte. Enable
+  returned `baseline_identity_mismatch`. Restoring the original binding
+  and on-mask allowed Disable to retire the marker. Removal and the
+  fixture's configuration and package restore checks passed in all six runs.
+- `manual` — The in-process native preflight carries the marker snapshot.
+  The feed keeps its fallback. Restore still checks the original binding.
+  No change to grants, RPC arguments, external commands or automatic retries.
+  Scope is limited to this change. Independent review remains due before merge.
+
 ### Restore-only native entry (#1737)
 
 - The native export selects a complete uninstall worker. It accepts only

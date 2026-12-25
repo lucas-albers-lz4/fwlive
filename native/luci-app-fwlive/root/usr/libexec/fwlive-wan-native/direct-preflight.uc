@@ -72,7 +72,7 @@ export function captureToggle(action, paths, checkIdentity, proc) {
 		return { body: { ...failure, error: 'wan_zone_identity_changed' } };
 	if (!identity || !fitsDirect(identity, expected))
 		return null;
-	if (expected.legacy)
+	if (expected.legacy || expected.foreign)
 		expected.selector = zone;
 	return { zone, expected: { ...expected, identity } };
 };

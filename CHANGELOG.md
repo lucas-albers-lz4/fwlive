@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Filter links keep their text color when tapped or hovered on a tinted row.
+  A solid underline marks hover and keyboard focus (#1728).
+- Live View offers a status refresh if it cannot confirm a WAN logging
+  change. A later status takes precedence over an earlier success notice
+  (#1720).
+- After a WAN binding change, the native package can disable filter logging
+  on the verified current WAN. It preserves the old backup and explains
+  why that backup prevents enabling logging on the replacement zone (#1716).
+
 ## [v0.1.72] — 2026-12-22
 
 ### Changed

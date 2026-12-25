@@ -111,6 +111,12 @@
 		}
 	};
 
+	window.setFwliveLoggingStatusMock = function(fn) {
+		const prev = rpcMocks['fwlive.logging_status'];
+		rpcMocks['fwlive.logging_status'] = fn;
+		return prev;
+	};
+
 	window.setFwlivePollMock = function(fn) {
 		const prev = rpcMocks['fwlive.poll'];
 		rpcMocks['fwlive.poll'] = fn;

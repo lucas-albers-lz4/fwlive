@@ -292,6 +292,22 @@ UCI can already contain the restored value.
 The WAN zone can differ from the zone in the saved file.
 If **Enable logging** must change UCI for that zone, LuCI shows `/etc/fwlive/wan-log-baseline-v2` and leaves logging unchanged.
 
+If fwlive can verify the current WAN, **Disable logging** clears only its filter logging bit.
+It keeps the other logging settings and the saved file for the previous zone.
+
+With the native LuCI packages, an interrupted stop needs extra care if the WAN changes again.
+If the same WAN is still selected and LuCI offers **Retry Disable**, use it to finish the reload.
+If a different WAN is now selected, fwlive refuses to reuse the interrupted stop while the original backup is in place.
+Check the current zone and any pending edits in **Network → Firewall**.
+Once you confirm that the V2 backup belongs to the original zone, move it to a safe location for manual recovery.
+If filter logging is on for the new WAN, request **Disable logging** again.
+
+Do not edit the native worker's temporary record at `/var/run/fwlive/wan-log-reload-intent`.
+Even a formatting change can prevent verification.
+If someone has already edited the record and verification keeps failing, check the saved firewall settings and pending changes before a planned reboot.
+On a standard OpenWrt installation, a reboot clears the temporary record.
+Check the current WAN's logging settings again afterwards. Keep the original backup.
+
 Older versions used `/etc/fwlive/wan-log-baseline` for a single `log` value.
 After a downgrade, the older package ignores the `-v2` file. You can use that file for manual recovery or with a later version.
 If you disable logging or remove the package, fwlive keeps the older file for manual recovery.

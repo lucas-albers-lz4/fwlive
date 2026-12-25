@@ -108,7 +108,6 @@ def run(root, tree, *args, request=b"{}"):
         ("/usr/bin", "/tools"),
         ("/bin/sh", "/bin/sh"),
         ("/lib", "/lib"),
-        (LIB, LIB),
         (UCODE, "/usr/bin/ucode"),
         (UCI, "/usr/bin/uci"),
         (root / "usr/libexec", "/usr/libexec"),
@@ -120,6 +119,9 @@ def run(root, tree, *args, request=b"{}"):
         cmd.extend(["--ro-bind", "/lib64", "/lib64"])
     for folder in ("etc", "tmp", "var"):
         cmd.extend(["--bind", tree / folder, "/" + folder])
+    # The host job builds under /tmp. Mount its compiled library path last
+    # so the fixture's private /tmp does not hide libucode or its modules.
+    cmd.extend(["--ro-bind", LIB, LIB])
     cmd.extend(["/usr/bin/ucode", "-S", APP + "fwlive.uc", *args])
     proc = subprocess.run(cmd, input=request, capture_output=True, timeout=20)
     launches = [line for line in trace.read_text().splitlines() if line.endswith("= 0")]
@@ -146,9 +148,11 @@ def growth_while_waiting(root, scratch):
                 while not (tree / "var/run/fwlive/wan-writer").exists():
                     assert time.monotonic() < deadline and not future.done(), (action, mask)
                     time.sleep(0.005)
-                # A comment disappears during normalization, so an output-only
-                # check would allow this input even on the write path.
-                cfg.write_bytes(raw + b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                # Path validation can still be running before the lock attempt.
+                # Append so it never sees a transient empty file. Normalization
+                # drops the comment, so an output-only check would miss it.
+                with cfg.open("ab") as config:
+                    config.write(b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
                 assert cfg.stat().st_size == limit + 1
                 before = snapshot(tree)
                 fcntl.flock(stream, fcntl.LOCK_UN)
@@ -219,9 +223,10 @@ def projected_bytes(tree):
     # Do not let the CLI consult host overrides or pending changes.
     command = [
         "bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
-        "--ro-bind", "/lib", "/lib", "--ro-bind", LIB, LIB,
+        "--ro-bind", "/lib", "/lib",
         "--ro-bind", UCI, "/bin/uci", "--ro-bind", tree / "etc", "/etc",
         "--tmpfs", "/tmp", "--dir", "/tmp/.uci", "--dir", "/var/run/uci",
+        "--ro-bind", LIB, LIB,
     ]
     if Path("/lib64").exists():
         command.extend(["--ro-bind", "/lib64", "/lib64"])
@@ -399,6 +404,308 @@ def size_notice(root, scratch):
     subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
 
 
+def dispatcher_replies(root, scratch):
+    # Replace only the child. Exercise the actual pipe validator and RPC
+    # mapping, including a missing module before launch and missing output after.
+    copy = shutil.copytree(root, scratch / "reply-root")
+    tree = scratch / "replies"
+    initialize(tree)
+    child = copy / WAN[1:] / "reload-owner.uc"
+    child.unlink()
+    refused = dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable")
+    unknown = dict(ok=False, changed=None, wan_zone=None, error="wan_logging_outcome_unknown")
+    success = dict(ok=True, changed=True, wan_zone="wide")
+    mismatch = dict(ok=False, changed=False, wan_zone="wide", error="baseline_identity_mismatch")
+    result, paths = call(copy, tree, "enable")
+    assert result == refused and paths == [UC]
+    for frame, expected in (
+        ({"kind": "reply", "body": success}, success),
+        ({"kind": "reply", "body": mismatch}, mismatch),
+        ({"kind": "delegate", "reason": "preflight"}, refused),
+        ({"kind": "delegate", "reason": "binding"}, {**refused, "error": "wan_zone_identity_changed"}),
+        ({"kind": "failure", "phase": "request"}, refused),
+        ({"kind": "failure", "phase": "capture"}, refused),
+        ({"kind": "failure", "phase": "transaction", "zone": "wide"}, {**unknown, "wan_zone": "wide"}),
+        ({"kind": "reply", "body": {"ok": True}}, unknown),
+        ({"kind": "other"}, unknown),
+        (None, unknown),
+    ):
+        child.write_text("exit(0);" if frame is None else "printf('%J\\t', " + json.dumps(frame) + ");")
+        for action in ("enable", "disable"):
+            result, paths = call(copy, tree, action)
+            want = unknown if expected == mismatch and action == "disable" else expected
+            assert result == want and paths.count(UC) == 2, (frame, result, paths)
+    print("PASS dispatcher reply mapping and single worker launch")
+
+
+def archived_binding(root, scratch, source, before_publish, before_reload):
+    # A's marker survived an interrupted stop on B. Select C, then archive A.
+    tree = shutil.copytree(source, scratch / "archived")
+    config, marker = tree / BASE, tree / MARKER
+    archive_path = "etc/archived-original"
+    intent_path = "var/run/fwlive/wan-log-reload-intent"
+    archive, intent = tree / archive_path, tree / intent_path
+    generation = tree / "var/run/fwlive/wan-log-generation"
+    saved, pending = marker.read_bytes(), intent.read_bytes()
+    second = FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'")
+    current = second.replace("list network 'wan'", "list network 'wan'\n list network 'wan6'")
+    config.write_text(current)
+
+    def refused(changed=False):
+        before = snapshot(tree)
+        reply, paths = call(root, tree, "disable")
+        assert not reply["ok"] and reply["changed"] is changed, reply
+        assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+
+    refused()
+    marker.rename(archive)
+    assert status(root, tree) == ("wide", True, [])
+    # An index change or an unrelated option does not prove a new binding.
+    for edit in (second.replace("log '7'", "log '9'"),
+                 "config rule\n" + second, second.replace("name 'wan'", "name 'wan'\n option input 'DROP'"),
+                 current.replace("log '7'", "log '6'")):
+        config.write_text(edit)
+        refused()
+    config.write_text(current)
+    for name, changed in (("tmp/.uci/firewall", False), ("var/run/fwlive/wan-writer/firewall", None)):
+        delta = tree / name
+        delta.write_text("firewall.wide.log='6'\n")
+        refused(changed)
+        delta.unlink()
+    start = generation.read_bytes()
+    generation.write_text(f"{int(start) - 1}\n")
+    refused()
+    generation.write_bytes(start)
+    intent.write_bytes(pending.replace(b'"baseline": null', b'"baseline": "6"'))
+    assert json.loads(intent.read_bytes())["baseline"] == "6"
+    refused()
+    # A manually reformatted identity cannot establish a different binding.
+    edited = pending.replace(b'"identity": "{ ', b'"identity": "{  ')
+    old_zone, edited_zone = (json.loads(plan)["identity"] for plan in (pending, edited))
+    assert edited_zone != old_zone and json.loads(edited_zone) == json.loads(old_zone)
+    intent.write_bytes(edited)
+    refused()
+    intent.write_bytes(pending)
+
+    race = shutil.copytree(root, scratch / "archive-race")
+    anchor = "const result = transact(action, capture.expected);"
+    edit = current.replace("name 'wan'", "name 'wan'\n option input 'DROP'")
+    inject = "require('fs').writefile('/etc/config/firewall', " + json.dumps(edit) + ");"
+    replace(race / WAN[1:] / "native-owner.uc", anchor, inject + anchor)
+    before = snapshot(tree)
+    reply, paths = call(race, tree, "disable")
+    assert reply["error"] == "wan_zone_identity_changed" and "/etc/init.d/firewall" not in paths, reply
+    assert snapshot(tree) == {**before, BASE: edit.encode()}
+    config.write_text(current)
+
+    fresh = shutil.copytree(tree, scratch / "archived-success")
+    reply, paths = call(root, fresh, "disable")
+    assert reply == dict(ok=True, changed=True, wan_zone="wide"), reply
+    assert paths.count("/etc/init.d/firewall") == 1 and masks(fresh, BASE) == [6, 4]
+    assert not (fresh / intent_path).exists() and not (fresh / MARKER).exists()
+    assert (fresh / archive_path).read_bytes() == saved
+
+    # Failure compensates only C, and an explicit retry can then stop C.
+    failed = shutil.copytree(tree, scratch / "archived-failure")
+    (failed / "tmp/fail").touch()
+    reply, paths = call(root, failed, "disable")
+    assert reply["error"] == "firewall_reload_failed" and reply["changed"] is False, reply
+    assert paths.count("/etc/init.d/firewall") == 1 and masks(failed, BASE) == [7, 4]
+    (failed / "tmp/fail").unlink()
+    reply, paths = call(root, failed, "disable")
+    assert reply["ok"] and reply["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert masks(failed, BASE) == [6, 4] and (failed / archive_path).read_bytes() == saved
+    assert not (failed / intent_path).exists() and not (failed / MARKER).exists()
+
+    # A fresh stop publishes over B atomically, even after a generation gap.
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        reply, paths = call(before_publish, tree, "disable")
+        assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == pending
+        assert config.read_text() == current and archive.read_bytes() == saved
+    config.write_text(current.replace("log '7'", "log '6'"))
+    refused()
+    config.write_text(current)
+    reply, paths = call(before_reload, tree, "disable")
+    assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+    assert masks(tree, BASE) == [6, 4] and status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    # C's stop now owns the intent. Even without a V2 file, an interrupted
+    # reload-only retry must leave Retry Disable visible for this exact WAN.
+    third = intent.read_bytes()
+    assert third != pending and json.loads(third)["baseline"] is None
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        reply, paths = call(before_publish, tree, "disable")
+        assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == third
+        before = snapshot(tree)
+        actual = status(root, tree)
+        assert actual == ("wide", False, ["wan_disable_unconfirmed"]), actual
+        assert snapshot(tree) == before
+    legacy = tree / "etc/fwlive/wan-log-baseline"
+    legacy.write_text("2\n")
+    assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+    legacy.unlink()
+    saved_generation = generation.read_bytes()
+    generation.write_text(f"{json.loads(third)['generation'] - 1}\n")
+    assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+    generation.write_bytes(saved_generation)
+    assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    reply, paths = call(root, tree, "disable")
+    assert reply == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert not intent.exists() and not marker.exists() and archive.read_bytes() == saved
+    print("PASS fresh Disable on a new WAN after archiving, interruption and rollback")
+
+
+def changed_binding(root, scratch):
+    # Use the real writer to create the original V2 marker. A replacement
+    # starts with a different mask so copying the saved value is observable.
+    for label, old, new in (
+        ("network", "list network 'lan'", ""),
+        ("device", "option name 'wan'", "option name 'wan'\n option device 'eth9'"),
+        ("name", "option name 'wan'", "option name 'uplink'"),
+        ("section", "config zone 'wide'", "config zone 'uplink'"),
+        ("unrelated", "option name 'lan'", "option name 'guest'"),
+        ("other-field", "option name 'wan'", "option name 'wan'\n option input 'DROP'"),
+    ):
+        tree = scratch / f"binding-{label}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config, marker = tree / BASE, tree / MARKER
+        original, saved = config.read_bytes(), marker.read_bytes()
+        assert original.count(old.encode()) == 1
+        config.write_text(FIREWALL.replace(old, new).replace("log '2'", "log '7'"))
+        zone = "uplink" if label == "section" else "wide"
+        assert status(root, tree) == (zone, True, [])
+        result, paths = call(root, tree, "disable")
+        assert result == dict(ok=True, changed=True, wan_zone=zone), (label, result)
+        assert paths.count("/etc/init.d/firewall") == 1 and masks(tree, BASE) == [6, 4]
+        assert status(root, tree) == (zone, False, [])
+        if label in ("unrelated", "other-field"):
+            assert not marker.exists()
+            continue
+        assert marker.read_bytes() == saved
+        before = snapshot(tree)
+        result, paths = call(root, tree, "enable")
+        assert result == dict(ok=False, changed=False, wan_zone=zone, error="baseline_identity_mismatch"), result
+        assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+        # Only the original binding may retire the marker.
+        config.write_bytes(original)
+        assert call(root, tree, "disable")[0]["changed"] and not marker.exists()
+        assert masks(tree, BASE) == [2, 4]
+    print("PASS changed WAN binding, explicit stop, Enable refusal and matching cleanup")
+
+    tree = scratch / "retained-retry"
+    initialize(tree)
+    assert call(root, tree, "enable")[0]["changed"]
+    config, marker = tree / BASE, tree / MARKER
+    saved = marker.read_bytes()
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    result, paths = call(root, tree, "enable")
+    assert result == dict(ok=True, changed=False, wan_zone="wide"), result
+    assert "/etc/init.d/firewall" not in paths and marker.read_bytes() == saved
+    fail = tree / "tmp/fail"
+    fail.touch()
+    result, paths = call(root, tree, "disable")
+    assert result["error"] == "firewall_reload_failed" and result["changed"] is False, result
+    assert masks(tree, BASE) == [7, 4] and marker.read_bytes() == saved
+    fail.unlink()
+    # An already-on Enable must not advance past the compensated Disable's
+    # pending reload. The next explicit Disable still needs to match it.
+    before = snapshot(tree)
+    result, paths = call(root, tree, "enable")
+    assert result == dict(ok=False, changed=False, wan_zone="wide", error="rollback_tracking_failed"), result
+    assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    result, paths = call(root, tree, "disable")
+    assert result["changed"] and paths.count("/etc/init.d/firewall") == 1
+    assert masks(tree, BASE) == [6, 4] and marker.read_bytes() == saved
+    print("PASS changed WAN binding rollback and explicit retry")
+
+    # Stop after UCI commit and before reload. A retry for another binding
+    # must leave the old intent alone. Only a matching retry may reload it.
+    interrupted = shutil.copytree(root, scratch / "retained-interrupted")
+    anchor = "const succeeded = reload() === true;"
+    replace(interrupted / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    result, paths = call(interrupted, tree, "disable")
+    assert result["changed"] is None and "/etc/init.d/firewall" not in paths
+    assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    # Kill two explicit retries after generation advances but before the new
+    # intent is published. The old intent still describes an unconfirmed stop.
+    retry = shutil.copytree(root, scratch / "retained-retry-interrupted")
+    anchor = "saveReloadIntent(state, plan);"
+    replace(retry / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    archived_binding(root, scratch, tree, retry, interrupted)
+    intent = tree / "var/run/fwlive/wan-log-reload-intent"
+    generation = tree / "var/run/fwlive/wan-log-generation"
+    pending = intent.read_bytes()
+    for _ in range(2):
+        start = int(generation.read_bytes())
+        result, paths = call(retry, tree, "disable")
+        assert result["changed"] is None and "/etc/init.d/firewall" not in paths, result
+        assert int(generation.read_bytes()) == start + 1 and intent.read_bytes() == pending
+        before = snapshot(tree)
+        assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+        assert snapshot(tree) == before and marker.read_bytes() == saved
+    # Even a delta that looks like the old write is no longer owned.
+    staging = tree / "var/run/fwlive/wan-writer/firewall"
+    staging.write_text("firewall.wide.log='6'\n")
+    before = snapshot(tree)
+    result, paths = call(root, tree, "disable")
+    assert not result["ok"] and "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    staging.unlink()
+    previous = config.read_text()
+    for edit in (previous.replace("name 'wan'", "name 'other'"), previous.replace("log '6'", "log '2'")):
+        assert edit != previous
+        config.write_text(edit)
+        before = snapshot(tree)
+        assert "wan_disable_unconfirmed" not in status(root, tree)[2]
+        result, paths = call(root, tree, "disable")
+        assert not result["ok"] and "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+        config.write_text(previous)
+    result, paths = call(root, tree, "disable")
+    assert result == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert not intent.exists() and config.read_text() == previous
+    assert marker.read_bytes() == saved and status(root, tree) == ("wide", False, [])
+
+    # Replace the marker with identical bytes between capture and the lock.
+    race = shutil.copytree(root, scratch / "retained-race")
+    anchor = "const result = transact(action, capture.expected);"
+    edit = """const fs = require('fs'), path = '/etc/fwlive/wan-log-baseline-v2';
+		fs.writefile(path + '.new', fs.readfile(path));
+		fs.rename(path + '.new', path);"""
+    replace(race / WAN[1:] / "native-owner.uc", anchor, edit + anchor)
+    config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    before = snapshot(tree)
+    result, paths = call(race, tree, "disable")
+    assert result["error"] == "rollback_tracking_failed" and result["changed"] is False, result
+    assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    print("PASS interrupted stop, changed selection and replacement marker")
+
+    for label in ("malformed", "unreadable", "ambiguous", "staged"):
+        tree = scratch / f"binding-{label}"
+        initialize(tree)
+        assert call(root, tree, "enable")[0]["changed"]
+        config, marker = tree / BASE, tree / MARKER
+        config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '3'"))
+        if label == "malformed":
+            marker.write_bytes(marker.read_bytes()[:-2] + b"bad\n")
+        elif label == "unreadable":
+            marker.chmod(0o644)
+        elif label == "ambiguous":
+            config.write_text(config.read_text().replace("name 'lan'", "name 'wan'"))
+        else:
+            (tree / "tmp/.uci/firewall").write_text("firewall.local.log='6'\n")
+        for action in ("enable", "disable"):
+            before = snapshot(tree)
+            result, paths = call(root, tree, action)
+            assert not result["ok"] and result["changed"] is False, (label, result)
+            assert result["error"] != "baseline_identity_mismatch"
+            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+    print("PASS malformed or inaccessible marker, ambiguous WAN and pending edits")
+
+
 def recovery_trial(scratch, exported):
     pair = scratch / "owner"
     # Fault injection is confined to temporary copies.
@@ -421,6 +728,8 @@ def recovery_trial(scratch, exported):
     discovery_tree = scratch / "discovery"
     initialize(discovery_tree)
     discovery(root, discovery_tree)
+    dispatcher_replies(root, scratch)
+    changed_binding(root, scratch)
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"
     subprocess.run(
