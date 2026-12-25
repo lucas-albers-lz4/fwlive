@@ -115,9 +115,17 @@ reinstall could skip the app while selecting a different runtime.
 Never use a same-version reinstall to migrate. Use a higher app revision
 and inspect the complete simulated transaction first.
 
-For the isolated test only, copy the export and set PKG_RELEASE to 2
-in the copied app Makefile. Leave the source at revision 1. Use the
-25.12.5 SDK for each architecture. Verify that both SDK builds
+To repeat the historical upgrade test, start from a clean checkout of
+[2e07adf](https://github.com/lucas-albers-lz4/fwlive/commit/2e07adf2714ba336770c54941040bc0a09fe786a).
+Run the export and the guest harness from that checkout. The fixture
+expects the signed public `0.1.69-r1` app and a local `0.1.69-r2` candidate.
+Changing only the release number on a later version produces a different
+package.
+
+For the isolated test only, copy the native export and set `PKG_RELEASE`
+to `2` in the copied app Makefile. Verify that `PKG_VERSION` is `0.1.69`.
+Leave the source at revision 1. Use the 25.12.5 SDK for each architecture.
+Verify that both SDK builds
 produce identical noarch app APKs. Create a signed lab
 index with the single noarch app and both architecture-specific libraries.
 Keep the public feed and its verification key separate.
