@@ -204,6 +204,9 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 					if (action === 'enable') {
 						if (!(decimal(current.raw) & 1))
 							return { error: retained.old ? 'legacy_baseline_present' : 'baseline_identity_mismatch' };
+						// A compensated Disable still needs its generation for an explicit retry.
+						if (readReloadIntent(state))
+							return { error: 'rollback_tracking_failed' };
 						bumpGeneration(state);
 						return { changed: false };
 					}

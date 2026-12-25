@@ -482,12 +482,21 @@ def changed_binding(root, scratch):
     config, marker = tree / BASE, tree / MARKER
     saved = marker.read_bytes()
     config.write_text(FIREWALL.replace("list network 'lan'", "").replace("log '2'", "log '7'"))
+    result, paths = call(root, tree, "enable")
+    assert result == dict(ok=True, changed=False, wan_zone="wide"), result
+    assert "/etc/init.d/firewall" not in paths and marker.read_bytes() == saved
     fail = tree / "tmp/fail"
     fail.touch()
     result, paths = call(root, tree, "disable")
     assert result["error"] == "firewall_reload_failed" and result["changed"] is False, result
     assert masks(tree, BASE) == [7, 4] and marker.read_bytes() == saved
     fail.unlink()
+    # An already-on Enable must not advance past the compensated Disable's
+    # pending reload. The next explicit Disable still needs to match it.
+    before = snapshot(tree)
+    result, paths = call(root, tree, "enable")
+    assert result == dict(ok=False, changed=False, wan_zone="wide", error="rollback_tracking_failed"), result
+    assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
     result, paths = call(root, tree, "disable")
     assert result["changed"] and paths.count("/etc/init.d/firewall") == 1
     assert masks(tree, BASE) == [6, 4] and marker.read_bytes() == saved

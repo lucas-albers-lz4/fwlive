@@ -1595,6 +1595,12 @@ should carry a note saying what would raise it.
 
 ### 2026-12-25 — Native WAN binding changes
 
+- `host` — After a replacement WAN's failed Disable restores the on-mask,
+  an intervening Enable leaves the pending reload and generation intact.
+  The integration test checks the full state snapshot and verifies that
+  an explicit Disable can still clear the filter bit with one reload.
+  The view keeps a read-only refresh when the worker returns unavailable
+  status and preserves Retry Disable for a known unconfirmed reload.
 - `host` — The local export integration fixture checks that a changed
   network, device, name or section keeps the V2 marker. Explicit Disable
   clears only the selected WAN's filter bit. A mutating Enable reports
