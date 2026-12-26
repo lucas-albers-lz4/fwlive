@@ -9,17 +9,35 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 APP = PurePosixPath("openwrt-feed/luci-app-fwlive")
 RUNTIME = PurePosixPath("openwrt-feed/fwlive-poll-runtime/files")
+C1 = PurePosixPath("experiments/ucode-rpcd/c1")
 LIBEXEC = PurePosixPath("usr/libexec")
+POLL = LIBEXEC / "fwlive-poll"
+WAN = LIBEXEC / "fwlive-wan-native"
+PRIVATE = LIBEXEC / "fwlive-poll-runtime"
 APP_ROOT = ((APP / "root", PurePosixPath(".")),)
 LEGACY = ((APP / "legacy", LIBEXEC),)
 CELLS = {
     "23.05": APP_ROOT + LEGACY,
     "24.10": APP_ROOT + LEGACY,
     "25.12-app": APP_ROOT + (
-        (APP / "current/wan", LIBEXEC / "fwlive-wan-native"),
-        (APP / "current", LIBEXEC / "fwlive-poll"),
+        (APP / "current/wan", WAN),
+        (APP / "current", POLL),
     ),
-    "25.12-runtime": ((RUNTIME, LIBEXEC / "fwlive-poll-runtime"),),
+    "25.12-runtime": ((RUNTIME, PRIVATE),),
+    # The local LuCI pair has its own dispatcher and WAN owner. Select
+    # shared files explicitly so a feed module cannot mask an omitted owner.
+    "native-app": (
+        (PurePosixPath("native/luci-app-fwlive/root"), PurePosixPath(".")),
+        (APP / "root" / LIBEXEC / "fwlive-logging-status.uc", LIBEXEC / "fwlive-logging-status.uc"),
+        (APP / "current/poll-window.uc", POLL / "poll-window.uc"),
+        *((APP / "current/wan" / name, WAN / name) for name in (
+            "direct.uc", "installed-map.uc", "lifecycle.uc", "lock.uc", "state.uc",
+        )),
+        (C1 / "entry.uc", POLL / "fwlive.uc"),
+        (C1 / "admission.uc", POLL / "admission.uc"),
+        (C1 / "policy.uc", POLL / "policy.uc"),
+    ),
+    "native-runtime": ((RUNTIME, PRIVATE), (C1 / "hot.uc", PRIVATE / "hot.uc")),
 }
 
 
@@ -30,6 +48,7 @@ def git(*args):
 def expected_modules(cell):
     expected = {}
     prefixes = CELLS[cell]
+    required = {source for source, _ in prefixes if source.suffix == ".uc"}
     tree = git("ls-tree", "-rz", "HEAD", "--", *(str(source) for source, _ in prefixes))
     for row in tree.split(b"\0")[:-1]:
         fields, pathname = row.split(b"\t", 1)
@@ -46,8 +65,16 @@ def expected_modules(cell):
         if path in expected:
             raise ValueError(f"Duplicate source projection at {path}")
         expected[path] = git("cat-file", "blob", blob)
+        required.discard(source)
+    if required:
+        raise ValueError(f"Missing {cell} sources: {sorted(required)}")
     if not expected:
         raise ValueError(f"No committed ucode files for {cell}")
+    if cell == "native-runtime":
+        # Only the generated banner changes when the generator stays behind.
+        spec = PRIVATE / "classify-spec.uc"
+        license_line, _, body = expected[spec].split(b"\n", 2)
+        expected[spec] = license_line + b"\n// Generated classifier snapshot.\n" + body
     return expected
 
 

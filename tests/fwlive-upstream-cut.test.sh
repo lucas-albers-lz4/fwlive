@@ -1012,9 +1012,11 @@ harness="$CUT_WORK/logd-harness"
 mkdir -p "$harness/openwrt-feed" "$harness/tests/fixtures"
 ln -s "$app" "$harness/$PKG"
 cp -r "$ROOT/tests/lib" "$ROOT/tests/fwlive-view-clear-entries.test.js" \
+	"$ROOT/tests/fwlive-view-logging-toggle.test.js" \
 	"$ROOT/tests/fwlive-rpcd-security.test.js" "$harness/tests/"
 cp "$ROOT/tests/fixtures/logread-mixed.json" "$harness/tests/fixtures/"
 node "$harness/tests/fwlive-view-clear-entries.test.js" --logd-cut
+node "$harness/tests/fwlive-view-logging-toggle.test.js"
 # The shell-specific harness must run against the app-only export.
 rm "$harness/$PKG"
 ln -s "$LOCALE_OUT" "$harness/$PKG"
@@ -1075,6 +1077,28 @@ check: check-conflict compile
 	$$(call Package/$(1)/install,$$(DESTDIR))
 endef
 MAKE
+# Ask the preprocessor for the effective definitions of each output from
+# the real package recipes. A working binary alone doesn't pin its limits.
+check_runtime_defines() {
+	local package=$1 variant=$2 companion=$3 out="$CUT_WORK/$2-defines"
+	mkdir "$out"
+	make -s -C "$package" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
+		TARGET_CC='cc -E -dM' PKG_BUILD_DIR="$out" compile
+	grep -Fxq "#define COMPANION \"/usr/libexec/fwlive-poll/$companion\"" "$out/guard" \
+		|| die "$variant guard companion changed"
+	check_reader_defines "$out/reader-rules" rules.uc 5000 65536
+	check_reader_defines "$out/reader-resolve" resolve-peer 3000 16384
+}
+check_reader_defines() {
+	local reader=$1 peer=$2 deadline=$3 bytes=$4
+	grep -Fxq "#define PEER_PATH \"/usr/libexec/fwlive-poll-runtime/$peer\"" "$reader" \
+		|| die "$reader must run $peer"
+	grep -Fxq "#define DEADLINE_MS $deadline" "$reader" || die "$reader deadline must be $deadline ms"
+	grep -Fxq "#define MAX_BYTES $bytes" "$reader" || die "$reader limit must be $bytes bytes"
+}
+check_runtime_defines "$lib" native fwlive.uc
+check_runtime_defines "$ROOT/$runtime" feed fwlive.sh
+ok "native and feed guard companions, reader peers, deadlines and byte limits"
 make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" CONFIG_USE_APK= check-conflict
 make -s -C "$lib" TOPDIR="$CUT_WORK" INCLUDE_DIR="$CUT_WORK" \
 	CONFIG_USE_APK=y expected_extra='!fwlive-poll-runtime (>=0)' \
@@ -1192,8 +1216,14 @@ git -C "$LOCALE_REPO" restore -- "$dispatcher"
 diff -r "$owner_pair" "$CUT_WORK/alias"
 owner_app="$owner_pair/applications/luci-app-fwlive"
 owner_exec="$owner_app/root/usr/libexec"
+# The view and installed library exercised above must also be the ones
+# selected by the default owner export.
+diff -r "$app/htdocs" "$owner_app/htdocs"
+diff -r "$lib" "$owner_pair/libs/luci-lib-fwlive"
 cp "$native/luci.mk" "$owner_pair/"
 make -s -C "$owner_app" TOPDIR="$CUT_WORK" VERSION_NUMBER=SNAPSHOT PKG_BUILD_DIR="$owner_app"
+python3 -B "$ROOT/tests/fwlive-ucode-payload.test.py" native-app "$owner_app/root"
+python3 -B "$ROOT/tests/fwlive-ucode-payload.test.py" native-runtime "$CUT_WORK/installed"
 while IFS= read -r -d '' path; do
 	cmp "$path" "$owner_exec/${path#"$ROOT/$owner_src/"}"
 done < <(find "$ROOT/$owner_src" -type f -print0)
