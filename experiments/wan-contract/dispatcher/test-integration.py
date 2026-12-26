@@ -201,11 +201,18 @@ def masks(tree, path):
     return [int(x) for x in re.findall(r"option\s+log\s+'(\d+)'", (tree / path).read_text())]
 
 
-def status(root, tree):
+def read_status(root, tree):
     proc, _ = run(root, tree, "call", "logging_status")
     assert proc.returncode == 0 and not proc.stderr
-    reply = json.loads(proc.stdout)
+    return json.loads(proc.stdout)
+
+
+def status_fields(reply):
     return reply["wan_zone"], reply["wan_log"], reply["blockers"]
+
+
+def status(root, tree):
+    return status_fields(read_status(root, tree))
 
 
 def padded(tree, size, count=0, enabled=False):
@@ -353,12 +360,16 @@ def compensation_growth(root, scratch):
         print("PASS compensation with unrelated growth", 2 * LIMIT + over)
 
 
-def size_notice(root, scratch):
-    view = scratch / "size-view"
+def run_view_test(root, scratch, name, data):
+    view = scratch / Path(name).stem
     shutil.copytree(root.parent / "htdocs", view / "openwrt-feed/luci-app-fwlive/htdocs")
     shutil.copytree(HERE.parents[2] / "tests/lib", view / "tests/lib")
-    script = view / "tests/test-size-notice.js"
+    script = view / "tests" / name
     shutil.copyfile(HERE / script.name, script)
+    subprocess.run(["node", script], input=json.dumps(data), text=True, check=True)
+
+
+def size_notice(root, scratch):
     limit = LIMIT
     delta = "firewall.local.log='6'\n"
     cases = []
@@ -401,7 +412,7 @@ def size_notice(root, scratch):
         pending_cases(root, scratch / f"stop-{rollback}", cases, rollback)
     growth_while_waiting(root, scratch)
     compensation_growth(root, scratch)
-    subprocess.run(["node", script], input=json.dumps(cases), text=True, check=True)
+    run_view_test(root, scratch, "test-size-notice.js", cases)
 
 
 def dispatcher_replies(root, scratch):
@@ -527,9 +538,16 @@ def archived_binding(root, scratch, source, before_publish, before_reload):
     config.write_text(current.replace("log '7'", "log '6'"))
     refused()
     config.write_text(current)
+    trace = {"enabled": read_status(root, tree)}
+    assert status_fields(trace["enabled"]) == ("wide", True, [])
     reply, paths = call(before_reload, tree, "disable")
+    trace["interrupted"] = reply
+    assert reply["error"] == "wan_logging_outcome_unknown", reply
     assert reply["changed"] is None and "/etc/init.d/firewall" not in paths, reply
-    assert masks(tree, BASE) == [6, 4] and status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
+    assert masks(tree, BASE) == [6, 4]
+    stopped = config.read_bytes()
+    trace["pending"] = read_status(root, tree)
+    assert status_fields(trace["pending"]) == ("wide", False, ["wan_disable_unconfirmed"])
     # C's stop now owns the intent. Even without a V2 file, an interrupted
     # reload-only retry must leave Retry Disable visible for this exact WAN.
     third = intent.read_bytes()
@@ -554,7 +572,11 @@ def archived_binding(root, scratch, source, before_publish, before_reload):
     assert status(root, tree) == ("wide", False, ["wan_disable_unconfirmed"])
     reply, paths = call(root, tree, "disable")
     assert reply == dict(ok=True, changed=False, wan_zone="wide") and paths.count("/etc/init.d/firewall") == 1
+    assert config.read_bytes() == stopped
     assert not intent.exists() and not marker.exists() and archive.read_bytes() == saved
+    trace.update(retry=reply, confirmed=read_status(root, tree))
+    assert status_fields(trace["confirmed"]) == ("wide", False, [])
+    run_view_test(root, scratch, "test-disable-recovery.js", trace)
     print("PASS fresh Disable on a new WAN after archiving, interruption and rollback")
 
 

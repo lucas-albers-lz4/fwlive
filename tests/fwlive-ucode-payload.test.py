@@ -73,7 +73,9 @@ def expected_modules(cell):
     if cell == "native-runtime":
         # Only the generated banner changes when the generator stays behind.
         spec = PRIVATE / "classify-spec.uc"
-        license_line, _, body = expected[spec].split(b"\n", 2)
+        license_line, banner, body = expected[spec].split(b"\n", 2)
+        if not banner.startswith(b"// Generated from CLASSIFY_SPEC "):
+            raise ValueError(f"Unexpected source banner at {spec}")
         expected[spec] = license_line + b"\n// Generated classifier snapshot.\n" + body
     return expected
 

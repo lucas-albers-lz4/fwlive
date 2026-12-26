@@ -148,7 +148,16 @@ The dedicated job also runs the [dispatcher integration test](../../experiments/
 on a fresh `--local-native` export of the checked-out commit. Keep the
 package and export inputs clean. The test uses Bubblewrap namespaces
 and strace to check the RPC replies, WAN masks, saved markers and reload
-calls in disposable copies of the exported package.
+calls in disposable copies of the exported package. It also replays the
+dispatcher replies from an interrupted Disable in the exported LuCI view.
+The Node harness simulates a failed status read and a delayed reply, then
+checks that Refresh only reads and Retry Disable sends one explicit write.
+
+The [export test](../../tests/fwlive-upstream-cut.test.sh) checks the native
+app's prepared root and the library's host install against the ucode sources
+in Git. It also preprocesses both packages' C recipes to check companion
+paths, reader peers, byte limits and deadlines. These are host checks.
+The SDK package tests cover the built public feed.
 
 | General runner input | Contracts |
 | --- | --- |

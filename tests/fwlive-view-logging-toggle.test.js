@@ -568,26 +568,39 @@ async function testDisableNoChangeClearsLastKnownNotice() {
 	console.log('fwlive-view logging: disable no-change clears last-known notice OK');
 }
 
-async function testStatusReadOrder() {
-	let release;
+async function testStatusReadOrder(duringWrite) {
+	let release, finishWrite;
 	let reads = 0;
 	const h = loadFwliveView({ rpcMocks: {
 		'fwlive.logging_status': () => {
 			if (++reads === 1) return new Promise(resolve => { release = resolve; });
 			return { ...WAN_STATUS, wan_log: true };
 		},
-		'fwlive.enable_wan_logging': () => ({ ok: true, changed: true })
+		'fwlive.enable_wan_logging': () => new Promise(resolve => { finishWrite = resolve; })
 	} });
 	const stale = h.view.loadLoggingStatus();
 	await waitFor(() => !!release);
-	await h.view.handleEnableLogging();
-	const confirmed = h.view.loggingNotice;
+	const toggle = h.view.handleEnableLogging();
+	await waitFor(() => !!finishWrite);
+	if (!duringWrite) {
+		finishWrite({ ok: true, changed: true });
+		await toggle;
+	}
+	// A write invalidates older reads immediately, even before the
+	// confirmation read starts and advances the generation again.
+	const current = h.view.loggingStatus;
+	const notice = h.view.loggingNotice;
 	release({ wan_log: false, weak_device: true });
 	await stale;
-	assert.equal(h.view.loggingStatus.wan_log, true);
+	assert.equal(h.view.loggingStatus, current);
 	assert.equal(h.view.weakDevice, false);
-	assert.equal(h.view.loggingNotice, confirmed);
+	assert.equal(h.view.loggingNotice, notice);
 	assert.equal(h.view.loggingStatusStale, false);
+	if (duringWrite) {
+		finishWrite({ ok: true, changed: true });
+		await toggle;
+	}
+	assert.equal(h.view.loggingStatus.wan_log, true);
 }
 
 async function testUnavailableToggleStatus() {
@@ -906,7 +919,8 @@ async function testConsentEnableMovesFocusToToolbar() {
 		await testDisableNoChangeClearsLastKnownNotice();
 		await testToggleSuccessNoticeSurvivesRefresh();
 		await testUnavailableToggleStatus();
-		await testStatusReadOrder();
+		await testStatusReadOrder(true);
+		await testStatusReadOrder(false);
 		await testInitialLoggingStatusRejectIsUnknown();
 		await testLoggingStatusDefaultReply();
 		testMktempFailedBackendLabel();
