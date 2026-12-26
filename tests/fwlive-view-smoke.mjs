@@ -2270,25 +2270,31 @@ async function testReadOnlyLogging(browser) {
 		await page.addInitScript(() => { window.L = { hasViewPermission: () => false }; });
 		await waitForHarness(page);
 		const controls = page.locator('[data-fwlive-logging-action="enable"], [data-fwlive-logging-action="disable"], #fwlive-consent');
+		const cases = [
+			[false, [], /WAN logging is set to off/],
+			[true, [], /WAN logging on/],
+			[false, ['wan_disable_unconfirmed'], /reload is unconfirmed/],
+			[true, ['wan_legacy_recovery'], /legacy WAN backup/],
+			[false, ['wan_backup_review'], /WAN backup no longer matches/]
+		];
 		for (const permission of [false, null, 'missing']) {
-			for (const status of ['off', 'on', 'retry']) {
-				await page.evaluate(async ({ permission, status }) => {
+			for (const [wanLog, blockers, expected] of cases) {
+				await page.evaluate(async ({ permission, wanLog, blockers }) => {
 					window.L = permission === 'missing' ? {} : { hasViewPermission: () => permission };
 					const view = window.fwliveView;
 					view.entries = [];
 					view.loggingStatus = {
-						...view.loggingStatus, wan_log: status === 'on',
-						blockers: status === 'retry' ? ['wan_disable_unconfirmed'] : []
+						...view.loggingStatus, wan_log: wanLog, blockers
 					};
 					view.updateLoggingToolbarUi();
 					view.renderRows(true);
 					await view.handleEnableLogging();
 					await view.handleDisableLogging();
-				}, { permission, status });
+				}, { permission, wanLog, blockers });
 				assert.equal(await controls.count(), 0);
 				assert.equal(await page.evaluate(() => window.fwliveWriteCalls), 0);
 				const text = await page.locator('#fwlive-logging-bar').innerText();
-				assert.match(text, status === 'retry' ? /reload is unconfirmed/ : new RegExp('WAN logging ' + status));
+				assert.match(text, expected);
 			}
 		}
 	} finally {
