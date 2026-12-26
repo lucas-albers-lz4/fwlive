@@ -10,7 +10,7 @@ To change WAN logging, you must have write access to Firewall Live View.
 
 ## First visit
 
-### 1. Logging is off
+### 1. WAN logging is set to off
 
 ![Empty state — logging off](assets/fwlive-empty-logging-off.png)
 

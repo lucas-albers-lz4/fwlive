@@ -37,7 +37,9 @@ export function pendingStop(section, enabled) {
 		}
 		if (legacy)
 			notice = 'wan_legacy_recovery';
-		else if (enabled)
+		// An enabled WAN can start a fresh stop after generation advances.
+		// A current plan still needs its original backup even before commit.
+		else if (enabled && (generation > plan.generation || plan.baseline === null))
 			return null;
 		else if (plan.baseline === null) {
 			// A markerless stop may retain a different WAN's V2 backup.
@@ -54,7 +56,7 @@ export function pendingStop(section, enabled) {
 			notice = 'wan_backup_review';
 			try {
 				if (readBaseline(state, binding) === plan.baseline)
-					notice = 'wan_disable_unconfirmed';
+					notice = enabled ? null : 'wan_disable_unconfirmed';
 			} catch (e) {
 				// An unreadable or differently bound backup cannot confirm a retry.
 			}

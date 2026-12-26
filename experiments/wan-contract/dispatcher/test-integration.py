@@ -279,6 +279,25 @@ def before_disable_commit(root, scratch, cases):
     assert status["wan_log"] is True and status["blockers"] == []
     assert before == snapshot(tree)
     cases.append(("before-disable-commit", status, "disable"))
+    # A current stop needs its original V2 even while the saved mask is on.
+    # After generation advances, a fresh Disable can proceed without it.
+    missing = shutil.copytree(tree, scratch / "on-mask-missing-backup")
+    (missing / MARKER).unlink()
+    before = snapshot(missing)
+    blocked = read_status(root, missing)
+    assert snapshot(missing) == before
+    reply, paths = call(root, missing, "disable")
+    assert reply["error"] == "wan_zone_identity_changed", reply
+    assert "/etc/init.d/firewall" not in paths and snapshot(missing) == before
+    assert blocked["wan_log"] is True and blocked["blockers"] == ["wan_backup_review"], blocked
+    generation = missing / "var/run/fwlive/wan-log-generation"
+    generation.write_text(f"{plan['generation'] + 1}\n")
+    before = snapshot(missing)
+    assert status_fields(read_status(root, missing)) == ("wide", True, [])
+    assert snapshot(missing) == before
+    reply, paths = call(root, missing, "disable")
+    assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1, reply
+
     assert call(root, tree, "disable")[0]["changed"]
 
 
