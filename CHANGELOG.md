@@ -9,16 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.73] — 2026-12-26
+
 ### Fixed
 
 - Filter links keep their text color when tapped or hovered on a tinted row.
-  A solid underline marks hover and keyboard focus (#1728).
+  A solid underline marks hover and keyboard focus (#1728, #1739).
 - Live View offers a status refresh if it cannot confirm a WAN logging
   change. A later status takes precedence over an earlier success notice
-  (#1720).
+  (#1720, #1739).
 - After a WAN binding change, the native package can disable filter logging
   on the verified current WAN. It preserves the old backup and explains
-  why that backup prevents enabling logging on the replacement zone (#1716).
+  why that backup prevents enabling logging on the replacement zone (#1716, #1739).
 
 ## [v0.1.72] — 2026-12-22
 
@@ -1254,6 +1256,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.73]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.72...v0.1.73
 [v0.1.72]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.71...v0.1.72
 [v0.1.71]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.70...v0.1.71
 [v0.1.70]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.69...v0.1.70
