@@ -2875,6 +2875,10 @@ return view.extend({
 
 			if (epoch !== this.currentPollEpoch()) return;
 
+			/* A poll can share a queued hostname paint, then a tab change
+			 * can invalidate the frame. Leave the update pending until a
+			 * visible render so the next poll retries even if rows match.
+			 */
 			/* Pause freezes row rendering but polling remains active for health and
 			 * cadence state; summary mode can therefore appear while rows are paused
 			 * and stays behind the explicit Show rows control. */
