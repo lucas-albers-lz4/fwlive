@@ -13,6 +13,7 @@ async function scenario(mode) {
 	let pending, timer, writes = 0, reads = 0;
 	const view = vm.runInNewContext('(function(){' + source + '\n})()', {
 		constants: {},
+		L: { hasViewPermission: () => mode !== 'read-only' },
 		view: { extend: obj => obj },
 		rpc: { declare: () => () => {} },
 		_: text => text,
@@ -38,6 +39,7 @@ async function scenario(mode) {
 		initialUi() {},
 		call() {
 			writes++;
+			if (mode === 'read-only') return Promise.resolve({ ok: true });
 			return new Promise((resolve, reject) => { pending = { resolve, reject }; });
 		},
 		successNotice: () => 'done',
@@ -45,6 +47,15 @@ async function scenario(mode) {
 		catchNotice: () => 'unknown'
 	};
 	const result = view.runLoggingToggle(opts);
+	if (mode === 'read-only') {
+		assert.equal(timer, undefined);
+		assert.equal(writes, 0);
+		await result;
+		assert.equal(reads, 0);
+		assert.equal(writes, 0);
+		console.log('PASS waiting notice', mode);
+		return;
+	}
 	assert.equal(typeof timer, 'function');
 	if (mode !== 'fast') {
 		view.viewDisposed = mode === 'disposed';
@@ -68,5 +79,5 @@ async function scenario(mode) {
 }
 
 (async () => {
-	for (const mode of ['fast', 'slow', 'lost', 'refused', 'disposed']) await scenario(mode);
+	for (const mode of ['read-only', 'fast', 'slow', 'lost', 'refused', 'disposed']) await scenario(mode);
 })().catch(err => { console.error(err); process.exitCode = 1; });

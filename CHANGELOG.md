@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Read-only accounts can see WAN logging status without controls for changing it. The installation guide explains which LuCI grants prevent a false session expiry and which grant permits live polling (#209).
+
 ## [v0.1.73] — 2026-12-26
 
 ### Fixed

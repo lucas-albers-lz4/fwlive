@@ -346,7 +346,7 @@ function createFwliveView(options, deferRender) {
 	const fn = new Function(
 		'view', 'poll', 'rpc', 'log', 'constants', 'css', 'tint', 'chips', 'logging',
 		'table', 'links', 'buffer', 'hostname', 'proto', 'pollCoordinator', 'renderPolicy', 'renderScheduler', 'E', '_', 'document', 'window', 'localStorage',
-		'performance', 'requestAnimationFrame', 'location', 'history',
+		'performance', 'requestAnimationFrame', 'location', 'history', 'L',
 		body
 	);
 
@@ -355,7 +355,7 @@ function createFwliveView(options, deferRender) {
 		pollCoordinator, renderPolicy, renderScheduler,
 		luciE.E, fakeGettext, document, win, localStorage,
 		{ now: function() { return Date.now(); } },
-		requestAnimationFrame, location, history
+		requestAnimationFrame, location, history, { hasViewPermission: () => true }
 	);
 
 	let renderedRoot = null;

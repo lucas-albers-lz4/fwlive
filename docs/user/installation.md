@@ -3,6 +3,18 @@
 Use the **[binary feed](#1-binary-feed-recommended)** for automatic downloads and signature checks.
 For a manual installation or a build from source, see **Other installation methods** below.
 
+## Limited LuCI accounts
+
+If you use `luci-app-acl`, open **System → ACL Settings**. Keep the two basic LuCI read groups, `unauthenticated` and `luci-base`. If you configure an account in `/etc/config/rpcd` by hand, include both groups in its read list. LuCI uses them to load the page and check the session. Missing grants can cause a **Session expired** dialog immediately after login.
+
+| What the account needs | Additional grant |
+| --- | --- |
+| Open Firewall Live View and see WAN logging status | Read `luci-app-fwlive` |
+| See live firewall events | Also read `luci-mod-status-logs` (System Log) |
+| Enable or disable WAN logging | Write `luci-app-fwlive` in addition to app read access |
+
+System Log grants access to the full system log. Give it only to users who may read that log. The app does not grant it automatically. Sign out and back in after changing permissions. Without System Log, the page explains why live polling is unavailable. Without app write access, the WAN logging status remains visible and the controls for changing it are hidden.
+
 ## 1. Binary feed (recommended)
 
 The package manager installs the app from the signed feed on GitHub Pages.

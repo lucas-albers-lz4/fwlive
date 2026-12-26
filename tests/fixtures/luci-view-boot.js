@@ -102,10 +102,12 @@
 			};
 		},
 		'fwlive.enable_wan_logging': function() {
+			window.fwliveWriteCalls++;
 			window.fwliveMockWanLog = true;
 			return { ok: true, changed: true, wan_zone: 'wan', wan_zone_candidates: ['wan'] };
 		},
 		'fwlive.disable_wan_logging': function() {
+			window.fwliveWriteCalls++;
 			window.fwliveMockWanLog = false;
 			return { ok: true, changed: true, wan_zone: 'wan', wan_zone_candidates: ['wan'] };
 		}
@@ -159,6 +161,8 @@
 			}
 		}
 	};
+	if (!('L' in window)) window.L = { hasViewPermission: () => true };
+	window.fwliveWriteCalls = 0;
 	const view = { extend: function(desc) { return desc; } };
 	/* Match rpc.declare's named wire parameters before invoking service mocks. */
 	function rpcWireArguments(cfg, args) {
