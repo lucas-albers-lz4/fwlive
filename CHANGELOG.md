@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.74] — 2026-12-26
+
 ### Fixed
 
-- Read-only accounts can see WAN logging status without controls for changing it. The installation guide explains which LuCI grants prevent a false session expiry and which grant permits live polling (#209).
+- Read-only accounts can see WAN logging status without controls for changing it. The installation guide explains which LuCI grants prevent a false session expiry and which grant permits live polling (#209, #1744).
 
 ## [v0.1.73] — 2026-12-26
 
@@ -1260,6 +1262,7 @@ Manual install: [installation.md](docs/user/installation.md)
 [v0.1.65]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.64...v0.1.65
 [v0.1.66]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.65...v0.1.66
 [v0.1.67]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.66...v0.1.67
+[v0.1.74]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.73...v0.1.74
 [v0.1.73]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.72...v0.1.73
 [v0.1.72]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.71...v0.1.72
 [v0.1.71]: https://github.com/lucas-albers-lz4/fwlive/compare/v0.1.70...v0.1.71
