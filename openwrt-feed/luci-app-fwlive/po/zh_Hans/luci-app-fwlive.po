@@ -1087,7 +1087,7 @@ msgstr "WAN 日志记录设置可能已更改。请先检查当前日志记录�
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430
 msgid "WAN logging off"
-msgstr ""
+msgstr "WAN 日志：关"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:365
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430
