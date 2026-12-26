@@ -2883,16 +2883,12 @@ return view.extend({
 				this.renderSummary();
 				this.updateStatus();
 				if (this.summaryRowsShown) {
-					const forceHostnamePaint = this.resolvePaintPending;
-					this.resolvePaintPending = false;
-					this.scheduleRenderRows(forceHostnamePaint);
+					this.scheduleRenderRows(this.resolvePaintPending);
 				}
 			} else {
 				/* Stale resume skips renderRows(true); catch-up polls must still
 				 * flush coalesced hostname paints. */
-				const forceHostnamePaint = this.resolvePaintPending;
-				this.resolvePaintPending = false;
-				this.scheduleRenderRows(forceHostnamePaint);
+				this.scheduleRenderRows(this.resolvePaintPending);
 			}
 
 			try {
