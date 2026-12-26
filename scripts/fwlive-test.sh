@@ -144,7 +144,7 @@ if command -v busybox >/dev/null 2>&1; then
 		if [[ -n "${UCODE_BIN:-}" ]]; then
 			native_poll
 		else
-			echo "SKIP: native poll and reverse DNS contracts (set UCODE_BIN)" >&2
+			echo "SKIP: native poll, rules and reverse DNS contracts (set UCODE_BIN)" >&2
 		fi
 	else
 		lane_status=$?

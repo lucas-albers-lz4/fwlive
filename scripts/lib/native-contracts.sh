@@ -3,7 +3,7 @@
 # Test bodies shared by the optional local runner and strict native host job.
 
 native_poll() {
-	echo "== fwlive native poll and reverse DNS contracts ==" >&2
+	echo "== fwlive native poll, rules and reverse DNS contracts ==" >&2
 	PATH="${FWLIVE_BUSYBOX_AWK_BIN}:${PATH}" bash experiments/ucode-rpcd-poll/test-contract.sh
 	bash experiments/ucode-rpcd-poll/test-policy.sh
 	echo "== C1 policy and dispatcher contracts ==" >&2
@@ -14,6 +14,8 @@ native_poll() {
 		ucode_args+=(-L "$UCODE_MODULE_DIR")
 	fi
 	"$NODE" tests/fwlive-ucode-resolve.test.js "${ucode_args[@]}"
+	"$NODE" tests/fwlive-rpc-contract.test.js --rules-worker "${ucode_args[@]}" \
+		-S openwrt-feed/fwlive-poll-runtime/files/rules.uc
 }
 
 native_rules() {

@@ -1,5 +1,12 @@
 # Security review state
 
+**2026-12-25 Rules worker host coverage.** The native host runner now
+exercises the shipped Rules worker with fixture UCI and nft commands.
+The shared RPC tests check the 128 KiB line limit, 4 MiB input limit and
+handling of partial results. The shell run retains method discovery and
+package grant checks. This test change leaves the installed commands,
+ACLs and package contents unchanged.
+
 **2026-12-21 opt-in WAN transaction owner (#1716).** The
 [private package checks](../../native/README.md) cover a local export
 only. The cut takes an explicit list of complete files from the same
