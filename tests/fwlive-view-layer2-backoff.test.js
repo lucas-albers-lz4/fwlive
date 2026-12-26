@@ -1909,6 +1909,10 @@ async function testHiddenTabKeepsPendingResolvePaint() {
 	v.scheduleResolvePaint();
 	assert.strictEqual(v.resolvePaintPending, true, 'pending must survive the scheduled frame');
 	assert.ok(frames.length >= 1, 'resolve paint must queue a frame');
+	v.fetchEntries = async function () {};
+	v.resolveHostnamesForEntries = async function () {};
+	await v.runPollRequest(v.currentPollEpoch());
+	assert.strictEqual(v.resolvePaintPending, true, 'coalescing a poll must not consume the queued paint');
 	v.ensurePollCoordinator().startPolling();
 	h.setHidden(true);
 	while (frames.length) frames.shift()();
@@ -1925,7 +1929,7 @@ async function testHiddenTabKeepsPendingResolvePaint() {
 	v.resolveHostnamesForEntries = async function () {};
 	await v.runPollRequest(v.currentPollEpoch());
 	assert.deepStrictEqual(scheduled, [true], 'return poll must force the kept hostname paint');
-	assert.strictEqual(v.resolvePaintPending, false, 'return poll must consume the pending flag');
+	assert.strictEqual(v.resolvePaintPending, true, 'scheduling alone must not consume the pending flag');
 	console.log('fwlive-view layer2: hidden-tab resolve paint pending survives epoch bump OK');
 }
 
