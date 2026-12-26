@@ -152,7 +152,7 @@ calls in disposable copies of the exported package.
 
 | General runner input | Contracts |
 | --- | --- |
-| `UCODE_BIN` | Poll and adaptive policy, reverse DNS including resolv, request authorization budget |
+| `UCODE_BIN` | Poll and adaptive policy, reverse DNS including resolv, shipped Rules worker RPC replies and input limits, request authorization budget |
 | `FWLIVE_TEST_UCI_NATIVE` | WAN transactions, lock races, UCI call budgets, identity and restore under dash and BusyBox sh |
 | Both above on Linux | Rules comparison using real UCI output |
 | `FWLIVE_NATIVE_UCI` | Logging status and WAN direct, preflight and lifecycle fixtures under both shells |

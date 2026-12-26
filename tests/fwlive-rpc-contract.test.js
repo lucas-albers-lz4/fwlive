@@ -66,7 +66,9 @@ function expectedRules(labels = {}, targets = {}, targetFolds = {}, extra = {}) 
 	return { backend: 'nft', rules: labels, targets, target_folds: targetFolds, truncated: false, ...extra };
 }
 
-test('fwlive method signatures and package grants', { skip: rulesWorker }, () => {
+// Register only the contracts this entry point owns. The shell exposes
+// method discovery, while the standalone worker reads bounded nft input.
+if (!rulesWorker) test('fwlive method signatures and package grants', () => {
 	assert.deepEqual(invoke(process.env, 'list').body, {
 		rules: {},
 		poll: { addresses: [] },
@@ -202,7 +204,7 @@ test('targets consume remaining bytes without setting label truncation', t => {
 	}
 });
 
-test('worker rejects an oversized nft line and keeps other sources', { skip: !rulesWorker }, t => {
+if (rulesWorker) test('worker rejects an oversized nft line and keeps other sources', t => {
 	const uci = "firewall.@rule[0].name='allowed'\nfirewall.@rule[0].target='ACCEPT'\n";
 	const nft = nftTable('log prefix "partial-dump"', 'a'.repeat(128 * 1024 + 1));
 	assert.deepEqual(rules(t, { uci, nft }).body, expectedRules(
@@ -296,7 +298,7 @@ test('UCI line and total input limits discard only UCI, with truncation', t => {
 			{ backend: 'unknown', error: 'no_backend' }));
 });
 
-test('worker bounds total nft input as well as individual lines', { skip: !rulesWorker }, t => {
+if (rulesWorker) test('worker bounds total nft input as well as individual lines', t => {
 	const nft = nftTable('log prefix "partial-dump"', ('a'.repeat(1023) + '\n').repeat(4096));
 	assert.deepEqual(rules(t, { nft }).body, expectedRules(
 		{}, {}, {}, { backend: 'unknown', error: 'ruleset_too_large' }
