@@ -914,21 +914,27 @@ function testUnpinnedLowerOffsetRefreshesLru() {
 	assert.equal(v.fileOffsetHighWater.has('8:1:2:0'), false, 'least recently observed unpinned identity is evicted');
 }
 
-async function main() {
-	if (process.argv[2] === '--logd-cut') {
-		testClearDropsRowsAndKeepsSeenHidden();
-		testClearWhilePausedDoesNotResume();
-		testWiderLogdWindowKeepsPostClearArrivals();
-		testReusedIdsStayDistinctAcrossPausedBatches();
-		testRepeatedPollsKeepPausedRowsAtCapacity();
-		await testClearDuringInflightPoll();
-		return;
-	}
-	testSourceScopedClearAndReplayRetention();
-	testClearIncludesFrozenAndPaintedRows();
+// The native export strips configured-file polling and its per-source history.
+function testFileAndMixedSources() {
 	testUnpinnedLowerOffsetRefreshesLru();
+	testSourceScopedClearAndReplayRetention();
 	testFrozenFileMetadataSurvivesChurn();
 	testIndependentSourceHistoryBounds();
+	testFileOffsetsSurvivePauseResumeAndClear();
+	testObservedFileShrinkStartsNewIncarnation();
+	testClearedFileIdentitySurvivesSnapshotChurn();
+	testFileOffsetRecencyPreservesHighWater();
+	testPinnedFileHighWaterSurvivesStaleReturn();
+	testFileOffsetsOrderWiderLookbackAndCap();
+	testFileOrderingBeyondSafeIntegersAndMixedSources();
+	testSameSecondGroupOrderSurvivesEviction();
+	testSameSecondFileGroupsStayOrderedOnRepeatPoll();
+	testMixedFileGenerationsStayBounded();
+}
+
+async function main() {
+	if (process.argv[2] !== '--logd-cut') testFileAndMixedSources();
+	testClearIncludesFrozenAndPaintedRows();
 	testClearButtonSitsBesidePause();
 	testClearDropsRowsAndKeepsSeenHidden();
 	testClearLeavesSummaryMode();
@@ -939,25 +945,15 @@ async function main() {
 	testClearSurvivesWiderLookbacksAndRepeatedClear();
 	testClearAdmitsReusedIdsAndTimePrecision();
 	testReusedIdsStayDistinctAcrossPausedBatches();
-	testFileOffsetsSurvivePauseResumeAndClear();
-	testObservedFileShrinkStartsNewIncarnation();
-	testClearedFileIdentitySurvivesSnapshotChurn();
-	testFileOffsetRecencyPreservesHighWater();
-	testPinnedFileHighWaterSurvivesStaleReturn();
-	testFileOffsetsOrderWiderLookbackAndCap();
-	testFileOrderingBeyondSafeIntegersAndMixedSources();
 	testClearIdentityStaysOutOfQuickSearch();
 	testOrdinaryPaintRefreshesReusedIds();
 	testEarlierArrivalsAfterClearAtCapacity();
 	testWiderLogdWindowKeepsPostClearArrivals();
 	testLimitShrinkKeepsNewestIngestedRows();
-	testSameSecondGroupOrderSurvivesEviction();
-	testSameSecondFileGroupsStayOrderedOnRepeatPoll();
 	testOverlappingWindowAfterSeenRollover();
 	testClearRestoresHistoryWhenCapacityGrows();
 	testRepeatedPollsKeepPausedRowsAtCapacity();
 	testOrdinaryLiveNormalizationSkipsHistoryMarker();
-	testMixedFileGenerationsStayBounded();
 	testClearDoesNotRepublishServerSummary();
 	await testClearDuringInflightPoll();
 	console.log('fwlive-view clear-entries tests passed');
