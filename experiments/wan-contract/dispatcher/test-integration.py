@@ -307,7 +307,22 @@ def pending_cases(root, scratch, cases, rollback):
     generation = tree / "var/run/fwlive/wan-log-generation"
     plan = json.loads(intent.read_bytes())
     assert (plan["previous"], plan["target"]) == (("2", "3") if rollback else ("3", "2"))
-    for path, edit in ((generation, b"1234\n"), (intent, b"bad\n"),
+    marker = tree / MARKER
+    original = marker.read_bytes()
+    marker.unlink()
+    assert status(root, tree)[2][0] == "wan_backup_review"
+    marker.write_bytes(original)
+    retry = shutil.copytree(root, scratch / "interrupted-retry")
+    anchor = "saveReloadIntent(state, plan);"
+    replace(retry / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    pending = intent.read_bytes()
+    reply, paths = call(retry, tree, "disable")
+    assert reply["changed"] is None and "/etc/init.d/firewall" not in paths
+    assert int(generation.read_bytes()) == plan["generation"] + 1 and intent.read_bytes() == pending
+    before = snapshot(tree)
+    assert status(root, tree)[2][0] == "wan_disable_unconfirmed"
+    assert before == snapshot(tree)
+    for path, edit in ((generation, b"0\n"), (intent, b"bad\n"),
                        (config, config.read_bytes().replace(b"option name 'wan'", b"option name 'wan2'"))):
         saved = path.read_bytes()
         assert edit != saved
@@ -752,6 +767,20 @@ def recovery_trial(scratch, exported):
     discovery(root, discovery_tree)
     dispatcher_replies(root, scratch)
     changed_binding(root, scratch)
+    tree = scratch / "legacy-stop"
+    initialize(tree)
+    (tree / BASE).write_text(FIREWALL.replace("log '2'", "log '3'"))
+    legacy = tree / "etc/fwlive/wan-log-baseline"
+    legacy.parent.mkdir()
+    legacy.write_text("002\n")
+    (tree / "tmp/fail").touch()
+    assert call(root, tree, "disable")[0]["error"] == "firewall_reload_failed"
+    (tree / "tmp/fail").unlink()
+    before = snapshot(tree)
+    assert status(root, tree) == ("wide", True, ["wan_legacy_recovery"])
+    reply, paths = call(root, tree, "disable")
+    assert not reply["ok"] and "/etc/init.d/firewall" not in paths
+    assert snapshot(tree) == before and legacy.read_text() == "002\n"
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"
     subprocess.run(

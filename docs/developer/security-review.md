@@ -1,5 +1,14 @@
 # Security review state
 
+**2026-12-26 Native Disable recovery status (#1747–1749).** Isolated host
+tests check that reading status leaves saved state unchanged. A matching
+backup permits a retry notice across a generation gap. A missing required
+backup or legacy rollback produces a review notice. LuCI tests check the
+fixed text and absence of toggle controls. No state file contents are
+returned to LuCI. The writer still checks ownership under lock. This change
+adds no ACL grants or recovery writes. Live router behavior and the applied
+state after a later failed Enable (#1750) remain unverified.
+
 **2026-12-25 Rules worker host coverage.** The native host runner now
 exercises the shipped Rules worker with fixture UCI and nft commands.
 The shared RPC tests check the 128 KiB line limit, 4 MiB input limit and

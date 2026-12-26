@@ -642,6 +642,17 @@ async function testUnavailableToggleStatus() {
 		assert.equal(writes, 1);
 		assert.equal(v.loggingStatusStale, false);
 		assert.equal(v.loggingStatus.wan_log, enabled);
+		for (const [code, message] of [
+			['wan_legacy_recovery', /legacy WAN backup/],
+			['wan_backup_review', /backup no longer matches/]
+		]) {
+			status = { ...WAN_STATUS, wan_log: enabled, blockers: [code] };
+			await v.loadLoggingStatus();
+			assert.match(collectText(bar), message);
+			assert.deepEqual(findButtons(bar), []);
+			assert.equal(v.shouldShowLoggingConsent(), false);
+			assert.equal(writes, 1);
+		}
 		if (!enabled) {
 			status = { ...WAN_STATUS, blockers: ['wan_disable_unconfirmed'] };
 			await v.handleDisableLogging();

@@ -3,9 +3,10 @@
 
 // Status must never create the lock or directories. A matching plan is
 // evidence of an unconfirmed reload, never permission to perform one.
-import { hasBaseline, readGeneration, readReloadIntent } from './state.uc';
+import { hasBaseline, legacyMarkers, readBaseline, readGeneration, readReloadIntent } from './state.uc';
+import { legacyValue } from '../fwlive-logging-status.uc';
 
-export function pendingStop(section) {
+export function pendingStop(section, enabled) {
 	const state = {
 		uid: 0,
 		baseline: '/etc/fwlive/wan-log-baseline-v2',
@@ -16,25 +17,44 @@ export function pendingStop(section) {
 	try {
 		const generation = readGeneration(state);
 		const plan = readReloadIntent(state);
-		// A rollback plan reverses the two masks before it writes.
-		// The off mask can be on either side of the recorded transition.
-		const mask = section.log ?? '';
-		if (plan?.action !== 'disable' ||
-		    (mask !== plan.target && mask !== plan.previous))
-			return false;
-		// A reload-only retry can exit between bumping the generation
-		// and publishing its intent. The original V2 may now be archived.
-		if (generation !== plan.generation) {
-			if (generation < plan.generation || plan.baseline !== null)
-				return false;
-			// Check for legacy or unreadable state. Either a retained V2
-			// or verified absence is compatible with a markerless plan.
-			hasBaseline(state);
-		}
+		if (plan?.action !== 'disable' || generation < plan.generation)
+			return null;
 		const identity = { ...section };
 		delete identity.log;
-		return plan.identity === sprintf('%J', identity) && readGeneration(state) === generation;
+		const mask = section.log ?? '';
+		if (plan.identity !== sprintf('%J', identity) ||
+		    (mask !== plan.target && mask !== plan.previous))
+			return null;
+
+		// A stored plan cannot establish ownership of a legacy backup.
+		// This also applies after compensation has turned logging back on.
+		let notice;
+		if (legacyMarkers(state))
+			notice = 'wan_legacy_recovery';
+		else if (enabled)
+			return null;
+		else if (plan.baseline === null) {
+			// A markerless stop may retain a different WAN's V2 backup.
+			hasBaseline(state);
+			notice = 'wan_disable_unconfirmed';
+		} else {
+			// A retry can advance generation before publishing its plan.
+			// Only offer another retry if the original backup still matches.
+			const binding = {
+				name: section.name ?? section['.name'],
+				network: legacyValue(section.network), device: legacyValue(section.device),
+				section: section['.anonymous'] ? '-' : section['.name']
+			};
+			notice = 'wan_backup_review';
+			try {
+				if (readBaseline(state, binding) === plan.baseline)
+					notice = 'wan_disable_unconfirmed';
+			} catch (e) {
+				// An unreadable or differently bound backup cannot confirm a retry.
+			}
+		}
+		return readGeneration(state) === generation ? notice : null;
 	} catch (e) {
-		return false;
+		return null;
 	}
 };
