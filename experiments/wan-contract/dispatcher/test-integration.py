@@ -781,6 +781,10 @@ def recovery_trial(scratch, exported):
     reply, paths = call(root, tree, "disable")
     assert not reply["ok"] and "/etc/init.d/firewall" not in paths
     assert snapshot(tree) == before and legacy.read_text() == "002\n"
+    legacy.write_text("bad\n")
+    before = snapshot(tree)
+    assert status(root, tree) == ("wide", True, ["wan_backup_review"])
+    assert snapshot(tree) == before
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"
     subprocess.run(

@@ -28,8 +28,14 @@ export function pendingStop(section, enabled) {
 
 		// A stored plan cannot establish ownership of a legacy backup.
 		// This also applies after compensation has turned logging back on.
-		let notice;
-		if (legacyMarkers(state))
+		let notice, legacy;
+		try {
+			legacy = legacyMarkers(state);
+		} catch (e) {
+			// An invalid legacy marker also prevents the writer from proceeding.
+			return readGeneration(state) === generation ? 'wan_backup_review' : null;
+		}
+		if (legacy)
 			notice = 'wan_legacy_recovery';
 		else if (enabled)
 			return null;
