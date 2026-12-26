@@ -2264,6 +2264,38 @@ async function testRulesTruncatedDegraded(page) {
 	}
 }
 
+async function testReadOnlyLogging(browser) {
+	const page = await browser.newPage();
+	try {
+		await page.addInitScript(() => { window.L = { hasViewPermission: () => false }; });
+		await waitForHarness(page);
+		const controls = page.locator('[data-fwlive-logging-action="enable"], [data-fwlive-logging-action="disable"], #fwlive-consent');
+		for (const permission of [false, null, 'missing']) {
+			for (const status of ['off', 'on', 'retry']) {
+				await page.evaluate(async ({ permission, status }) => {
+					window.L = permission === 'missing' ? {} : { hasViewPermission: () => permission };
+					const view = window.fwliveView;
+					view.entries = [];
+					view.loggingStatus = {
+						...view.loggingStatus, wan_log: status === 'on',
+						blockers: status === 'retry' ? ['wan_disable_unconfirmed'] : []
+					};
+					view.updateLoggingToolbarUi();
+					view.renderRows(true);
+					await view.handleEnableLogging();
+					await view.handleDisableLogging();
+				}, { permission, status });
+				assert.equal(await controls.count(), 0);
+				assert.equal(await page.evaluate(() => window.fwliveWriteCalls), 0);
+				const text = await page.locator('#fwlive-logging-bar').innerText();
+				assert.match(text, status === 'retry' ? /reload is unconfirmed/ : new RegExp('WAN logging ' + status));
+			}
+		}
+	} finally {
+		await page.close();
+	}
+}
+
 async function testConsentEnableMovesFocus(browser) {
 	const page = await browser.newPage();
 	const pageErrors = [];
@@ -2390,6 +2422,7 @@ async function runSmoke(browser) {
 
 	try {
 		await waitForHarness(page);
+		await testReadOnlyLogging(browser);
 		await testConsentEnableMovesFocus(browser);
 		await testLoggingRefresh(browser);
 		await testProtocolContrast(browser);

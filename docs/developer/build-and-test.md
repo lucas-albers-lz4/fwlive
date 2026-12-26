@@ -651,3 +651,9 @@ Use Java 21 or later. The script validates the checksums of the pinned
 tools. To keep the evidence, set `FWLIVE_INDUCTION_DIAGNOSTICS_DIR`.
 The `formal-tlc` job runs induction separately from finite TLC and
 concrete replay. Refer to the [contract and limitations](../../formal/wan-log-lock/README-wan-log-lock.md#inductive-rollback-safety-1322).
+
+## Limited-account browser checks
+
+Use a disposable English-language OpenWrt guest with LuCI on a loopback port, a WAN zone with logging off and no logging blockers. Follow [the account setup](../user/installation.md#limited-luci-accounts). Create three test accounts with the basic LuCI read groups and app read access. Leave the first account there (`app`), add System Log read access for the second (`reader`), and add both System Log read and app write for the third (`writer`).
+
+In the guest, seed an event with `logger -t fw4 'DROP IN=wan OUT= SRC=192.0.2.10 DST=198.51.100.10 PROTO=TCP SPT=12345 DPT=443 LEN=52'`. On the host set `FWLIVE_URL` to the forwarded URL (for example `http://127.0.0.1:8080`). Set `FWLIVE_TEST_USER` and `FWLIVE_TEST_PASSWORD` for each disposable login and run `node tests/fwlive-limited-account.mjs app`, replacing `app` with the corresponding role. Repeat with the feed and upstream packages. The test inspects the controls without changing the firewall.
