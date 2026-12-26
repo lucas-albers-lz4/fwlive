@@ -39,6 +39,7 @@ async function scenario(mode) {
 		initialUi() {},
 		call() {
 			writes++;
+			if (mode === 'read-only') return Promise.resolve({ ok: true });
 			return new Promise((resolve, reject) => { pending = { resolve, reject }; });
 		},
 		successNotice: () => 'done',
@@ -47,10 +48,12 @@ async function scenario(mode) {
 	};
 	const result = view.runLoggingToggle(opts);
 	if (mode === 'read-only') {
-		await result;
 		assert.equal(timer, undefined);
 		assert.equal(writes, 0);
+		await result;
 		assert.equal(reads, 0);
+		assert.equal(writes, 0);
+		console.log('PASS waiting notice', mode);
 		return;
 	}
 	assert.equal(typeof timer, 'function');
