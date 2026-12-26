@@ -437,7 +437,7 @@ function renderToolbar(host, state, callbacks) {
 	if (blocker) appendBlockerStatus(host, live, blocker, st);
 	if (state.readOnly) {
 		if (!blocker) {
-			const label = st.wan_log ? _('WAN logging on') : _('WAN logging off');
+			const label = st.wan_log ? _('WAN logging on') : _('WAN logging is set to off');
 			placeToolbarNode(host, live, E('span', { 'class': 'fwlive-logging-status' }, [label]));
 		}
 		return;
@@ -640,11 +640,11 @@ function buildEmptyStateNodes(state, callbacks) {
 		return nodes;
 	}
 
-	nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [_('Logging is off on this router')]));
+	nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [_('WAN logging is set to off')]));
 	nodes.push(
 		E('p', {}, [
 			_(
-				'OpenWrt does not write firewall events to the log until you turn logging on. Live View only shows what the firewall already logs — it does not add allow/deny rules.'
+				'This is the saved WAN setting. If the firewall did not reload, it may still be logging dropped or rejected packets.'
 			)
 		])
 	);
