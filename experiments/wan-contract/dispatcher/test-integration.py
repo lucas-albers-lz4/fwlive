@@ -142,6 +142,11 @@ def growth_while_waiting(root, scratch):
             lock.parent.mkdir()
             with ThreadPoolExecutor(max_workers=1) as pool, lock.open("w") as stream:
                 fcntl.flock(stream, fcntl.LOCK_EX)
+                # Snapshot before the worker can create its temporary lock probe.
+                # The only expected file change is the append performed below.
+                expected = snapshot(tree)
+                extra = b"#" + b"x" * (limit - len(raw) - 1) + b"\n"
+                expected[BASE] = raw + extra
                 future = pool.submit(call, root, tree, action)
                 # The private writer directory is created only after capture.
                 deadline = time.monotonic() + 5
@@ -152,13 +157,16 @@ def growth_while_waiting(root, scratch):
                 # Append so it never sees a transient empty file. Normalization
                 # drops the comment, so an output-only check would miss it.
                 with cfg.open("ab") as config:
-                    config.write(b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                    config.write(extra)
                 assert cfg.stat().st_size == limit + 1
-                before = snapshot(tree)
                 fcntl.flock(stream, fcntl.LOCK_UN)
                 reply, paths = future.result()
             assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
-            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+            assert "/etc/init.d/firewall" not in paths, paths
+            after = snapshot(tree)
+            assert after == expected, sorted(
+                name for name in after.keys() | expected.keys() if after.get(name) != expected.get(name)
+            )
             print("PASS input growth after capture", action, mask)
 
 
