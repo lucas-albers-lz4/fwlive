@@ -642,6 +642,17 @@ async function testUnavailableToggleStatus() {
 		assert.equal(writes, 1);
 		assert.equal(v.loggingStatusStale, false);
 		assert.equal(v.loggingStatus.wan_log, enabled);
+		for (const [code, message] of [
+			['wan_legacy_recovery', /legacy WAN backup/],
+			['wan_backup_review', /backup no longer matches/]
+		]) {
+			status = { ...WAN_STATUS, wan_log: enabled, blockers: [code] };
+			await v.loadLoggingStatus();
+			assert.match(collectText(bar), message);
+			assert.deepEqual(findButtons(bar), []);
+			assert.equal(v.shouldShowLoggingConsent(), false);
+			assert.equal(writes, 1);
+		}
 		if (!enabled) {
 			status = { ...WAN_STATUS, blockers: ['wan_disable_unconfirmed'] };
 			await v.handleDisableLogging();
@@ -703,6 +714,28 @@ function hasConsent(node) {
 	return false;
 }
 
+async function testSavedOffAfterFailedEnable() {
+	const h = loadFwliveView({
+		rpcMocks: {
+			'fwlive.enable_wan_logging': async () => ({ ok: false, error: 'firewall_reload_failed' }),
+			'fwlive.logging_status': async () => ({ ...WAN_STATUS })
+		}
+	});
+	h.document.querySelector = () => null;
+	h.view.updateBackendUi = function () {};
+	const empty = h.document.getElementById('fwlive-empty');
+	empty.style = { display: 'block' };
+	const bar = h.document.getElementById('fwlive-logging-bar');
+	bar.style = {};
+	await h.view.handleEnableLogging();
+	assert.match(collectText(bar), /saved and live logging may differ/);
+	// A later read clears the transient error but cannot establish live state.
+	await h.view.loadLoggingStatus();
+	assert.match(collectText(empty), /WAN logging is set to off/);
+	assert.match(collectText(empty), /may still be logging/);
+	assert.doesNotMatch(collectText(empty), /Logging is off on this router/);
+}
+
 async function testInitialLoggingStatusRejectIsUnknown() {
 	const h = loadFwliveView({
 		rpcMocks: {
@@ -729,7 +762,7 @@ async function testInitialLoggingStatusRejectIsUnknown() {
 
 	const emptyText = collectText(empty);
 	assert.match(emptyText, /Could not load logging status/);
-	assert.doesNotMatch(emptyText, /Logging is off on this router/);
+	assert.doesNotMatch(emptyText, /WAN logging is set to off/);
 	assert.deepEqual(findButtons(empty), [], 'unknown status must not offer Enable');
 	assert.equal(hasConsent(empty), false, 'unknown status must not render the consent panel');
 
@@ -921,6 +954,7 @@ async function testConsentEnableMovesFocusToToolbar() {
 		await testUnavailableToggleStatus();
 		await testStatusReadOrder(true);
 		await testStatusReadOrder(false);
+		await testSavedOffAfterFailedEnable();
 		await testInitialLoggingStatusRejectIsUnknown();
 		await testLoggingStatusDefaultReply();
 		testMktempFailedBackendLabel();

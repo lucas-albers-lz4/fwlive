@@ -22,7 +22,7 @@ try {
 	await page.locator('[name=luci_password]').fill(FWLIVE_TEST_PASSWORD);
 	await page.locator('button, input[type=submit]').first().click();
 	await page.locator('.fwlive-map').waitFor();
-	await page.locator('#fwlive-logging-bar').getByText(/WAN logging off|Enable logging/).first().waitFor();
+	await page.locator('#fwlive-logging-bar').getByText(/WAN logging is set to off|Enable logging/).first().waitFor();
 	if (role === 'app') {
 		await page.getByText(/Live polling requires permission to read the system log/).first().waitFor();
 		assert.equal(await page.locator('#fwlive-table tbody tr').count(), 0);

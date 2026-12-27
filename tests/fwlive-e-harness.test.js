@@ -454,7 +454,7 @@ function testUnknownStatusEmptyStateSkipsOffCopy() {
 	);
 	const text = collectText({ childNodes: nodes });
 	assert.match(text, /Could not load logging status/);
-	assert.doesNotMatch(text, /Logging is off on this router/);
+	assert.doesNotMatch(text, /WAN logging is set to off/);
 	assert.equal(findButton({ childNodes: nodes }), null, 'unknown status must not render Enable');
 	assert.equal(
 		nodes.some(function (node) {

@@ -10,12 +10,16 @@ To change WAN logging, you must have write access to Firewall Live View.
 
 ## First visit
 
-### 1. Logging is off
+### 1. WAN logging is set to off
 
 ![Empty state — logging off](assets/fwlive-empty-logging-off.png)
 
 The default OpenWrt configuration logs very little traffic.
-If the page shows **Logging is off on this router**, select one of these options.
+**WAN logging is set to off** describes the saved WAN zone setting.
+If a firewall reload failed or was interrupted, the running firewall may still log packets.
+Check the firewall reload result before relying on the saved setting.
+
+To change the setting or leave it as it is, choose one of these options.
 
 - To log packets that the WAN zone drops or rejects, read **Before you enable logging**.
   Then click **Enable logging** in the panel or on the watch strip.

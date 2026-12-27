@@ -142,6 +142,11 @@ def growth_while_waiting(root, scratch):
             lock.parent.mkdir()
             with ThreadPoolExecutor(max_workers=1) as pool, lock.open("w") as stream:
                 fcntl.flock(stream, fcntl.LOCK_EX)
+                # Snapshot before the worker can create its temporary lock probe.
+                # The only expected file change is the append performed below.
+                expected = snapshot(tree)
+                extra = b"#" + b"x" * (limit - len(raw) - 1) + b"\n"
+                expected[BASE] = raw + extra
                 future = pool.submit(call, root, tree, action)
                 # The private writer directory is created only after capture.
                 deadline = time.monotonic() + 5
@@ -152,13 +157,16 @@ def growth_while_waiting(root, scratch):
                 # Append so it never sees a transient empty file. Normalization
                 # drops the comment, so an output-only check would miss it.
                 with cfg.open("ab") as config:
-                    config.write(b"#" + b"x" * (limit - len(raw) - 1) + b"\n")
+                    config.write(extra)
                 assert cfg.stat().st_size == limit + 1
-                before = snapshot(tree)
                 fcntl.flock(stream, fcntl.LOCK_UN)
                 reply, paths = future.result()
             assert reply == dict(ok=False, changed=False, wan_zone=None, error="wan_logging_unavailable"), reply
-            assert "/etc/init.d/firewall" not in paths and snapshot(tree) == before
+            assert "/etc/init.d/firewall" not in paths, paths
+            after = snapshot(tree)
+            assert after == expected, sorted(
+                name for name in after.keys() | expected.keys() if after.get(name) != expected.get(name)
+            )
             print("PASS input growth after capture", action, mask)
 
 
@@ -271,6 +279,25 @@ def before_disable_commit(root, scratch, cases):
     assert status["wan_log"] is True and status["blockers"] == []
     assert before == snapshot(tree)
     cases.append(("before-disable-commit", status, "disable"))
+    # A current stop needs its original V2 even while the saved mask is on.
+    # After generation advances, a fresh Disable can proceed without it.
+    missing = shutil.copytree(tree, scratch / "on-mask-missing-backup")
+    (missing / MARKER).unlink()
+    before = snapshot(missing)
+    blocked = read_status(root, missing)
+    assert snapshot(missing) == before
+    reply, paths = call(root, missing, "disable")
+    assert reply["error"] == "wan_zone_identity_changed", reply
+    assert "/etc/init.d/firewall" not in paths and snapshot(missing) == before
+    assert blocked["wan_log"] is True and blocked["blockers"] == ["wan_backup_review"], blocked
+    generation = missing / "var/run/fwlive/wan-log-generation"
+    generation.write_text(f"{plan['generation'] + 1}\n")
+    before = snapshot(missing)
+    assert status_fields(read_status(root, missing)) == ("wide", True, [])
+    assert snapshot(missing) == before
+    reply, paths = call(root, missing, "disable")
+    assert reply["changed"] and paths.count("/etc/init.d/firewall") == 1, reply
+
     assert call(root, tree, "disable")[0]["changed"]
 
 
@@ -307,7 +334,22 @@ def pending_cases(root, scratch, cases, rollback):
     generation = tree / "var/run/fwlive/wan-log-generation"
     plan = json.loads(intent.read_bytes())
     assert (plan["previous"], plan["target"]) == (("2", "3") if rollback else ("3", "2"))
-    for path, edit in ((generation, b"1234\n"), (intent, b"bad\n"),
+    marker = tree / MARKER
+    original = marker.read_bytes()
+    marker.unlink()
+    assert status(root, tree)[2][0] == "wan_backup_review"
+    marker.write_bytes(original)
+    retry = shutil.copytree(root, scratch / "interrupted-retry")
+    anchor = "saveReloadIntent(state, plan);"
+    replace(retry / WAN[1:] / "lifecycle.uc", anchor, "exit(1); " + anchor)
+    pending = intent.read_bytes()
+    reply, paths = call(retry, tree, "disable")
+    assert reply["changed"] is None and "/etc/init.d/firewall" not in paths
+    assert int(generation.read_bytes()) == plan["generation"] + 1 and intent.read_bytes() == pending
+    before = snapshot(tree)
+    assert status(root, tree)[2][0] == "wan_disable_unconfirmed"
+    assert before == snapshot(tree)
+    for path, edit in ((generation, b"0\n"), (intent, b"bad\n"),
                        (config, config.read_bytes().replace(b"option name 'wan'", b"option name 'wan2'"))):
         saved = path.read_bytes()
         assert edit != saved
@@ -752,6 +794,24 @@ def recovery_trial(scratch, exported):
     discovery(root, discovery_tree)
     dispatcher_replies(root, scratch)
     changed_binding(root, scratch)
+    tree = scratch / "legacy-stop"
+    initialize(tree)
+    (tree / BASE).write_text(FIREWALL.replace("log '2'", "log '3'"))
+    legacy = tree / "etc/fwlive/wan-log-baseline"
+    legacy.parent.mkdir()
+    legacy.write_text("002\n")
+    (tree / "tmp/fail").touch()
+    assert call(root, tree, "disable")[0]["error"] == "firewall_reload_failed"
+    (tree / "tmp/fail").unlink()
+    before = snapshot(tree)
+    assert status(root, tree) == ("wide", True, ["wan_legacy_recovery"])
+    reply, paths = call(root, tree, "disable")
+    assert not reply["ok"] and "/etc/init.d/firewall" not in paths
+    assert snapshot(tree) == before and legacy.read_text() == "002\n"
+    legacy.write_text("bad\n")
+    before = snapshot(tree)
+    assert status(root, tree) == ("wide", True, ["wan_backup_review"])
+    assert snapshot(tree) == before
     print("PASS six methods and error replies")
     module = root / "usr/libexec/fwlive-logging-status.uc"
     subprocess.run(
