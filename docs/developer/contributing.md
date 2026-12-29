@@ -149,6 +149,7 @@ incorrect statement about output encoding in `architecture.md` (#137).
 | [contributing.md](contributing.md) | Contributor procedures, parser synchronization, code generation, packages, versions, indentation and documentation conventions |
 | [build-and-test.md](build-and-test.md) | Commands, what each gate covers, test caveats |
 | [architecture.md](architecture.md) | Module split, data path, design rationale |
+| [maintenance-handoff.md](maintenance-handoff.md) | Backup coverage and the information to pass to the next maintainer |
 | [pr-cycle.md](pr-cycle.md) | Issue triage, independent PR reviews by risk level, action on findings and conditions for merge |
 | [upstream-openwrt.md](upstream-openwrt.md) | Cut into `openwrt/luci`, FormalityCheck, `.pot`/Weblate, dual-track feed |
 | [coderabbit.md](coderabbit.md) | CodeRabbit draft/Ready behavior, rate limits, round completion protocol |

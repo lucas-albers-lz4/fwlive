@@ -3,6 +3,8 @@
 Maintainers publish packages on [GitHub Releases](https://github.com/lucas-albers-lz4/fwlive/releases) and in the [signed binary feed](binary-feed.md) on GitHub Pages.
 For installation on a router or a build with **`src-link`**, see [Installation](user/installation.md).
 
+For backup coverage or a release in progress, see the [maintainer handoff](developer/maintenance-handoff.md).
+
 ## Distribution model
 
 | Path | Audience |
