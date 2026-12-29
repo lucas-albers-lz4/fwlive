@@ -1060,23 +1060,7 @@ release=$(sed -n 's/^PKG_RELEASE:=//p' "$lib/Makefile")
 # This checks the registered package and private paths independently of SDK builds.
 mkdir "$CUT_WORK/build"
 touch "$CUT_WORK/rules.mk"
-cat >"$CUT_WORK/package.mk" <<'MAKE'
-TARGET_CC := cc
-INSTALL_BIN := install -m 0755
-INSTALL_DIR := install -d
-INSTALL_DATA := install -m 0644
-define BuildPackage
-$$(eval $$(Package/$(1)))
-check-conflict:
-	@test '$$(CONFLICTS)' = 'fwlive-poll-runtime'
-	@test '$$(EXTRA_DEPENDS)' = '$$(expected_extra)'
-compile:
-	$$(Build/Compile)
-check: check-conflict compile
-	$$(if $$(filter luci-lib-fwlive,$(1)),,$$(error unexpected package $(1)))
-	$$(call Package/$(1)/install,$$(DESTDIR))
-endef
-MAKE
+cp "$ROOT/tests/fixtures/fwlive-package.mk" "$CUT_WORK/package.mk"
 # Ask the preprocessor for the effective definitions of each output from
 # the real package recipes. A working binary alone doesn't pin its limits.
 check_runtime_defines() {

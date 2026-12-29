@@ -72,5 +72,6 @@ export FWLIVE_TEST_UCI_NATIVE="$prefix/bin/uci" FWLIVE_NATIVE_UCI="$prefix/bin/u
 native_run_required "$work/contracts.log"
 echo "== native dispatcher and WAN transactions in the local package export =="
 ./scripts/upstream-cut.sh --local-native "$work/owner"
+python3 -Bu tests/fwlive-native-pair.test.py "$work/owner"
 python3 -Bu experiments/wan-contract/dispatcher/test-integration.py "$work/owner"
 echo "PASS: native host contracts for $(git rev-parse HEAD)"
