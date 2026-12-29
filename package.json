@@ -6,6 +6,15 @@
     "node": ">=22.9.0"
   },
   "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "test:fast": "npm run test:parser && npm run test:ui-unit",
+    "test:parser": "node --test tests/fwlive-parser-sync.test.js tests/fwlive-parser-filter.test.js tests/fwlive-classify-spec.test.js tests/fwlive-kv-regexp-cache.test.js tests/fwlive-codegen.test.js",
+    "test:ui-unit": "node --test tests/fwlive-theme-css.test.js tests/fwlive-poll-coordinator.test.js tests/fwlive-render-policy.test.js tests/fwlive-render-scheduler.test.js tests/fwlive-pause-resume-buffer.test.js tests/fwlive-table-keyed.test.js",
+    "test:frontend": "npm run lint && npm run test:ui-unit && npm run test:view",
+    "test:backend": "npm run test:rpc-contract",
+    "test:native": "./scripts/test-native-host.sh",
+    "test:upstream": "python3 tests/upstream-check.test.py && FWLIVE_I18N_REQUIRE_SCAN=1 bash tests/fwlive-upstream-cut.test.sh",
+    "test:full": "npm run test:ci && npm run test:upstream && npm run test:native",
     "test": "./scripts/fwlive-test.sh",
     "test:ci": "bash tests/install-host-jshn.test.sh && ./scripts/fwlive-test.sh && npm run test:view",
     "bench:parser": "node tests/fwlive-parser-bench.js",

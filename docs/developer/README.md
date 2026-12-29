@@ -5,6 +5,7 @@ Documentation for **building, testing, and extending** `luci-app-fwlive` and the
 ## Start here
 
 Use the [maintainer guide](../../MAINTAINERS.md) to locate the code for a change.
+For a first change, [select a local check](build-and-test.md#select-a-check).
 See the [maintainability plan](maintainability.md) for the work tracked in #1753.
 
 | Step | Guide |

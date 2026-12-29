@@ -31,7 +31,8 @@ npm run lint:format                # shipped JS tabs (Prettier useTabs)
 ## Change workflow
 
 Use a **Linux x86_64** host for builds and tests. Refer to
-[Environment](environment.md).
+[Environment](environment.md). Start with the [focused local checks](build-and-test.md#focused-local-checks)
+for your component. See the [review procedure](pr-cycle.md) for issue triage and PR review.
 
 1. Edit the applicable files in `core/`, the LuCI package or both.
 2. Run `./scripts/fwlive-test.sh`.

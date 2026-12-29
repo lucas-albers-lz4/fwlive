@@ -8,6 +8,11 @@ Start with the deployment you need to change. The repository supports different 
 | Submitted LuCI app and required library | [Request path](docs/developer/architecture.md#submitted-luci-pair) and [package preparation](docs/developer/upstream-openwrt.md#prep-in-this-repo) |
 | Earlier app-only export and shell control | [Comparison builds](docs/developer/upstream-openwrt.md#private-native-package-experiment). Use these for historical comparisons. |
 
+## Run a local check
+
+Use [frontend setup](docs/developer/build-and-test.md#frontend-setup) for a first browser change.
+Use the [command table](docs/developer/build-and-test.md#select-a-check) for other changes.
+
 ## Find the source
 
 Follow the links to the source directories. Similar filenames occur in several layouts.
