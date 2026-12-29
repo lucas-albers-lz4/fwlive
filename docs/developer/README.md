@@ -14,6 +14,9 @@ Documentation for **building, testing, and extending** `luci-app-fwlive` and the
 
 ## Repository map
 
+Use the [repository inventory](repository-inventory.md) before moving sources, tests or tools.
+It maps experiment consumers and [security evidence](repository-inventory.md#where-to-look-for-decisions).
+
 | Path | Role |
 |------|------|
 | [`openwrt-feed/luci-app-fwlive/`](../../openwrt-feed/luci-app-fwlive/) | Shipped OpenWrt package |
