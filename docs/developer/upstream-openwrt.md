@@ -15,6 +15,50 @@ package directly. The fwlive integration maintainer incorporates accepted
 LuCI changes into the corresponding sources before proposing an update.
 Keep Weblate catalogs in LuCI. The signed feed remains available separately.
 
+### Check for independent LuCI edits
+
+Use a fresh [pair export](#prep-in-this-repo) from the reviewed fwlive commit.
+Choose a local LuCI repository that contains the submitted commit and the revision to compare.
+The [baseline](../../scripts/upstream-baseline.json) records both package trees, the LuCI commit and its fwlive source.
+Before merge, compare with the latest reviewed PR head. After merge, compare with the current LuCI integration branch.
+
+From the fwlive root, set `LUCI` to that repository.
+Set `REV` to the full reviewed LuCI commit ID.
+Use the same `work` directory as the export.
+
+```sh
+python3 scripts/upstream-check.py --luci-tree "$LUCI" --luci-ref "$REV" --pair "$work/pair"
+```
+
+The checker reads committed LuCI files only. Check for working tree edits separately.
+It compares paths, content and executable bits. It never copies files or changes a branch.
+The fixture marker identifies the source. It cannot establish that the export is fresh.
+
+| Exit | Meaning and action |
+| --- | --- |
+| 0 | No unresolved LuCI edits. Review candidate-only changes, including deletions. Identical edits appear as already incorporated. |
+| 1 | Stop. Inspect upstream-only changes and conflicts. Reconcile them in the [source files](../../MAINTAINERS.md#find-the-source). Regenerate and compare again. |
+| 2 | Stop. Check revisions, package tree IDs, fixture structure and local Git objects. |
+
+Keep Weblate catalogs exactly as LuCI has them, including additions and deletions.
+The checker reports these paths separately. Template changes participate in the comparison.
+For generated files, follow the [source procedures](#generated--snapshot-files).
+For overlapping changes, reproduce the accepted edit first. Review subsequent changes separately against that reconciled point.
+The checker cannot decide whether different implementations are equivalent.
+Record the disposition of each conflict before staging any combined change.
+
+After a reviewed submission, verify the actual integrated files before updating the baseline in a separate reviewed change.
+Record the full fwlive source commit and version. Record the full LuCI commit and both tree IDs.
+Use the following commands in their respective repositories.
+
+```sh
+git rev-parse HEAD
+git -C "$LUCI" ls-tree "$REV" applications/luci-app-fwlive libs/luci-lib-fwlive
+```
+
+Reproduce the pair from that source and compare it with the new baseline.
+Expect no candidate-only differences. Run `python3 tests/upstream-check.test.py` for the disposable regression cases.
+
 ### Generated / snapshot files
 
 Use the [classifier procedure](contributing.md#parser-sync--codegen) for
@@ -317,7 +361,7 @@ and removal.
 ## Luci-shaped copy + POT
 
 Prepare a fresh candidate with the [pair command](#prep-in-this-repo).
-Reconcile both packages against the reviewed LuCI revision.
+Run the [independent edit check](#check-for-independent-luci-edits) before applying any changes.
 Apply only reviewed changes in a disposable LuCI worktree.
 Keep the locale directories intact. Exclude the local fixture marker.
 

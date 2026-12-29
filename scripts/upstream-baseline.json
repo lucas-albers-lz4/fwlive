@@ -1,0 +1,9 @@
+{
+  "source_version": "0.1.75",
+  "source_commit": "13c096723868b3f1235f373c345f9c5d73360bb5",
+  "luci_commit": "eb7c4746dc275a478b5a9f6bedd89c5d1b6b0230",
+  "packages": {
+    "applications/luci-app-fwlive": "315186a0105d5f80596830d049eaedbf3b1aeaae",
+    "libs/luci-lib-fwlive": "901b33537b70b312bf6f8a0438d59e067fe349c5"
+  }
+}

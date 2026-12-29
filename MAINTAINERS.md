@@ -30,7 +30,7 @@ Follow the links to the source directories. Similar filenames occur in several l
 
 - Check the [security invariants](docs/developer/security-model.md#invariants) for untrusted text and authorization.
 - For WAN changes, trace [backup and recovery behavior](docs/developer/architecture.md#wan-logging-and-baseline-lifecycle) and [native ownership](native/README.md).
-- For LuCI changes, follow the [maintenance model](docs/developer/upstream-openwrt.md#maintenance-model).
+- Before a LuCI update, [check for independent edits](docs/developer/upstream-openwrt.md#check-for-independent-luci-edits).
 - Find [build and test commands](docs/developer/build-and-test.md), [contribution procedures](docs/developer/contributing.md) and [review requirements](docs/developer/pr-cycle.md).
 
 The [maintenance plan](docs/developer/maintainability.md) tracks handoff work.
