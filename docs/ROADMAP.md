@@ -6,6 +6,8 @@ Product: **LuCI Firewall Live View** — OPNsense Live View–style operator UX 
 
 ---
 
+See the [maintainability plan](developer/maintainability.md) for contributor and handoff work.
+
 ## Development approach (2026-07, historical)
 
 Early-project notes. Current per-PR gates live in

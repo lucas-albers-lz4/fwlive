@@ -4,6 +4,9 @@ Documentation for **building, testing, and extending** `luci-app-fwlive` and the
 
 ## Start here
 
+Use the [maintainer guide](../../MAINTAINERS.md) to locate the code for a change.
+See the [maintainability plan](maintainability.md) for the work tracked in #1753.
+
 | Step | Guide |
 |------|-------|
 | 1 | [Environment setup](environment.md) — Linux x86_64 host, Docker SDK, QEMU |
@@ -17,9 +20,12 @@ Documentation for **building, testing, and extending** `luci-app-fwlive` and the
 | Path | Role |
 |------|------|
 | [`openwrt-feed/luci-app-fwlive/`](../../openwrt-feed/luci-app-fwlive/) | Shipped OpenWrt package |
+| [`native/`](../../native/) | Submitted dispatcher, WAN policy and recovery inputs |
+| [`experiments/ucode-rpcd/c1/`](../../experiments/ucode-rpcd/c1/) | Submitted launcher, loader and access checks |
+| [`openwrt-feed/fwlive-poll-runtime/`](../../openwrt-feed/fwlive-poll-runtime/) | Runtime sources shared with the LuCI library |
 | [`core/fwlive-log.js`](../../core/fwlive-log.js) | Parser source of truth (Node tests + CLI) |
 | [`openwrt-feed/.../fwlive/log.js`](../../openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js) | LuCI copy — must stay in sync |
-| [`tests/`](../../tests/) | Parser, schema, filter tests (no browser) |
+| [`tests/`](../../tests/) | Host tests, browser harness and regression fixtures |
 | [`scripts/`](../../scripts/) | SDK driver, QEMU lab, install, smoke |
 | [`lab/`](../../lab/) | QEMU images and console logs |
 

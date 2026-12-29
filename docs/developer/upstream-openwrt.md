@@ -5,54 +5,29 @@ request in the official LuCI repository. The
 [publish checklist](../github-publish-checklist.md) gives the release steps.
 The [pull request review procedure](pr-cycle.md) gives the review steps.
 
-The fwlive repository contains the primary source. The LuCI pull request
-contains a copy. The signed binary feed and `src-link` remain available
-for stable releases.
+[PR #8992](https://github.com/openwrt/luci/pull/8992) proposes two packages.
+Use the [pair preparation](#prep-in-this-repo) for this proposal.
 
 ## Maintenance model
 
-This section answers questions from LuCI maintainers.
-The package README has a link to this section.
-
-### Which tree wins
-
-| Tree | Role |
-|------|------|
-| **[lucas-albers-lz4/fwlive](https://github.com/lucas-albers-lz4/fwlive)** | Primary source. Develop, test, release, and cut from this tree. |
-| **`openwrt/luci` `applications/luci-app-fwlive/`** | Snapshot for OpenWrt snapshot images and the luci feed. |
-| **Signed binary feed** | Second install path for users who do not use snapshots. Not a second source of truth. |
-
-Use the fwlive source when the two copies differ. The next run of
-`./scripts/upstream-cut.sh` replaces the LuCI copy of the code and `.pot`
-file. Make changes in the fwlive repository.
+Develop, test and release from fwlive. LuCI maintainers can edit either
+package directly. The fwlive integration maintainer incorporates accepted
+LuCI changes into the corresponding sources before proposing an update.
+Keep Weblate catalogs in LuCI. The signed feed remains available separately.
 
 ### Generated / snapshot files
 
-The fwlive build generates some files from `CLASSIFY_SPEC` with
-`./scripts/gen-all.sh`. The LuCI copy contains those generated files.
-The headers can identify generated files. Keep the source details in the
-LuCI pull request description. Keep GitHub references and instructions for
-LuCI maintainers out of the generated headers.
-
-If a maintainer changes the LuCI copy, make the same change in fwlive.
-Then prepare a new copy. Keep `APP_VERSION` in `constants.js` equal to
-`PKG_VERSION`.
-
-To change the classifier:
-
-1. Edit `CLASSIFY_SPEC` in `core/fwlive-log.js`.
-2. Make the same change in `openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js`.
-3. Run `./scripts/gen-all.sh`.
-4. Prepare a new copy.
+Use the [classifier procedure](contributing.md#parser-sync--codegen) for
+`classify-spec.uc`, its JavaScript mirror and the package fingerprints.
+Use the [stylesheet procedure](build-and-test.md#live-view-css-fwlivecss--cssjs)
+for `css.js`. Explain source changes in the submission.
+Keep project instructions out of generated headers.
 
 ### Keeping luci current
 
-After a fix or release, prepare a new copy for `openwrt/luci`.
-Use the same FormalityCheck procedure as for the first pull request.
-If Weblate controls `po/<lang>/`, replace only the code and `.pot` file.
-Refer to [After merge](#after-merge-upstream).
-
-Keep fwlive as the primary source. Send fixes to the fwlive repository.
+Keep the current proposal stable while awaiting feedback.
+Use the [review procedure](#review-waves-after-luci-pr-is-open) when a revision is needed.
+After acceptance, follow the [maintenance steps](#after-merge-upstream).
 
 ### Why not `PKG_SOURCE`
 
@@ -68,7 +43,7 @@ Weblate translations.
 
 | Place | Role | First PR? |
 |-------|------|-----------|
-| [`openwrt/luci`](https://github.com/openwrt/luci) `applications/luci-app-fwlive/` on **master** | Official LuCI apps; snapshot images pull this as the luci feed | **Yes** |
+| [`openwrt/luci`](https://github.com/openwrt/luci) `applications/luci-app-fwlive/` and `libs/luci-lib-fwlive/` on **master** | Official LuCI apps; snapshot images pull this as the luci feed | **Yes** |
 | `openwrt/luci` `openwrt-24.10` (etc.) | Stable luci branch | Later cherry-pick after master |
 | [`openwrt/packages`](https://github.com/openwrt/packages) | Community packages feed | No |
 | [`openwrt/openwrt`](https://github.com/openwrt/openwrt) `package/` | Core firmware; consumes the luci feed | No |
@@ -79,41 +54,15 @@ OpenWrt uses that repository as the LuCI feed.
 
 ## Prep in this repo
 
-1. Use only method names as keys in the rpcd `list` reply. Use argument objects as the values.
-   Reply fields such as `backend` belong in the `rules` reply.
-2. Run [`../../scripts/upstream-cut.sh`](../../scripts/upstream-cut.sh).
-   The script writes the result to `out/upstream/luci-app-fwlive/`.
+Use the submitted pair for review. The default `./scripts/upstream-cut.sh`
+produces an app-only comparison export. It cannot reproduce the proposal.
+The public feed keeps its own package layout.
 
-   The script does these operations:
+### Private native package experiment
 
-   - It refuses uncommitted changes under `openwrt-feed/luci-app-fwlive/`.
-     `--allow-dirty` removes this restriction.
-   - It uses `git subtree split` to make a temporary branch.
-     `--replace` updates `upstream/luci-app-fwlive`.
-   - It sets the Makefile include to `include ../../luci.mk` and removes the feed header.
-   - It removes all locale directories except `po/templates`. Empty locale
-     directories also cause `luci.mk` to create `luci-i18n-*` packages. The
-     fwlive repository keeps the `.po` files for the binary feed.
-   - It removes file polling from the exported rpcd helper, adaptive reply,
-     event buffer and view. The feed retains legacy file support. The export
-     drops the file-only warning from the template and remaps view references.
-     Run `tests/fwlive-upstream-cut.test.sh` with the scanner enabled after
-     changes to those sources.
-   - It removes `fwlive.css`. The view loads `css.js`.
-   - It removes references to `core/`, `openwrt-feed/`, and `./scripts/gen-all.sh`
-     from the copied README, GENERATED file, and `constants.js`. It removes the
-     Maintenance and Documentation sections from the copied README. The feed
-     keeps its README. The generated headers identify the files without instructions.
-   - It keeps `PKG_VERSION` and `PKG_RELEASE`. `PKG_VERSION` stays equal to `APP_VERSION`.
-   - It checks the file count and searches comments for paths specific to this repository.
-3. Run `FWLIVE_I18N_REQUIRE_SCAN=1 ./scripts/fwlive-test.sh`.
-   An OpenWrt checkout at the repository root contains the scanner at `openwrt/feeds/luci/build/i18n-scan.pl`.
-   If a scanner prerequisite is missing, this test fails.
-   The [fresh `.pot` source scan](build-and-test.md#fresh-pot-source-scan) gives the complete command.
-4. Run `./scripts/validate-baseline.sh`.
-5. If you need guest test results, use the [QEMU 24.10 lab](qemu-lab.md).
-
-## Private native package experiment
+The historical name C1 refers to the executable ucode dispatcher design.
+The default `--local-native` export supplies the sources for both submitted packages.
+It also supports the earlier comparison build.
 
 Use a clean checkout of both feed packages, `experiments/ucode-rpcd/c1/` and `native/luci-app-fwlive/`. Give the command a new
 destination directory. This mode refuses `--replace` and `--allow-dirty`.
@@ -367,24 +316,17 @@ and removal.
 
 ## Luci-shaped copy + POT
 
-Paths below assume the fwlive monorepo and an `openwrt/luci` checkout as
-siblings (adjust if yours differ). The copy starts only after the cut
-succeeds. A failed cut leaves the LuCI checkout untouched, even if an
-older export is present.
+Prepare a fresh candidate with the [pair command](#prep-in-this-repo).
+Reconcile both packages against the reviewed LuCI revision.
+Apply only reviewed changes in a disposable LuCI worktree.
+Keep the locale directories intact. Exclude the local fixture marker.
+
+From that LuCI worktree, compare the translation template.
 
 ```sh
-FWLIVE=/path/to/fwlive
-LUCI=/path/to/luci
-
-"$FWLIVE/scripts/upstream-cut.sh" &&
-  rm -rf "$LUCI/applications/luci-app-fwlive" &&
-  mkdir -p "$LUCI/applications/luci-app-fwlive" &&
-  cp -a "$FWLIVE/out/upstream/luci-app-fwlive/." \
-    "$LUCI/applications/luci-app-fwlive/" &&
-  cd "$LUCI" &&
-  ./build/i18n-scan.pl applications/luci-app-fwlive > /tmp/luci-app-fwlive.pot &&
-  diff /tmp/luci-app-fwlive.pot \
-    applications/luci-app-fwlive/po/templates/luci-app-fwlive.pot
+work=$(mktemp -d)
+./build/i18n-scan.pl applications/luci-app-fwlive > "$work/luci-app-fwlive.pot" &&
+  diff "$work/luci-app-fwlive.pot" applications/luci-app-fwlive/po/templates/luci-app-fwlive.pot
 ```
 
 The scan gives a comparison file. The cut script already supplies a
@@ -423,26 +365,18 @@ gives the commit requirements.
   makes sure that the signature is valid.
 - Describe the changes in the commit body. If you give host test results,
   identify the source file or pull request in the fwlive repository.
-- After squash, use one commit. Use “This commit ships `po/templates` only”
-  in the commit body and the LuCI pull request description.
+- Use the [two component commits](#complete-c1-files-in-the-private-cut).
+  Describe the preserved Spanish Weblate seed in the app commit.
+  The template-only restriction applies to the export.
 
 ## Filing sequence (prep → luci)
 
-1. Follow the [fwlive PR review procedure](pr-cycle.md) on the preparation
-   branch. Complete the review of the final changes.
-2. Run `./scripts/upstream-cut.sh` from the merged fwlive `master` branch.
-   If the preparation pull request is still open, use its final reviewed commit.
-3. Copy the package into the LuCI feature branch. Do the `i18n-scan.pl` check.
-4. Create the FormalityCheck commit in the LuCI branch.
-5. Apply the review requirements to the LuCI branch. Include the additional
-   reviewer and CI requirements from `openwrt/luci`. Request CodeRabbit when
-   the elevated review tier requires it. If CodeRabbit is unavailable, use
-   the independent review procedure.
-6. Open the pull request against `openwrt/luci` `master`. Describe the product
-   changes and the FormalityCheck details.
-
-Keep CodeRabbit comments on the fwlive pull request. Apply the applicable
-code changes to the LuCI copy.
+1. Complete [fwlive review](pr-cycle.md) on the source revision.
+2. Prepare the pair and check both [package trees](#prep-in-this-repo).
+3. Verify [POT parity](#luci-shaped-copy--pot) and preserve existing locales.
+4. Prepare the library commit first. Prepare the app commit second.
+5. Review the LuCI branch under the applicable [review requirements](pr-cycle.md).
+6. Keep fwlive bot discussions in fwlive. Submit only reviewed changes to LuCI master.
 
 ## Review waves (after luci PR is open)
 
@@ -460,10 +394,10 @@ Use this procedure for each round:
 
    `gh pr view 8992 --repo openwrt/luci --json state,headRefOid`
 
-4. Run `./scripts/upstream-cut.sh` from the merged fwlive `master` branch.
-5. Copy the package into the LuCI feature branch. Run `i18n-scan.pl`.
-6. Create one FormalityCheck commit. Use “This commit ships `po/templates`
-   only” in the body. Push the `luci-app-fwlive-add` branch.
+4. Follow the [filing sequence](#filing-sequence-prep--luci) for the reviewed revision.
+5. Check both component commits and the exact proposed diff.
+6. Update the existing LuCI feature branch only for an approved revision.
+
 7. Reply to each applicable LuCI thread with `Fixed in <sha>` and a short
    explanation of the change.
 8. Resolve each thread after you reply. In the interface, use **Resolve
@@ -538,30 +472,9 @@ reads the subject and body of each commit in the branch.
 4. After the fwlive merge, make sure that the upstream pull request is open.
    Record its head commit before the next cut.
 
-## PR-body answers (do not pre-fix)
-
-| Topic | Position |
-|-------|----------|
-| WAN-log write | Session ACL has no `uci` / `log.read`; rpcd toggles as root; opt-in; `prerm` restores baseline |
-| Custom rpcd | Intentional; sessions must not get `log.read` |
-| Size / `__selftest` | Leave CLI-only selftests in shipped scripts |
-| `prerm` | Undo WAN `log=1`; fail-open |
-| Translations | `.pot` only first PR; Weblate after merge |
-| `PKG_VERSION` | Keep in the cut (lockstep with `APP_VERSION`) |
-| License | State Apache-2.0 in the PR body. `PKG_LICENSE` is already set; do not add `PKG_LICENSE_FILES` (peer LuCI apps) |
-| Out-of-tree | New in-tree app, not an LLM redirect heuristic; feed stays |
-| Generated files | Snapshots from this repo. See [Maintenance model](#maintenance-model). |
-| Dual tree / `PKG_SOURCE` | fwlive wins. Keep the in-tree snapshot. Do not use `PKG_SOURCE`. See [Maintenance model](#maintenance-model). |
-
 ## After merge (upstream)
 
-- Replace only the code and `.pot` file. Keep the Weblate files in `po/<lang>/`.
+- Incorporate accepted changes from both packages before the next update.
+- Preserve Weblate translations in `po/<lang>/`.
 - Keep the binary feed for stable-release users.
-- Apply a change to `openwrt-xx.yy` only after it merges into LuCI `master`.
-
-## Out of scope (first luci PR)
-
-The initial LuCI pull request does not include a feed split, the Stage 6
-overlay, or a license change. It uses `.pot` translations only. The 25.12
-merge gate, SPDX labels in every JavaScript file, and a bundled Node.js
-runtime are outside this scope. The existing feed remains available.
+- Follow LuCI release branch policy for eligible backports.

@@ -3,12 +3,19 @@
 The LuCI view uses JavaScript in the browser. On the router, one `fwlive`
 rpcd object receives read requests and WAN logging requests.
 
-The [C1 experiment](../../experiments/ucode-rpcd/c1/README.md) keeps the
-rpcd executable boundary and the compiled parent guard. It moves method
-selection into one ucode process. The private LuCI cut packages the same
-files used in the disposable guest overlay.
+## Submitted LuCI pair
 
-In C1, rpcd starts the launcher, which execs the guard. The guard verifies
+The [LuCI proposal](upstream-openwrt.md#prep-in-this-repo) requires `luci-lib-fwlive`.
+The standalone feed has [different paths](#openwrt-2512-rpc-implementations).
+See the [source map](../../MAINTAINERS.md#find-the-source) before changing shared files.
+
+The browser calls one of six methods. The app supplies the ACL and
+the [C1 launcher and loader](../../experiments/ucode-rpcd/c1/README.md).
+The [native dispatcher](../../native/luci-app-fwlive/root/usr/libexec/fwlive-poll/dispatcher.uc)
+selects the method. The library supplies the compiled guard and readers.
+The earlier C1 dispatcher remains available for comparison.
+
+When a request arrives, rpcd starts the launcher, which execs the guard. The guard verifies
 the rpcd parent and execs a ucode entry point. It loads the dispatcher in
 the same PID. The loader handles the discovery error path so a broken
 import cannot leave rpcd waiting for a method signature. A Poll owner
@@ -18,8 +25,9 @@ PID 1 in a private PID namespace. Poll has two slots. Both peers share
 two other slots. Each child inherits its owner's open slot descriptor.
 
 The guard couples the three read chains to rpcd lifetime. Status runs in
-process without that death signal. Each authorized WAN write runs a fixed
-adapter and the existing transaction worker. A disconnected client cannot
+process without that death signal. Enable and Disable use the
+[native WAN owner](../../native/README.md). The package retains a separate
+shell recovery path for removal. A disconnected client cannot
 tell from its reply alone whether the change committed. The
 [offline lifetime tests](ucode-rpc-validation.md#c1-worker-lifetime)
 check cancellation and post-commit reload separately.
@@ -146,14 +154,9 @@ ordinary WAN logging changes use the app's ucode workers. The 23.05 and
 [RPC path table](ucode-rpc-validation.md#shipped-routes)
 shows the compatibility paths for each method.
 
-The [private upstream candidate](upstream-openwrt.md#private-native-package-experiment)
-uses mandatory dependencies. The app needs `fwlive-poll-runtime`. The
-runtime needs `ucode-mod-resolv` for PTR. The LuCI maintainers must agree on
-the proposed package layout.
-
 ## WAN logging and baseline lifecycle
 
-Both 25.12 companion scripts start the same WAN worker for Enable and
+Both 25.12 feed companion scripts start the same WAN worker for Enable and
 Disable. Logging Status and this worker use the same zone selection and
 logger checks. The transaction reads UCI again to make sure that it has
 the same zone identity.
