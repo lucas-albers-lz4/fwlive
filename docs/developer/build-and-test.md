@@ -79,6 +79,12 @@ On Debian or Ubuntu, prepare the host before you start the tests.
 5. Start a new shell or update `PATH`.
 6. Install the locked host tools with `npm ci` and Node.js 22.9.0 or later.
 
+Check `shellcheck --version` when local host results differ from CI.
+The [v0.1.75 host job](https://github.com/lucas-albers-lz4/fwlive/actions/runs/52030566113)
+used ShellCheck 0.11.0. Version 0.9.0 reports SC2120 in `coderabbit-pr-watch.sh`.
+Version 0.12.0 reports SC2337 in `qemu-forwarding-slo-traffic.sh`.
+To reproduce the CI environment, put the matching version first on `PATH` for the test command.
+
 Use these commands for the host suite, the baseline checks and the link checks.
 
 ```sh
