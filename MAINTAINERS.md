@@ -20,8 +20,8 @@ Follow the links to the source directories. Similar filenames occur in several l
 | Change | Source | First check |
 | --- | --- | --- |
 | Browser startup, filters and RPC results | [View](openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js) | `npm run test:view` |
-| Rows, links and controls | [Browser modules](openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/) · `table.js`, `links.js`, `chips.js`, `logging.js` | [Browser test limits](docs/developer/build-and-test.md#renderer-tests-do-not-render) |
-| Cadence, buffering and rendering | Same directory · `poll-coordinator.js`, `buffer.js`, `render-policy.js`, `render-scheduler.js` | [Test approach](docs/developer/test-approach.md) |
+| Rows, links and controls | [Browser modules](openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/) · `table.js`, `links.js`, `chips.js`, `logging.js` | `npm run test:frontend` · [Browser test limits](docs/developer/build-and-test.md#renderer-tests-do-not-render) |
+| Cadence, buffering and rendering | Same directory · `poll-coordinator.js`, `buffer.js`, `render-policy.js`, `render-scheduler.js` | `npm run test:ui-unit` · [Test approach](docs/developer/test-approach.md) |
 | Styles | [fwlive.css](openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/fwlive.css) | [CSS generation](docs/developer/build-and-test.md#live-view-css-fwlivecss--cssjs) |
 | Event classification | [Core parser](core/fwlive-log.js) and [LuCI mirror](openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js) | [Parser synchronization](docs/developer/contributing.md#parser-sync--codegen) |
 | Submitted RPC launcher, discovery, admission and poll access | [C1 inputs](experiments/ucode-rpcd/c1/) · `fwlive`, `entry.uc`, `admission.uc`, `policy.uc` | [Native contracts](docs/developer/build-and-test.md#required-native-host-contracts) |

@@ -17,7 +17,9 @@ PACKAGES = (APP, "libs/luci-lib-fwlive")
 
 
 def git(repo, *args):
-    return subprocess.check_output(["git", "--no-replace-objects", "-C", repo, *args])
+    # A hook's repository settings can override -C even for read-only commands.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.check_output(["git", "--no-replace-objects", "-C", repo, *args], env=env)
 
 
 def oid(value):

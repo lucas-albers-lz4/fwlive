@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Maintainers can check for independent LuCI edits before a package update,
+  diagnose frontend prerequisites and run focused tests for each component (#1760).
+
 ## [v0.1.75] — 2026-12-26
 
 ### Fixed

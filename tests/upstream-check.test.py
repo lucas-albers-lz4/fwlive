@@ -3,6 +3,7 @@
 """Exercise the public comparison command in disposable repositories."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,10 @@ def snapshot(root):
 
 class Comparison(unittest.TestCase):
     def git(self, *args):
-        return subprocess.check_output(["git", "-C", self.repo, *args], text=True).strip()
+        # Isolate even the first git init from the caller's checkout and configuration.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        return subprocess.check_output(["git", "-C", self.repo, *args], env=env, text=True).strip()
 
     def commit(self):
         self.git("add", ".")
@@ -57,14 +61,41 @@ class Comparison(unittest.TestCase):
             "packages": {str(p): self.git("rev-parse", f"HEAD:{p}") for p in [APP, LIB]},
         }))
 
-    def check(self, status, ref="HEAD"):
+    def check(self, status, ref="HEAD", *, env=None):
         before = snapshot(self.pair), snapshot(self.repo)
         result = subprocess.run([sys.executable, self.script, "--pair", self.pair,
                                  "--luci-tree", self.repo, "--luci-ref", ref],
-                                text=True, capture_output=True)
+                                text=True, capture_output=True, env=env)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         self.assertEqual(before, (snapshot(self.pair), snapshot(self.repo)))
         return result.stdout
+
+    def test_comparison_ignores_inherited_repository(self):
+        # Both repositories have the pinned baseline. Only the requested one advanced.
+        other = self.repo.parent / "old checkout"
+        shutil.copytree(self.repo, other)
+        (self.repo / APP / "view.js").write_text("upstream correction")
+        self.commit()
+        env = dict(os.environ, GIT_DIR=str(other / ".git"))
+        self.assertIn("upstream only", self.check(1, env=env))
+
+    def test_fixture_ignores_inherited_repository(self):
+        # Start before the child fixture's git init, config, add and commit.
+        self.git("config", "core.filemode", "false")
+        (self.repo / "pending").write_text("unrelated staged change")
+        self.git("add", "pending")
+        for key, name in (("GIT_DIR", ".git"), ("GIT_INDEX_FILE", ".git/index")):
+            with self.subTest(key=key):
+                other = self.repo.parent / key
+                shutil.copytree(self.repo, other)
+                before = snapshot(other)
+                result = subprocess.run(
+                    [sys.executable, Path(__file__).resolve(), "Comparison.test_reconcile"],
+                    cwd=self.repo.parent, env={**os.environ, key: str(other / name)},
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(before, snapshot(other))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_reconcile(self):
         view = APP / "view.js"
