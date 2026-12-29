@@ -662,6 +662,63 @@ async function testUnavailableToggleStatus() {
 	}
 }
 
+async function testRecoveryNoticePriority() {
+	let status;
+	const h = loadFwliveView({ rpcMocks: { 'fwlive.logging_status': async () => status } });
+	const v = h.view;
+	const bar = h.document.getElementById('fwlive-logging-bar');
+	const empty = h.document.getElementById('fwlive-empty');
+	empty.style.display = 'block';
+	v.updateBackendUi = function () {};
+	const success = { text: 'Enabled', failed: false, enabled: true };
+	const failure = { text: 'Write failed', failed: true };
+	const retry = 'wan_disable_unconfirmed';
+	const review = 'wan_backup_review';
+	const legacy = 'wan_legacy_recovery';
+
+	// Recovery guidance takes precedence even over a mismatch with the requested state.
+	for (const [codes, message, buttons] of [
+		[[retry, 'wan_enable_size_limit', 'nf_log_ipv4_missing'], /reload is unconfirmed/, ['Retry Disable']],
+		[[review], /backup no longer matches/, []],
+		[[legacy], /legacy WAN backup/, []],
+		[[review, retry], /backup no longer matches/, []],
+		[[legacy, review, retry], /legacy WAN backup/, []]
+	]) {
+		for (const blockers of codes.length > 1 ? [codes, codes.slice().reverse()] : [codes]) {
+			status = { ...WAN_STATUS, blockers };
+			await v.loadLoggingStatus(undefined, success);
+			assert.equal(notice(v), '');
+			assert.match(collectText(bar), message);
+			assert.match(collectText(empty), message);
+			assert.deepEqual(findButtons(bar), buttons);
+			await v.loadLoggingStatus(undefined, failure);
+			assert.equal(notice(v), failure.text);
+			assert.equal(v.loggingNoticeFail, true);
+		}
+	}
+
+	for (const [code, message] of [
+		['wan_status_unavailable', /WAN logging status unavailable/],
+		['wan_zone_limit_exceeded', /fallback scan/]
+	]) {
+		status = { ...WAN_STATUS, blockers: [retry, code] };
+		await v.loadLoggingStatus();
+		assert.match(collectText(bar), message);
+		assert.deepEqual(findButtons(bar), []);
+		await v.loadLoggingStatus(undefined, success);
+		assert.deepEqual(findButtons(bar), ['Refresh logging status']);
+		assert.match(notice(v), /Could not confirm/);
+		await v.loadLoggingStatus(undefined, failure);
+		assert.equal(notice(v), failure.text);
+		status = WAN_STATUS;
+		await v.refreshLoggingStatus();
+		assert.equal(v.loggingStatusStale, false);
+	}
+
+	await v.loadLoggingStatus(undefined, success);
+	assert.match(notice(v), /differs from the requested change/);
+}
+
 async function testToggleSuccessNoticeSurvivesRefresh() {
 	const h = loadFwliveView({
 		rpcMocks: {
@@ -952,6 +1009,7 @@ async function testConsentEnableMovesFocusToToolbar() {
 		await testDisableNoChangeClearsLastKnownNotice();
 		await testToggleSuccessNoticeSurvivesRefresh();
 		await testUnavailableToggleStatus();
+		await testRecoveryNoticePriority();
 		await testStatusReadOrder(true);
 		await testStatusReadOrder(false);
 		await testSavedOffAfterFailedEnable();
