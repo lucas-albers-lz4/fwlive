@@ -1,16 +1,15 @@
 # App and library compatibility coverage
 
-On 2026-12-29, selected host checks caught **14 of 19** deliberate changes to the
-package pair or its exporter. Both changes to the shipped C guard's line limit
-and three changes to marker names read by the app passed. These five cases are
-gaps in the selected host checks. The unmodified pair passed.
+The selected host checks now catch **19 of 19** deliberate changes to the
+package pair or its exporter. They caught **14 of 19** in the original audit
+on 2026-12-29. The clean control passed in both runs.
 
 This follows the M36 assessment in [issue #1759](https://github.com/lucas-albers-lz4/fwlive/issues/1759).
 The cases target maintenance risks identified there. The count measures this
 sample only. It gives neither a repository coverage percentage nor evidence
 of a defect in the submitted packages.
 
-## What the checks caught
+## Original audit at `13c09672`
 
 Each direction, package or marker listed together below was a separate run.
 The last column names a check that detected the change. A successful export
@@ -35,22 +34,35 @@ export test exposed the problem. The classifier fingerprint covers the generated
 source before the exporter replaces its header. Comparing the fingerprint to
 the final exported file would report a false mismatch.
 
-## Two follow-ups worth doing
+## Follow-up verification
 
-1. **Exercise the shipped guard at both boundaries.** The [guard test](../../experiments/ucode-rpcd-poll/owner/test-guard.py)
-   defaults to [its own C source](../../experiments/ucode-rpcd-poll/owner/guard.c).
-   As a diagnostic, setting `FWLIVE_GUARD_TEST_SOURCE` to the shipped source
-   passed on the baseline, detected the increase and missed the decrease.
-   Keep the experimental coverage. Add a host case for the shipped guard
-   that observes a valid 2,000 reaching a stub and 2,001 being rejected before
-   that stub runs. Avoid relying on whether the host happens to have ubus.
-2. **Exercise successful marker lookups in the exported pair.** The
-   [launcher fixture](../../tests/qemu-acl-session-harness.test.sh) checks missing
-   and linked components. A launcher that always refuses can pass those cases.
-   Add a successful handoff to its stub guard with the installed ABI marker.
-   Exercise the exported dispatcher's peer and fingerprint lookups against the
-   installed library with stub workers. Require the three consumer renames
-   above to fail independently. Keep the existing installation and digest checks.
+The [package compatibility test](../../tests/fwlive-native-pair.test.py) runs in
+the [native host job](../developer/build-and-test.md#required-native-host-contracts).
+The replay used the Git tree of `0f31ccf1` and repeated the 19 changes in separate
+checkouts. The new test caught all five changes that passed the original checks.
+The complete `./scripts/test-native-host.sh` run passed on that commit.
+The clean control and the five cases below gave the same results with the
+freshly built host tools. All 68 package files in the clean export retained
+their original contents and executable bits.
+
+| Change | Observed failure in the new test |
+| --- | --- |
+| Guard limit lowered to 1,999 | The guard refused 2,000 with exit status 125. |
+| Guard limit raised to 2,001 | The stub ubus received a request for 2,001. |
+| Launcher looked for `abi-2` | Rules stopped at the launcher with status 125. |
+| Dispatcher looked for `peers-2` | Rules stopped at the dispatcher with status 124. |
+| Dispatcher looked for runtime `poll-native-2` | Poll returned `poll_runtime_mismatch` instead of reaching the worker. |
+
+The existing [guard test](../../experiments/ucode-rpcd-poll/owner/test-guard.py)
+defaults to [its own C source](../../experiments/ucode-rpcd-poll/owner/guard.c).
+Pointing that test at the shipped source caught only the increase. The new
+test uses the library's install recipe and observes both acceptance and
+refusal with the compiled guard.
+
+For marker checks the test uses the exported launcher and dispatcher with a
+stub guard, synthetic grants and stub workers. With all markers present, Rules
+reached its reader and Poll passed a clamped window of 2,000 to its worker.
+Removing each marker separately stopped the corresponding handoff.
 
 [Guest registration](../../experiments/ucode-rpcd/c1/registration.inc) already
 exercises removal and repair, and the [skew scenario](../../experiments/ucode-rpcd/c1/fingerprint.inc)
@@ -60,7 +72,7 @@ about which mutations a live guest would detect.
 
 ## Reproduction and limits
 
-The baseline was fwlive `13c096723868b3f1235f373c345f9c5d73360bb5`.
+The original baseline was fwlive `13c096723868b3f1235f373c345f9c5d73360bb5`.
 All 48 app files and 20 library files in the local export matched LuCI
 `eb7c4746dc275a478b5a9f6bedd89c5d1b6b0230` in bytes and executable bits.
 LuCI also had the Spanish catalog. The local export had a `LOCAL-ONLY` notice.
@@ -98,3 +110,9 @@ the installed pair. The export test compared 23 app and 15 runtime ucode
 modules against Git on the control. Its optional shell jshn poll-cap probes
 skipped. The native ucode window checks ran. No full CI, SDK build, guest,
 router run or change to the upstream submission was part of this audit.
+
+For the follow-up, run `python3 -Bu tests/fwlive-native-pair.test.py "$output"`
+after each successful local export with the native host environment set up.
+Use the view, code generation and export checks above for every case. Run the
+native poll and request contracts on the control and the four ucode limit
+changes. The replay measures detection across these checks together.
