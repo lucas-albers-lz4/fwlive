@@ -1,8 +1,9 @@
 # C1 executable dispatcher lab (#1662, #1663)
 
 The [private native cut](../../../docs/developer/upstream-openwrt.md#complete-c1-files-in-the-private-cut)
-selects seven files from this directory. The public feed does not install
-them. Keep the proven recovery implementation until qualification.
+selects five files from this directory by default. The shell comparison adds
+`dispatcher.uc` and `wan.sh`. See the [source inventory](../../../docs/developer/repository-inventory.md#sources-of-the-submitted-pair).
+The public feed does not install these files. Keep the proven recovery implementation until qualification.
 Use only disposable guests for the tests below.
 
 ## Process and trust boundaries
