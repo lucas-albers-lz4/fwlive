@@ -12,7 +12,7 @@ of a defect in the submitted packages.
 ## Original audit at `13c09672`
 
 Each direction, package or marker listed together below was a separate run.
-The last column names a check that detected the change. A successful export
+The last column identifies the detecting check or explains why the change passed. A successful export
 alone accepted 16 of the 19 changes.
 
 | One change per checkout | Cases | Caught | Evidence |
