@@ -15,7 +15,7 @@ Documentation for **building, testing, and extending** `luci-app-fwlive` and the
 ## Repository map
 
 Use the [repository inventory](repository-inventory.md) before moving sources, tests or tools.
-It maps experiment consumers and [security evidence](repository-inventory.md#where-to-look-for-decisions).
+It maps experiment consumers and [decision and security evidence](repository-inventory.md#where-to-look-for-decisions).
 
 | Path | Role |
 |------|------|

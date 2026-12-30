@@ -1,6 +1,6 @@
 # Repository inventory for maintainers
 
-This is the [milestone 4 inventory](https://github.com/lucas-albers-lz4/fwlive/issues/1757)
+This is the [inventory for M19–M25](https://github.com/lucas-albers-lz4/fwlive/issues/1757)
 at [v0.1.75](https://github.com/lucas-albers-lz4/fwlive/tree/v0.1.75).
 Use it to find callers before proposing a move. Counts refer to tracked paths at that revision.
 The inventory covers 329 experiment paths, 38 test fixtures and 121 paths under `scripts/`.
