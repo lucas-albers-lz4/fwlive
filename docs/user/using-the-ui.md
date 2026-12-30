@@ -1,7 +1,7 @@
 # Using the UI
 
 Open **Status → Firewall Live View** in LuCI.
-For instructions on the router, open **Help** at the bottom of the page.
+For instructions on the router, open **Help** beside the page title.
 
 For live polling, your LuCI session must have read access to Firewall Live View.
 The same session must have separate permission to read the system log.
@@ -12,7 +12,7 @@ To change WAN logging, you must have write access to Firewall Live View.
 
 ### 1. WAN logging is set to off
 
-![Empty state — logging off](assets/fwlive-empty-logging-off.png)
+![First visit showing WAN logging off and the consent panel](assets/fwlive-empty-logging-off.png)
 
 The default OpenWrt configuration logs very little traffic.
 **WAN logging is set to off** describes the saved WAN zone setting.
@@ -30,7 +30,7 @@ The page changes the firewall only when you click **Enable logging**.
 
 ### 2. After you enable
 
-![After Enable — WAN logging on](assets/fwlive-after-enable.png)
+![WAN logging on with a green confirmation notice](assets/fwlive-after-enable.png)
 
 A green notice confirms that WAN logging is on.
 The watch strip shows **WAN logging on** and the rate limit setting.
@@ -43,11 +43,11 @@ To generate a test event, use the [ping test](enabling-firewall-logs.md#2-option
 
 ## Simple view (default)
 
-![Simple view — compact table](assets/fwlive-simple-view.png)
+![Desktop Simple view with the title, Help button, controls, and lab events](assets/fwlive-simple-view.png)
 
 | Area | Contents |
 |------|----------|
-| Title row | **Firewall Live View** on the left and **Watching** with a status indicator and counts on the right |
+| Title row | **Firewall Live View**, the version, **Help**, and the **Watching** status with event counts |
 | Watch strip | **Pause** or **Resume**, **Clear**, the WAN logging control, and **Simple** or **Detail** |
 | Display options | **Limit**, **Row tint**, **Palette**, and **Show hostnames** |
 | Filter row | **Quick search**, **Action**, **Protocol**, and **More filters** |
@@ -61,7 +61,7 @@ To generate a test event, use the [ping test](enabling-firewall-logs.md#2-option
 | **Proto** | Protocol, for example TCP, UDP, or ICMP |
 | **Rule** | The fw4 or UCI rule name, if available. The column can also show the UCI target for information only. |
 
-![Expanded message row](assets/fwlive-expanded-message.png)
+![Simple view showing a raw log message beneath its event row](assets/fwlive-expanded-message.png)
 
 1. To see the full log line, click **Show full message** (▸) in the **Action** cell.
    You can also click a part of the row without a filter link, such as **Time**.
@@ -75,7 +75,7 @@ Select a protocol from the menu. For other protocols, type the value in the adja
 To exclude a value, put `!` before it.
 For interfaces, addresses, and ports, open **More filters**.
 
-![Filters and chips](assets/fwlive-filters.png)
+![More filters open with the active ICMP filter chip](assets/fwlive-filters.png)
 
 Each active filter has a label (a filter chip) below the search bar.
 
@@ -83,12 +83,20 @@ Each active filter has a label (a filter chip) below the search bar.
 - To remove one filter, click **×** on its chip.
 - To remove all filters, click **Clear all**.
 
+### On a phone
+
+The controls wrap onto more lines on narrow screens. **Help** stays in the
+title area. In **Simple** view, use **More filters** to open the extra fields.
+If the summary is visible, click **Show rows** to display the events.
+
+See the [phone screenshot](README.md#phone-layout).
+
 ## Detailed view
 
 Click **Detail** on the watch strip.
 The page highlights the active view. To select the default view, click **Simple**.
 
-![Detailed view — all columns](assets/fwlive-main-view.png)
+![Desktop Detail view showing packet fields and raw messages](assets/fwlive-main-view.png)
 
 **Detail** uses the full browser width. **Simple** uses the usual LuCI column width.
 To see more data in each row, increase the window width.

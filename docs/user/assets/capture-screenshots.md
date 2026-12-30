@@ -1,6 +1,6 @@
 # Capturing Firewall Live View screenshots
 
-Repeatable steps for updating images in this directory from the QEMU x86 lab.
+Use a disposable QEMU x86 guest to update these captures. The script changes the guest firewall and restarts its log service.
 
 ## Prerequisites
 
@@ -33,7 +33,7 @@ Order of operations inside the script:
 
 1. Open Live View with WAN logging off → `fwlive-empty-logging-off.png` (consent visible)
 2. Click Enable → `fwlive-after-enable.png`
-3. Install ping LOG helper + generate traffic → Simple / filters / expand / Detail shots
+3. Install the ping logging helper and generate traffic. Capture Simple, filters, an expanded message, Detail and the phone layout.
 
 Writes:
 
@@ -43,13 +43,16 @@ Writes:
 | `fwlive-after-enable.png` | Notice + **WAN logging on** |
 | `fwlive-simple-view.png` | Simple view with filter active |
 | `fwlive-expanded-message.png` | Simple view, one row expanded (Message) |
-| `fwlive-filters.png` | Filter bar + chips crop |
+| `fwlive-filters.png` | More filters open with an active filter chip |
 | `fwlive-main-view.png` | Detailed view (all columns) |
-| `fwlive-dark-mode.png` | Optional — not in the user gallery |
+| `fwlive-phone.png` | Simple view captured in a 390 × 844 viewport |
+| `fwlive-dark-mode.png` | Detail view in dark mode |
 
 ## Manual capture
 
 Use the same lab URL. Capture empty/consent **before** Enable. After Enable, capture the notice strip. Then add traffic (`./scripts/fwlive-nft-ping-log.sh add --ssh` and ping) for the remaining shots. Select **Detail** in the View control for `fwlive-main-view.png`. In Simple view, click a row (not a filter link) to expand the message for `fwlive-expanded-message.png`.
+
+For the phone capture, use a 390 × 844 viewport. Verify that the title, Help, filters and first event rows are visible.
 
 After installing or changing `menu.d`, clear the guest cache if the page 404s:
 
