@@ -28,12 +28,12 @@ async function login(page) {
 	await page.waitForLoadState('networkidle');
 }
 
-async function openFwlive(page, hash = '') {
-	await page.goto(`${BASE}/cgi-bin/luci/admin/status/fwlive${hash}`, {
+async function openFwlive(page) {
+	await page.goto(`${BASE}/cgi-bin/luci/admin/status/fwlive`, {
 		waitUntil: 'networkidle'
 	});
 	try {
-		await page.waitForSelector('#fwlive-table', { timeout: 30000 });
+		await page.waitForSelector('#fwlive-title-row', { timeout: 30000 });
 	} catch (err) {
 		await page.screenshot({ path: path.join(OUT, 'fwlive-debug.png'), fullPage: true });
 		const title = await page.title();
@@ -143,27 +143,18 @@ function resetGuestLogs() {
 function runPingHelper() {
 	const script = path.join(ROOT, 'scripts/fwlive-nft-ping-log.sh');
 	requireOk(spawnSync(script, ['add', '--ssh'], { cwd: ROOT, encoding: 'utf8' }), 'fwlive-nft-ping-log add');
-	requireOk(guestSsh('ping -c 15 127.0.0.1'), 'guest ping');
-}
-
-/* Row clicks can toggle a filter chip instead of expanding, so try a few rows. */
-async function expandFirstRow(page) {
-	const rows = page.locator('#fwlive-table tbody tr.fwlive-row-clickable');
-	const count = Math.min(await rows.count(), 5);
-	for (let i = 0; i < count; i++) {
-		await rows.nth(i).locator('td').first().click();
-		await page.waitForTimeout(400);
-		if (await page.locator('.fwlive-msg-expand').count())
-			return true;
-	}
-	return false;
+	requireOk(guestSsh('ping -c 5 127.0.0.1'), 'guest ping');
 }
 
 async function assertTableHasRows(page) {
-	const count = await page.locator('#fwlive-table tbody tr').count()
-		|| await page.locator('.fwlive-row-clickable').count();
-	if (count === 0)
-		throw new Error('fwlive table has no rendered rows; refusing row-bearing screenshots');
+	const showRows = page.getByRole('button', { name: 'Show rows', exact: true });
+	if (await showRows.isVisible())
+		await showRows.click();
+	await page.locator('#fwlive-table tbody tr:has(.fwlive-action)').first().waitFor({ state: 'visible' });
+}
+
+async function captureView(page, name) {
+	await page.locator('.fwlive-map').screenshot({ path: path.join(OUT, name) });
 }
 
 async function enableDarkMode(page) {
@@ -195,96 +186,58 @@ async function main() {
 
 		// Shot 1 — first visit: consent + logging off
 		await page.waitForSelector('#fwlive-empty', { state: 'visible', timeout: 15000 });
-		await page.waitForSelector('#fwlive-consent', { timeout: 10000 }).catch(() => {});
-		await page.screenshot({ path: path.join(OUT, 'fwlive-empty-logging-off.png'), fullPage: true });
+		await page.waitForSelector('#fwlive-consent', { timeout: 10000 });
+		await captureView(page, 'fwlive-empty-logging-off.png');
 
 		// Shot 2 — Enable logging
-		const enableBtn = page.locator('#fwlive-empty button.cbi-button-action').first();
+		const enableBtn = page.locator('#fwlive-consent').getByRole('button', { name: 'Enable logging', exact: true });
 		await enableBtn.click();
-		await page.waitForTimeout(3000);
 		const loggingOnBtn = page.locator('#fwlive-logging-bar button', { hasText: 'WAN logging on' });
-		if (!(await loggingOnBtn.count())) {
-			/* Same UCI fallback when enable_wan_logging hits firewall_changes_pending. */
-			requireOk(guestSetWanLog('1'), 'force WAN logging on');
-			await openFwlive(page);
-		}
 		await loggingOnBtn.waitFor({ state: 'visible', timeout: 20000 });
-		await page.screenshot({ path: path.join(OUT, 'fwlive-after-enable.png'), fullPage: true });
+		await captureView(page, 'fwlive-after-enable.png');
 
 		// Generate visible rows — seed failures are fatal for this group
 		if (logResetErr)
 			throw logResetErr;
 		runPingHelper();
-		await openFwlive(page, '#proto=icmp');
+		await openFwlive(page);
+		await page.locator('#fwlive-proto').selectOption({ label: 'ICMP' });
 		await page.waitForTimeout(3000);
 
 		await assertTableHasRows(page);
-		await page.screenshot({ path: path.join(OUT, 'fwlive-simple-view.png'), fullPage: true });
+		await captureView(page, 'fwlive-simple-view.png');
 
-		await page.locator('#fwlive-more-filters').evaluate((el) => { el.open = true; });
-		await page.waitForTimeout(300);
-		if (!(await page.locator('#fwlive-chips .fwlive-chip').count())) {
-			const cell = page.locator('#fwlive-table tbody tr td.fwlive-action').first();
-			if (await cell.count())
-				await cell.click();
-			await page.waitForTimeout(400);
-		}
-		const filterBox = await page.locator('#fwlive-filter-panel').boundingBox().catch(() => null);
-		const chipsBox = await page.locator('#fwlive-chips').boundingBox().catch(() => null);
-		await assertTableHasRows(page);
-		if (filterBox) {
-			const y = Math.max(0, filterBox.y - 8);
-			const bottom = Math.max(
-				filterBox.y + filterBox.height,
-				chipsBox ? chipsBox.y + chipsBox.height : 0
-			);
-			await page.screenshot({
-				path: path.join(OUT, 'fwlive-filters.png'),
-				fullPage: false,
-				clip: { x: 0, y, width: 1440, height: Math.min(500, bottom - y + 16) }
-			});
-		} else {
-			await page.screenshot({
-				path: path.join(OUT, 'fwlive-filters.png'),
-				fullPage: false,
-				clip: { x: 0, y: 100, width: 1440, height: 320 }
-			});
-		}
+		await page.locator('#fwlive-more-filters summary').click();
+		await page.locator('#fwlive-chips .fwlive-chip').first().waitFor({ state: 'visible' });
+		await captureView(page, 'fwlive-filters.png');
+		await page.locator('#fwlive-more-filters summary').click();
 
-		runPingHelper();
-		await openFwlive(page, '#proto=icmp');
-		await assertTableHasRows(page);
-		if (await expandFirstRow(page)) {
-			await page.locator('.fwlive-msg-expand').scrollIntoViewIfNeeded();
-			await page.waitForTimeout(400);
-			const expandBox = await page.locator('#fwlive-scroll').boundingBox();
-			if (expandBox) {
-				await page.screenshot({
-					path: path.join(OUT, 'fwlive-expanded-message.png'),
-					fullPage: false,
-					clip: {
-						x: 0,
-						y: Math.max(0, expandBox.y - 40),
-						width: 1440,
-						height: Math.min(480, expandBox.height + 60)
-					}
-				});
-			} else {
-				await page.screenshot({ path: path.join(OUT, 'fwlive-expanded-message.png'), fullPage: true });
-			}
-		} else {
-			console.warn('no expandable row found; kept previous fwlive-expanded-message.png');
-		}
+		await page.getByRole('button', { name: 'Show full message', exact: true }).first().click();
+		await page.locator('.fwlive-msg-expand').waitFor({ state: 'visible' });
+		await captureView(page, 'fwlive-expanded-message.png');
 
 		await page.locator('#fwlive-view-detail').click();
 		await page.waitForTimeout(1500);
 		await assertTableHasRows(page);
-		await page.screenshot({ path: path.join(OUT, 'fwlive-main-view.png'), fullPage: true });
+		await captureView(page, 'fwlive-main-view.png');
+
+		const phone = await browser.newPage({
+			viewport: { width: 390, height: 844 },
+			deviceScaleFactor: 1,
+			isMobile: true,
+			hasTouch: true
+		});
+		await login(phone);
+		await openFwlive(phone);
+		await phone.locator('#fwlive-proto').selectOption({ label: 'ICMP' });
+		await assertTableHasRows(phone);
+		await phone.locator('#fwlive-help-toggle').waitFor({ state: 'visible' });
+		await captureView(phone, 'fwlive-phone.png');
+		await phone.close();
 
 		await enableDarkMode(page);
-		await openFwlive(page, '#proto=icmp');
 		await assertTableHasRows(page);
-		await page.screenshot({ path: path.join(OUT, 'fwlive-dark-mode.png'), fullPage: true });
+		await captureView(page, 'fwlive-dark-mode.png');
 
 		console.log('Screenshots written to', OUT);
 	} finally {

@@ -8,7 +8,7 @@ You can filter the table as new events arrive.
 The app uses firewall4 (fw4) and nftables on supported releases from **23.05**.
 OPNsense Live View was the design reference.
 
-![Firewall Live View — Simple view](docs/user/assets/fwlive-simple-view.png)
+![Firewall Live View in Simple mode with the Help button beside the title, filter controls, and ICMP events](docs/user/assets/fwlive-simple-view.png)
 
 ## What it does
 
