@@ -39,6 +39,7 @@ It maps experiment consumers and [decision and security evidence](repository-inv
 
 | Topic | Document |
 |-------|----------|
+| Architecture assessment and performance baseline | [v0.1.75 maintenance decisions](architecture-assessment.md) |
 | UI design target & OPNsense parity | [`../fwlive-ui-design-target.md`](../fwlive-ui-design-target.md) |
 | Roadmap & development plan | [`../ROADMAP.md`](../ROADMAP.md) |
 | Acceptance criteria | [`../fwlive-acceptance.md`](../fwlive-acceptance.md) |
