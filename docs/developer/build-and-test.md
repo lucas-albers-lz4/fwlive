@@ -1,5 +1,50 @@
 # Build and test
 
+## Focused local checks
+
+### Frontend setup
+
+Use [Linux x86_64](environment.md#supported-development-host), Node.js 22.9 or later, npm, sh and awk.
+Start at the repository root. For a quick parser and UI check, run `npm run test:fast`.
+This check uses Node.js and host tools. It does not launch Chromium.
+
+For browser tests and lint, install the locked dependencies and Chromium.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run doctor
+npm run test:frontend
+```
+
+If Chromium lacks system libraries, see the [CI setup](../../.github/workflows/fwlive-test.yml).
+The diagnostic checks the platform, Node version, sh, awk and lint executables.
+It also starts and closes headless Chromium. A missing prerequisite produces a nonzero exit.
+The browser harness uses port 8765 by default. Set `FWLIVE_HARNESS_PORT` to use a different port.
+
+### Select a check
+
+| Change | Command | Scope |
+| --- | --- | --- |
+| Parser or classifier | `npm run test:parser` | Parser agreement, filters, classification, cache and generated files |
+| Browser state and styles | `npm run test:ui-unit` | CSS freshness, polling, rendering policy, scheduling, buffering and keyed rows |
+| Fast feedback | `npm run test:fast` | Both preceding groups |
+| Browser UI | `npm run test:frontend` | Lint, UI unit checks and [mocked Chromium](#renderer-tests-do-not-render) |
+| Shell RPC | `npm run test:backend` | [RPC contracts](#rpc-contract-tests) for the feed plugin |
+| Ucode or WAN transactions | `npm run test:native` | [Native prerequisites and exported dispatcher](#required-native-host-contracts) |
+| Upstream preparation | `npm run test:upstream` | Python 3.11 and Git comparison fixtures, export tests and [required POT scan](#fresh-pot-source-scan) |
+| Documentation | `npm run test:links` | Internal links and external URL checks on tracked Markdown |
+| Combined local validation | `npm run test:full` | Host and browser CI sequence, upstream checks and native suite |
+
+For upstream and combined checks, set `FWLIVE_I18N_SCAN` to the absolute LuCI scanner path if discovery fails.
+Run the [independent edit check](upstream-openwrt.md#check-for-independent-luci-edits) separately against the chosen LuCI commit.
+For combined checks, install the [host tools](#parser-tests-fast-no-qemu) and [jshn versions](#real-jshn-compatibility-316) first.
+The native suite downloads pinned build inputs. Run it from a clean package checkout.
+Check individual suite reports for optional skips. The combined command excludes SDK builds, formal verification, link checks and device tests.
+
+Use these commands during development. Follow the [change workflow](contributing.md#change-workflow)
+and [risk-based review procedure](pr-cycle.md) before integration.
+
 ## SDK builds
 
 ```sh
@@ -33,6 +78,12 @@ On Debian or Ubuntu, prepare the host before you start the tests.
 4. Run `pipx ensurepath`.
 5. Start a new shell or update `PATH`.
 6. Install the locked host tools with `npm ci` and Node.js 22.9.0 or later.
+
+Check `shellcheck --version` when local host results differ from CI.
+The [v0.1.75 host job](https://github.com/lucas-albers-lz4/fwlive/actions/runs/52030566113)
+used ShellCheck 0.11.0. Version 0.9.0 reports SC2120 in `coderabbit-pr-watch.sh`.
+Version 0.12.0 reports SC2337 in `qemu-forwarding-slo-traffic.sh`.
+To reproduce the CI environment, put the matching version first on `PATH` for the test command.
 
 Use these commands for the host suite, the baseline checks and the link checks.
 

@@ -6,6 +6,10 @@
 # set FWLIVE_I18N_REQUIRE_SCAN=1 to fail closed instead.
 set -euo pipefail
 
+# Keep the split, cleanup and disposable repositories off the caller's Git index.
+unset "${!GIT_@}"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POT="$ROOT/openwrt-feed/luci-app-fwlive/po/templates/luci-app-fwlive.pot"
 I18N_REQUIRE_SCAN="${FWLIVE_I18N_REQUIRE_SCAN:-0}"

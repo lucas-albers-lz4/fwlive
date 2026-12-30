@@ -108,15 +108,8 @@ Two other layouts are possible.
 Follow the [upstream procedure](developer/upstream-openwrt.md) for the target tree, cut script, FormalityCheck, Weblate, and PR description.
 Before you open the PR, follow the [review order](developer/pr-cycle.md).
 
-- [ ] Run `./scripts/upstream-cut.sh`.
-- [ ] On a feature branch, copy `out/upstream/luci-app-fwlive/` into `luci/applications/luci-app-fwlive/`.
-- [ ] From the LuCI checkout, run `./build/i18n-scan.pl applications/luci-app-fwlive > /tmp/luci-app-fwlive.pot`.
-- [ ] Compare the output with `applications/luci-app-fwlive/po/templates/luci-app-fwlive.pot`.
-- [ ] Run `msgmerge` on the feed `.po` files as specified in the [full procedure](developer/upstream-openwrt.md#luci-shaped-copy--pot).
-- [ ] Prepare a FormalityCheck commit with `Signed-off-by` and an email address linked to GitHub.
-- [ ] Limit each line in the commit body to 100 columns.
-- [ ] Specify Apache-2.0 in the PR description.
-- [ ] Keep CodeRabbit discussions in the fwlive repository.
+- [ ] Check both packages using the [filing sequence](developer/upstream-openwrt.md#filing-sequence-prep--luci).
+- [ ] Verify the [LuCI template and preserved locales](developer/upstream-openwrt.md#luci-shaped-copy--pot).
 
 ## Package conventions (checked)
 

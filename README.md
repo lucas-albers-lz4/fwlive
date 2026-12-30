@@ -27,6 +27,8 @@ The table shows traffic only if the firewall rules include `log`.
 The default OpenWrt configuration logs very little traffic.
 After installation, use the [quick start](docs/user/enabling-firewall-logs.md#quick-start-after-install) for WAN zone logging or a ping test.
 
+For code changes, start with the [maintainer guide](MAINTAINERS.md).
+
 For host tests, run `npm test` on **Linux x86_64**. This command runs `./scripts/fwlive-test.sh`.
 The project does not support macOS as a development host. See [Environment](docs/developer/environment.md).
 The Git history contains the former macOS files, documentation, and scripts from `archive/`.
