@@ -2,7 +2,7 @@
 
 **Keep the current package boundaries.** Consider one small change first.
 Put the rules for WAN recovery notices in one browser module.
-A separate controller could split ownership of requests and their results.
+A separate controller can split ownership of requests and their results.
 The evidence for changing that ownership is weak.
 
 This assessment covers [M26–M34](https://github.com/lucas-albers-lz4/fwlive/issues/1758).
@@ -45,8 +45,8 @@ The median was 449 ms, or about 445,000 rows per second for the Node parser and 
 
 | Mocked browser measurement | Feed median (range) | Export median (range) |
 | --- | ---: | ---: |
-| Navigation start to harness ready | 58.45 ms (56.2–60.8) | 58.50 ms (54.8–61.4) |
-| Synchronous filter update | 1.19 ms (1.15–1.29) | 1.21 ms (1.12–1.26) |
+| Navigation start to harness ready | 57.85 ms (54.40–66.90) | 60.75 ms (56.20–71.70) |
+| Synchronous filter update | 0.99 ms (0.95–1.08) | 1.07 ms (0.99–1.20) |
 
 To repeat the browser measurement, use the [mock harness](../../tests/fixtures/luci-view-harness.html) on a loopback HTTP server.
 Serve the same fixtures for both runs. For the second run, serve the exported app at the harness's feed path.
@@ -54,7 +54,7 @@ Use `./scripts/upstream-cut.sh --local-native NEW_DIRECTORY` to produce that app
 
 1. Use a new browser context for each navigation. Discard one warm-up per tree. Measure ten pages per tree.
 2. Before navigation, register a listener for `fwlive-harness-ready`. Record `performance.now()` in that listener.
-3. On each ready page, call `window.fwliveView.setFilterFieldValue('action', value)` and then `onFilterInput()` on that view.
+3. On each ready page, call `window.fwliveView.setFilterFieldValue('action', value)` once per update. The selector fires the change event.
 4. Alternate `'pass'` and `''` for 40 updates in one synchronous loop. Divide elapsed milliseconds by 40.
 5. Check the table body before the loop, after the first update and at the end. Both trees showed 6, 3 and 6 rows.
 
@@ -82,7 +82,7 @@ Test names below omit the `tests/fwlive-` prefix and `.test.js` suffix.
 
 Keep the existing [poll lifecycle](architecture.md#poll-lifecycle-ownership).
 The coordinator schedules requests. The render scheduler batches paints.
-The view owns the data that a reply can change. A second owner of the same state would complicate disposal and late replies.
+The view owns the data that a reply can change. A second owner of the same state makes disposal and late replies harder to manage.
 
 ## Browser decisions
 
@@ -93,7 +93,7 @@ The logging module stores consent dismissal separately. The view already central
 
 `load()` calls `resolveRpcPreferences()` before the first poll. Valid URL limits and modes can update storage.
 `addFooter()` restores display settings after the controls exist. Moving all reads into either phase changes startup behavior.
-A generic settings store would still need these two callers.
+A generic settings store still needs these two callers.
 
 If another consumer needs the same defaults, consider extracting only value validation.
 Check unavailable storage, invalid values, manual limits in Auto mode and the exact first RPC request.
@@ -104,7 +104,7 @@ Compare startup time and request count.
 `hashEntries()` decodes ordered pairs twice during startup. The first pass supplies RPC preferences.
 The second applies allowed fields, the view mode and session diagnostics to the page.
 Six callers use `updateHash()` to replace the current history entry.
-Caching the first parse would assume that the URL never changes between those phases.
+Caching the first parse assumes a stable URL between those phases.
 
 If a second page needs shareable filters, extract only decoding and serialization.
 Keep DOM access, history writes, focus and filter application in the view.
@@ -123,10 +123,11 @@ Pass the blocker list to it. Keep the toolbar's priority order separate.
 The current notice check considers **any** matching blocker, even when a different blocker has higher display priority.
 
 Keep the write permission check, busy flag, timeout, generation counter, status refresh and weak-device repaint in the view.
-Moving them would require a new interface between the request lifecycle and the page.
+Moving them requires a new interface between the request lifecycle and the page.
+
 Check each recovery code alone and with a higher-priority blocker. Preserve failure notices and the last known status.
 Run `view-logging-toggle` and the browser smoke test. Compare request counts, focus, live announcements and stale replies.
-A notice change should add no RPC calls or timers.
+Keep the RPC call and timer counts unchanged.
 
 ## Router and packaging decisions
 
@@ -134,12 +135,13 @@ A notice change should add no RPC calls or timers.
 
 The [feed adapter](../../openwrt-feed/luci-app-fwlive/current/wan/toggle.sh) can select shell handling before a transaction.
 The [submitted dispatcher](../../native/luci-app-fwlive/root/usr/libexec/fwlive-poll/dispatcher.uc) loads the WAN owner for live writes.
-A worker can lose its reply after a commit. Retrying through another writer could change the firewall twice.
+A worker can lose its reply after a commit. Retrying through another writer can change the firewall twice.
 
 Removal has a different requirement. The package must attempt recovery when the native modules are unavailable.
 The [removal adapter](../../native/luci-app-fwlive/root/usr/libexec/fwlive-wan-native/toggle.sh) selects native restore only when the V2 record exists and the worker accepts the check.
 Otherwise, it calls the [shell restore helper](../../native/luci-app-fwlive/root/usr/libexec/fwlive-logging.sh).
 The removal hook also calls that helper if the adapter is absent.
+
 A failed native restore ends the attempt. Retain the baseline for manual recovery.
 
 Keep independent checks for zone identity, pending changes, lock ownership, mask restoration and verification.
@@ -157,7 +159,7 @@ The library ships the generated specification and a separate [ucode evaluator](.
 The native app omits the shell classifier.
 
 Keep the [synchronization procedure](contributing.md#parser-sync--codegen).
-Generating the entire browser module would couple presentation code to a build step.
+Generating the entire browser module couples presentation code to a build step.
 If repeated drift warrants a change, evaluate generating only the literal specification.
 Check freshness, fingerprints, the golden corpus and cross-language decisions. Repeat the parser benchmark and measure router filtering separately.
 
@@ -170,11 +172,12 @@ Its `buffer()` uses 4 edits and 6 replacements. The shell RPC transformation run
 
 The script locates unique source lines. Renaming an anchor can break the export even if the feed still runs.
 It also maps surviving translation references and drops the configured-file warning.
-A second complete view would duplicate most of 3,361 lines and require parallel UI fixes.
+A second complete view duplicates most of 3,361 lines and require parallel UI fixes.
 
 If another file-specific change needs more rewrite rules, evaluate **only the buffer** first.
 Separate file-position handling from shared row ordering. Select complete source files during packaging, as the WAN owner already does.
 Reject a design that copies the common retention algorithm or adds a file dependency to the logd export.
+
 Compare the feed's [configured-file behavior](build-and-test.md#native-configured-file-integration), pause, clear and overlap handling.
 Run the [export tests](../../tests/fwlive-upstream-cut.test.sh) with a fresh translation scan.
 Compare both package trees, modes, translation references and browser measurements. Explain each intentional difference.
@@ -183,7 +186,7 @@ Compare both package trees, modes, translation references and browser measuremen
 
 The [ACL](../../openwrt-feed/luci-app-fwlive/root/usr/share/rpcd/acl.d/luci-app-fwlive.json) already separates four read methods from the two WAN writes.
 The dispatcher loads toggle dependencies on demand. The view also uses status to adjust its weak-device display.
-Removing the entire logging path would affect readers.
+Readers also depend on the logging path.
 
 Revisit this boundary if maintainers request a read-only installation.
 First specify who owns status, consent, saved baselines and uninstall recovery when the writer is absent.
