@@ -67,7 +67,7 @@ Produce an inventory first. Review moves separately. Compare both exported packa
 - M33. Evaluate replacing text transformations with complete source files.
 - M34. Consider separate WAN controls if maintainers request a smaller scope.
 
-At v0.1.75 the submitted view had 3,361 lines. The two export scripts had 1,504 lines.
+At v0.1.75 the submitted view had 3,361 lines. Together, `upstream-cut.sh` and `upstream-logd.py` had 1,504 lines.
 Use these counts for context. Require a concrete maintenance benefit and preserve behavior.
 Obtain separate scope review for each implementation. Compare recovery, browser behavior and performance where applicable.
 

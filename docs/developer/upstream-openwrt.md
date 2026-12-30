@@ -38,7 +38,7 @@ The fixture marker identifies the source. It cannot establish that the export is
 | --- | --- |
 | 0 | No unresolved LuCI edits. Review candidate-only changes, including deletions. Identical edits appear as already incorporated. |
 | 1 | Stop. Inspect upstream-only changes and conflicts. Reconcile them in the [source files](../../MAINTAINERS.md#find-the-source). Regenerate and compare again. |
-| 2 | Stop. Check revisions, package tree IDs, fixture structure and local Git objects. |
+| 2 | Stop. Check revisions, package tree IDs, fixture structure, locale files and local Git objects. |
 
 Keep Weblate catalogs exactly as LuCI has them, including additions and deletions.
 The checker reports these paths separately. Template changes participate in the comparison.
@@ -394,6 +394,8 @@ The next scan restores this single-line header.
 Include the package tree and the new `.pot` file in one LuCI commit.
 
 ## FormalityCheck (luci commit)
+
+Specify Apache-2.0 in the PR description.
 
 Create a feature branch. An example subject is
 `luci-app-fwlive: add firewall live view`.
