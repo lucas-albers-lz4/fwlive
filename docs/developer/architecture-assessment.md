@@ -172,7 +172,7 @@ Its `buffer()` uses 4 edits and 6 replacements. The shell RPC transformation run
 
 The script locates unique source lines. Renaming an anchor can break the export even if the feed still runs.
 It also maps surviving translation references and drops the configured-file warning.
-A second complete view duplicates most of 3,361 lines and require parallel UI fixes.
+A second complete view duplicates most of 3,361 lines and requires parallel UI fixes.
 
 If another file-specific change needs more rewrite rules, evaluate **only the buffer** first.
 Separate file-position handling from shared row ordering. Select complete source files during packaging, as the WAN owner already does.
