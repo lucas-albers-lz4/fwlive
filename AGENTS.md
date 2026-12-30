@@ -8,7 +8,7 @@ Shipped surface: `openwrt-feed/luci-app-fwlive/`. Rules live in the linked owner
 - `PKG_VERSION` MUST match `APP_VERSION` (bump both in lockstep; see [release.md](docs/release.md)).
 - Renderer tests do not render — a green run is not XSS proof. [build-and-test.md](docs/developer/build-and-test.md)
 - rpcd / ACL / shell helpers / release pipeline: update [security-review.md](docs/developer/security-review.md) in the same PR; audit via `.cursor/skills/security-audit` (see Multi-model pass and the surface steps).
-- Releases: bump `PKG_VERSION`/`APP_VERSION`, fold CHANGELOG, tag `v0.1.N` — CI builds the signed feed + release assets. [release.md](docs/release.md)
+- Releases: bump `PKG_VERSION`/`APP_VERSION` and fold CHANGELOG. Complete [ucode sign-off](docs/release.md#ucode-sign-off-before-tagging) and the rest of the [release procedure](docs/release.md) before tagging `v0.1.N`.
 - Vulnerabilities go to a private advisory ([SECURITY.md](SECURITY.md)), not a public issue.
 - Issues require scope triage; every PR requires an independent review of its final head. Review depth follows risk; Luna, Grok, Bugbot, and CodeRabbit are preferred when available, with documented reviewer fallbacks. [pr-cycle.md](docs/developer/pr-cycle.md)
 - For elevated-risk PRs, use CodeRabbit as a second reviewer when configured and available; otherwise document the fallback reviewer. For any CodeRabbit review that is required or requested, check quota, wait for its round, batch fixes, and review the resulting head before merge. [coderabbit.md](docs/developer/coderabbit.md)

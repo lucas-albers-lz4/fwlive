@@ -35,6 +35,13 @@ Use the [publish checklist](github-publish-checklist.md) for the complete proced
 Before you create a `v*` tag, check the `peaceiris/actions-gh-pages` SHA in `publish-packages.yml`.
 It must match the upstream tag.
 
+## Ucode sign-off before tagging
+
+Run the [ucode release checks](../experiments/ucode-release-checks/README.md)
+on the release commit with a 24.10-compatible host ucode. When a release
+updates a supported ucode runtime, run the checks with that runtime too.
+Record each interpreter revision, property seed and result before tagging.
+
 ## Formal sign-off before tagging
 
 1. After you commit the version and changelog changes, use a clean checkout of that commit on Linux x86_64.
@@ -98,7 +105,7 @@ and frontend must still agree on the app version.
 **Create the release tag**
 
 1. Check the [GitHub Actions secrets](binary-feed.md).
-2. Complete [formal sign-off on the release commit](#formal-sign-off-before-tagging).
+2. Complete [ucode sign-off](#ucode-sign-off-before-tagging) and [formal sign-off](#formal-sign-off-before-tagging) on the release commit.
 3. Create an annotated tag on the verified commit.
 4. Push the tag.
 

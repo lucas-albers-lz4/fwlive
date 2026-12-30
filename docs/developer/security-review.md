@@ -1610,6 +1610,25 @@ should carry a note saying what would raise it.
 
 ## Surface coverage map
 
+### 2026-12-30 — Manual ucode release sign-off
+
+- `manual` — The release procedure requires the runtime probe, classifier
+  parity suite and experimental resolver property before tagging. The
+  [check instructions](../../experiments/ucode-release-checks/README.md)
+  identify the trusted utest revision. The maintainer supplies its source
+  path and the matching interpreter modules. The launcher adapts utest in
+  a private temporary directory and propagates failures.
+- `manual` — The full runner passed on host builds `3f64c808` and
+  `c26214c6` with utest `75d2724` and seed `4182`. Both runs passed the
+  runtime probe, classifier tests and all 200 property cases. ShellCheck
+  and shell parsing passed. The property covers the experimental resolver
+  under stubbed lookups.
+- **Boundary.** The manual procedure has no automatic tag gate. The audit
+  found no changes to workflow execution, signing inputs, the published
+  feed or shipped code. No guest or release was run. Recheck the recorded
+  interpreter revisions and results at the next release. A full audit is
+  deferred because the change adds a local verification step.
+
 ### 2026-12-25 — Native WAN binding changes
 
 - `host` — After the archive and a new stop, two interrupted reload-only

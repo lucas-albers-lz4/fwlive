@@ -9,6 +9,7 @@ Use this checklist before you make the repository public or publish a release.
 - [ ] Review [ATTRIBUTION.md](../ATTRIBUTION.md) (OPNsense BSD 2-Clause).
 - [ ] Run `./scripts/fwlive-test.sh`.
 - [ ] Run `./scripts/validate-baseline.sh`.
+- [ ] Complete [ucode sign-off before tagging](release.md#ucode-sign-off-before-tagging).
 - [ ] Complete [formal sign-off before tagging](release.md#formal-sign-off-before-tagging) on the exact release commit (TLC, rollback replay, induction, and Quint).
 - [ ] Record the verified SHA and results.
 - [ ] For an optional QEMU test, run `./scripts/validate-openwrt.sh --version 24.10`. See the [validation matrix](validation-matrix.md).
