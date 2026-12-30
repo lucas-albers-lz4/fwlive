@@ -123,6 +123,7 @@ labels cannot tell us the fraction of defects that escaped testing.
 | rpcd, logging, and ACL behavior | Contract tests for input limits, filtering, permissions, and read/write separation. Add installed-system checks when service wiring is the risk. |
 | View polling, rendering, and asynchronous state | Host tests for state transitions and stale-result guards. Use browser tests for real DOM/event behavior. Include failure-to-recovery and bounded-work paths. |
 | Resource pressure and graceful degradation | Assertions for caps, cadence/backoff, visible status, cancellation, recovery, and no stale update after hide/show or pause/resume. |
+| Compatibility between the app and library | Check the exported dependency floor, installed marker handoffs, polling limits and classifier parity. Use the [compatibility audit](../evidence/issue-1759-compatibility.md) to select changes that an existing assertion can detect. |
 | Parser and generated artifacts | Keep specification, mirror, generated shell, wrapper, schema, and parity checks synchronized. Revisit when the grammar or supported inputs change. |
 | Build, publish, and release controls | Keep feed-key, pin/digest, package, and release-asset checks. Add coverage when the release path or trust boundary changes. |
 
@@ -137,7 +138,10 @@ conditions, exact check names and enforcement. A successful packaging job
 can reflect only the path decision. Its [SDK matrix](ucode-rpc-validation.md#package-evidence)
 runs on packaging changes and uncertain diffs. Review the separate
 [native host contracts](build-and-test.md#required-native-host-contracts)
-when changing the LuCI package pair.
+when changing the LuCI package pair. These checks build the guard with the
+exported recipe and exercise marker lookups with stub workers. The
+[19-case replay](../evidence/issue-1759-compatibility.md#follow-up-verification)
+records which checks detected each deliberate incompatibility.
 
 ### Host contracts and remaining limits
 

@@ -95,7 +95,7 @@ follow the [release procedure](../release.md) separately.
 
 ### What GitHub enforces
 
-On 2026-12-25 the GitHub API for `master` returned no required status
+On 2026-12-30 the GitHub API for `master` returned no required status
 contexts, no required PR reviews, administrator enforcement disabled and
 no applicable branch rules. The repository therefore relies on maintainer
 sign-off for these checks and independent reviews. A green merge button
@@ -111,10 +111,16 @@ gh pr checks "$pr" --json name,state,link
 
 ### Check inventory
 
-The names below were observed on [PR #1739](https://github.com/lucas-albers-lz4/fwlive/pull/1739/checks)
-at `cd45e292`. Use the workflow logs for step results and keep links to any
-coverage or failure artifacts used for a decision. These names can change
-independently of job identifiers.
+Use the workflow logs to verify the steps that ran. Keep links to the
+coverage or failure artifacts used for the merge decision. Check names
+can change independently of job identifiers.
+
+[PR #1765](https://github.com/lucas-albers-lz4/fwlive/pull/1765/checks)
+at `18513b42` reported every check below except `ucode`. The changed
+paths did not select that workflow. Its packaging job built and inspected
+the SDK payloads. The TLC and Quint steps ran. CodeRabbit reported a
+neutral result because it rate-limited the documentation follow-up.
+The independent review of that commit is recorded in the PR.
 
 | Check | Trigger and evidence to verify |
 | --- | --- |
@@ -126,7 +132,7 @@ independently of job identifiers.
 | `native-host` | Every PR. Verify the [pinned host build and contracts](build-and-test.md#required-native-host-contracts) and check for prerequisites or skips. |
 | `formal-tlc`, `formal-quint` | Every PR has a path decision. Check whether TLC models, rollback replay and induction or the Quint model and polling traces actually ran. Consult the job's diagnostics on failure. |
 | `dependency-review` | Every PR. Inspect the runtime and development dependency comparison. |
-| `ucode` | Selected feed, tooling, test and workflow paths. Check the [feed inventory and extraction report](ucode-rpc-validation.md#ucode-codeql-coverage). A native-only change can skip the workflow. |
+| `ucode` | Runs on changes to feed ucode, package recipes and preparation scripts, or the extraction tools, fixtures and workflow listed in its path filters. Check the [feed inventory and extraction report](ucode-rpc-validation.md#ucode-codeql-coverage). A native-only change can skip the workflow. |
 | `Analyze (actions)`, `Analyze (c-cpp)`, `Analyze (javascript-typescript)`, `Analyze (python)`, `CodeQL` | GitHub default setup. Inspect the language jobs and aggregate result when reported. A neutral result warrants checking the details before claiming coverage. These jobs do not establish ucode coverage. |
 | `CodeRabbit` | Follow the [review tiers](#pull-request-review-tiers) and [round procedure](coderabbit.md). Confirm the review covers this SHA. A draft skip or quota response is not a review. |
 
