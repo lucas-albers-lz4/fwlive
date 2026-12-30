@@ -195,10 +195,19 @@ job sets all of them and always runs the
 [shared tests](../../scripts/lib/native-contracts.sh). A missing module,
 a failed test or a reported skip causes the job to fail.
 
-The dedicated job also runs the [dispatcher integration test](../../experiments/wan-contract/dispatcher/test-integration.py)
-on a fresh `--local-native` export of the checked-out commit. Keep the
-package and export inputs clean. The test uses Bubblewrap namespaces
-and strace to check the RPC replies, WAN masks, saved markers and reload
+The dedicated job runs two tests in Bubblewrap namespaces on a fresh
+`--local-native` export of the checked-out commit. Keep the package and
+export inputs clean.
+
+The [package compatibility test](../../tests/fwlive-native-pair.test.py)
+installs the library with its exported Makefile. It checks that the compiled
+guard forwards 2,000 lines to a stub ubus and rejects 2,001. It then uses a
+stub guard, synthetic grants and stub workers to check that the exported
+launcher and dispatcher can use the installed ABI, peer and poll markers.
+Removing each marker separately must stop the corresponding request.
+
+The [dispatcher integration test](../../experiments/wan-contract/dispatcher/test-integration.py)
+uses strace to check the RPC replies, WAN masks, saved markers and reload
 calls in disposable copies of the exported package. It also replays the
 dispatcher replies from an interrupted Disable in the exported LuCI view.
 The Node harness simulates a failed status read and a delayed reply, then
