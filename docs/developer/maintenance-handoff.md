@@ -33,8 +33,8 @@ Check the [release workflow](../release.md#release-steps-automated-ci) before ta
 
 | Evidence at handoff | Next decision |
 | --- | --- |
-| A candidate exists without verified sign-off | Return to [formal sign-off](../release.md#formal-sign-off-before-tagging). A successful PR run cannot establish release sign-off. |
-| Sign-off covers a different commit | Repeat the checks for the candidate. Leave the tag uncreated until the SHA matches. |
+| A candidate exists without verified sign-off | Return to [formal sign-off](../release.md#formal-sign-off-before-tagging). |
+| Sign-off covers a different commit | Follow the [sign-off procedure](../release.md#formal-sign-off-before-tagging) for the current candidate. |
 | The tag already exists | Compare its target commit with the sign-off and workflow run. Investigate discrepancies before proceeding. |
 | Release assets exist but the feed still serves an earlier version | Check the failed job and the [release recovery instructions](../release.md#release-steps-automated-ci). Use the same verified tag for a deployment retry. |
 | The feed is live | Compare the [manifest](../binary-feed.md#release-manifest) with the selected release. Check the installation job and [post-publication items](../release.md#after-publish). |

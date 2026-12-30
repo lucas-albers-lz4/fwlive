@@ -33,6 +33,7 @@ The poll coordinator calls into the view. The view sends the requested line coun
 The rpcd launcher starts the compiled guard. The guard transfers control to the ucode entry point and dispatcher.
 The policy checks the separate app and system-log grants. The dispatcher checks admission and the runtime fingerprint.
 The poll owner coordinates the log source, filter and reply workers.
+
 The view rejects obsolete replies, normalizes events and merges retained rows. The scheduler queues a paint.
 The table renderer updates rows by key.
 
@@ -52,6 +53,7 @@ The replay was outside the timed exercise.
 The [contributor checklist](../developer/contributing.md#change-workflow) lists both the host test and the baseline script.
 [Baseline validation](../../scripts/validate-baseline.sh) already calls the host test.
 Running both commands separately repeats that work.
+
 The baseline run overlapped the frontend checks and stopped after 3 minutes 17 seconds.
 ShellCheck 0.12.0 reported SC2337 on lines 107–108 of the unchanged `scripts/qemu-forwarding-slo-traffic.sh`.
 The [proposed test guide](https://github.com/lucas-albers-lz4/fwlive/blob/e4e1a1d19c8d65eca7bcaf4f41bba7d91d345eb5/docs/developer/build-and-test.md) identifies this version difference.
