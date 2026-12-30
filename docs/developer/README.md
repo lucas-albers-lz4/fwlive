@@ -73,6 +73,7 @@ It maps experiment consumers and [decision and security evidence](repository-inv
 
 | Topic | Document |
 |-------|----------|
+| Backup responsibilities and release handoff | [Maintainer handoff](maintenance-handoff.md) |
 | Publish checklist | [`../github-publish-checklist.md`](../github-publish-checklist.md) |
 | Issue and PR review tiers, findings, and merge gate | [pr-cycle.md](pr-cycle.md) |
 | Review findings filed as issues | [issue-authoring.md](issue-authoring.md) |
